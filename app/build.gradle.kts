@@ -58,7 +58,7 @@ android {
     val envStorePassword = System.getenv("KEYSTORE_PASSWORD")
     val envKeyAlias = System.getenv("KEY_ALIAS")
     val envKeyPassword = System.getenv("KEY_PASSWORD")
-    val hasEnvKey = !envStoreFile.isNullOrBlank() && !envStorePassword.isNullOrBlank() && !envKeyAlias.isNullOrBlank() && !envKeyPassword.isNullOrBlank()
+    val hasEnvKey = !envStoreFile.isNullOrBlank() && !envStorePassword.isNullOrBlank() && !envKeyAlias.isNullOrBlank() && !envKeyPassword.isNullOrBlank() && rootProject.file(envStoreFile).exists()
 
     val useReleaseKey = (keyProps.isNotEmpty() || hasEnvKey) && !project.hasProperty("debugSign")
     signingConfigs {
