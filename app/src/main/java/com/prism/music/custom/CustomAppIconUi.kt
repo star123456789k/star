@@ -187,7 +187,7 @@ object CustomAppIconUi {
                 .border(if (isSelected) 2.dp else 1.dp, borderColor, RoundedCornerShape(16.dp))
                 .clickable(onClick = onClick)
                 .padding(vertical = 12.dp, horizontal = 8.dp),
-            horizontalAlignment = Alignment.CenterVertically
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(contentAlignment = Alignment.TopEnd) {
                 AdaptiveIconPreview(preset = preset, size = 58.dp)
