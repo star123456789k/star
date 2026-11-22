@@ -25,7 +25,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -43,16 +43,18 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          # Base64 디코딩하여 keystore 파일 복원
-          echo "$KEYSTORE_BASE64" | base64 --decode > release.jks
-
-          # keystore.properties 파일 생성
-          cat <<EOF > keystore.properties
-          storeFile=release.jks
-          storePassword=$KEYSTORE_PASSWORD
-          keyAlias=$KEY_ALIAS
-          keyPassword=$KEY_PASSWORD
-          EOF
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            echo "Decoding release keystore..."
+            echo "$KEYSTORE_BASE64" | base64 --decode > release.jks
+            cat <<EOF > keystore.properties
+            storeFile=release.jks
+            storePassword=$KEYSTORE_PASSWORD
+            keyAlias=$KEY_ALIAS
+            keyPassword=$KEY_PASSWORD
+            EOF
+          else
+            echo "Release keystore secrets not provided. Falling back to debug signing."
+          fi
 
       - name: Build Release APK
         env:
@@ -60,7 +62,14 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew assembleRelease --no-daemon --stacktrace
+        run: |
+          if [ -f "release.jks" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            echo "Building Release APK with Release Keystore..."
+            ./gradlew assembleRelease --no-daemon --stacktrace
+          else
+            echo "Building Release APK with debugSign..."
+            ./gradlew assembleRelease -PdebugSign --no-daemon --stacktrace
+          fi
 
       - name: Upload APK to Artifacts
         uses: actions/upload-artifact@v4
