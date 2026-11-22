@@ -187,11 +187,7 @@ fun TextIconsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean = t
             SwitchRow(tr(R.string.likes_as_stars), icons.likeStar, info = tr(R.string.a_star_instead_of_a_heart), changed = icons.likeStar) {
                 icons.saveLikeStar(it); changedIcons()
             }
-            PickCardsRow(
-                tr(R.string.app_icon), AppIcon.entries, icons.appIcon, { it.label }, info = tr(R.string.your_launcher_may_take_a_moment),
-                changed = icons.appIcon != AppIcon.CLASSIC, columns = 3, thumbnail = { AppIconPicture(it, 30.dp) },
-                onPick = { icons.saveAppIcon(it) },
-            ) { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { AppIconPicture(it, 60.dp) } }
+            com.prism.music.custom.CustomAppIconUi.CustomAppIconSection()
             if (icons.restart) LinkRow(tr(R.string.restart_prism_to_see_them), value = tr(R.string.playback_stops_for_a_moment), action = true) {
                 val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
                 if (launch != null) {

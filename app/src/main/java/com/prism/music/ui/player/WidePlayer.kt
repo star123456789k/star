@@ -111,6 +111,7 @@ internal fun WidePlayerContent(
     onCollapse: () -> Unit,
     onSing: () -> Unit = {},
     onSingNeedsDownload: () -> Unit = onSing,
+    onComments: () -> Unit = {},
     /** The bottom row's buttons that open something over the player. */
     onButton: (com.prism.music.data.prefs.PlayerButton) -> Unit = {},
 ) {
@@ -370,6 +371,10 @@ internal fun PlayerCredits(song: Song, onMore: () -> Unit, onCollapse: () -> Uni
         val isLiked = song.id in liked
         if (heart) {
             CircleGlyph(if (isLiked) PrismIcons.HeartFilled else PrismIcons.Heart, if (isLiked) tr(R.string.remove_from_liked) else tr(R.string.widget_like), isLiked) { c.library.toggleLike(song) }
+            Spacer(Modifier.width(8.dp))
+        }
+        if (!song.isLocal && !song.isRss) {
+            CircleGlyph(com.prism.music.custom.CustomCommentIcons.Comment, "유튜브 댓글", onClick = onComments)
             Spacer(Modifier.width(8.dp))
         }
         if (settings.showsMenuButton(wide = true)) CircleGlyph(PrismIcons.More, tr(R.string.song_options), onClick = onMore)

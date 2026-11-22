@@ -283,6 +283,7 @@ fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean =
                 tr(R.string.reduce_motion), s.reduceMotion, value = tr(R.string.calmer_quicker_animations),
                 info = tr(R.string.no_drifting_backgrounds_no_artwork_bounce), changed = s.reduceMotion != d.reduceMotion,
             ) { prefs.setReduceMotion(it) }
+            com.prism.music.custom.CustomAppIconUi.CustomAppIconSection()
         }
 
         group(

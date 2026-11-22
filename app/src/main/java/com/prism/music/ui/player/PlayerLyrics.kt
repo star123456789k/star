@@ -491,6 +491,8 @@ internal fun List<LyricLine>.activeAt(ms: Long): List<Int> {
  */
 @Composable
 fun CurrentLyricStrip(state: LyricsState, isPlaying: Boolean, overScrubber: Boolean = true, onClick: () -> Unit) {
+    val stripTranslationEnabled = com.prism.music.custom.CustomSettings.rememberStripTranslationEnabled()
+    val customTranslation = com.prism.music.custom.CustomLyricsTranslation.rememberStripTranslation(state, stripTranslationEnabled)
     // Romanized "instead": the strip sings the Latin spelling too (same timings).
     val roman = rememberRomanized(state)
     val instead = romanizeMode(state.song.id) == com.prism.music.data.prefs.RomanizeMode.INSTEAD
@@ -548,12 +550,34 @@ fun CurrentLyricStrip(state: LyricsState, isPlaying: Boolean, overScrubber: Bool
                         label = "strip",
                     ) { (i, t) ->
                         val line = lines.getOrNull(i)
-                        if (line != null && !line.isGap && (line.isWordSynced || !look.plainWhenLineTimed)) {
-                            SungLine(line, clock, stripStyle.copy(shadow = look.shadow), look, null, maxLines = rows, strip = true)
-                        } else {
-                            Text(
-                                t, style = stripStyle, color = if (instrumental) Color.White.copy(alpha = 0.5f) else Color.White, maxLines = rows, overflow = TextOverflow.Ellipsis,
-                            )
+                        val trans = if (stripTranslationEnabled && !instrumental) {
+                            translatedLine(customTranslation, i, t)
+                        } else null
+                        Column(horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start) {
+                            if (line != null && !line.isGap && (line.isWordSynced || !look.plainWhenLineTimed)) {
+                                SungLine(line, clock, stripStyle.copy(shadow = look.shadow), look, null, maxLines = rows, strip = true)
+                            } else {
+                                Text(
+                                    t, style = stripStyle, color = if (instrumental) Color.White.copy(alpha = 0.5f) else Color.White, maxLines = rows, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (trans != null) {
+                                val transFont = if (stripStyle.fontSize.isSp) stripStyle.fontSize * 0.82f else 13.sp
+                                val transLine = if (stripStyle.lineHeight.isSp) stripStyle.lineHeight * 0.82f else transFont * 1.3f
+                                Text(
+                                    trans,
+                                    style = stripStyle.copy(
+                                        fontSize = transFont,
+                                        lineHeight = transLine,
+                                        textAlign = if (centered) TextAlign.Center else null,
+                                        shadow = look.shadow
+                                    ),
+                                    color = Color.White.copy(alpha = 0.75f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = 1.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -1134,7 +1158,18 @@ internal fun rememberLyricTranslation(state: LyricsState): com.prism.music.data.
         // Asked again while the lyrics stay open when Google isn't answering (#198), instead of showing nothing for good.
         for (attempt in 0 until TRANSLATE_TRIES) {
             val result = try {
-                c.translator.translate(texts, translateTo)
+                if (com.prism.music.custom.CustomTranslationManager.isAiTranslationEnabled(translateContext)) {
+                    com.prism.music.custom.CustomTranslationManager.translate(
+                        context = translateContext,
+                        http = c.http,
+                        songId = state.song.id,
+                        lines = texts,
+                        targetLang = translateTo,
+                        fallback = { c.translator.translate(texts, translateTo) }
+                    )
+                } else {
+                    c.translator.translate(texts, translateTo)
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

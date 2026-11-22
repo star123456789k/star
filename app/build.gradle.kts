@@ -23,7 +23,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.prism.music"
+        applicationId = "com.star.prism"
         minSdk = 26
         targetSdk = 36
         versionCode = 67
@@ -49,18 +49,24 @@ android {
         buildConfigField("String", "LASTFM_SECRET", "\"${localProps.getProperty("lastfm.secret", "")}\"")
     }
 
-    // Releases are signed with the key in keystore.properties (gitignored, with the .jks beside it).
+    // Releases are signed with the key in keystore.properties (gitignored, with the .jks beside it) or env vars.
     // Without it — or with -PdebugSign — they fall back to the debug key so anyone can build.
     val keyProps = Properties().apply {
         rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
     }
-    val useReleaseKey = keyProps.isNotEmpty() && !project.hasProperty("debugSign")
+    val envStoreFile = System.getenv("KEYSTORE_FILE")
+    val envStorePassword = System.getenv("KEYSTORE_PASSWORD")
+    val envKeyAlias = System.getenv("KEY_ALIAS")
+    val envKeyPassword = System.getenv("KEY_PASSWORD")
+    val hasEnvKey = !envStoreFile.isNullOrBlank() && !envStorePassword.isNullOrBlank() && !envKeyAlias.isNullOrBlank() && !envKeyPassword.isNullOrBlank()
+
+    val useReleaseKey = (keyProps.isNotEmpty() || hasEnvKey) && !project.hasProperty("debugSign")
     signingConfigs {
         if (useReleaseKey) create("release") {
-            storeFile = rootProject.file(keyProps.getProperty("storeFile"))
-            storePassword = keyProps.getProperty("storePassword")
-            keyAlias = keyProps.getProperty("keyAlias")
-            keyPassword = keyProps.getProperty("keyPassword")
+            storeFile = if (hasEnvKey) rootProject.file(envStoreFile) else rootProject.file(keyProps.getProperty("storeFile"))
+            storePassword = if (hasEnvKey) envStorePassword else keyProps.getProperty("storePassword")
+            keyAlias = if (hasEnvKey) envKeyAlias else keyProps.getProperty("keyAlias")
+            keyPassword = if (hasEnvKey) envKeyPassword else keyProps.getProperty("keyPassword")
         }
     }
 

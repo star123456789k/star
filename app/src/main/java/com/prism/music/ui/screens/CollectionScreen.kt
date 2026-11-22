@@ -359,6 +359,13 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
     var sort by remember(page.id) {
         mutableStateOf(sortList?.let(c.library::sortOf)?.let { n -> SortMode.entries.firstOrNull { it.name == n } } ?: SortMode.DEFAULT)
     }
+    var sortDirection by remember(page.id) {
+        mutableStateOf(com.prism.music.custom.CustomPlaylistSort.getDirection(context, sortList))
+    }
+    fun pickDirection(dir: com.prism.music.custom.SortDirection) {
+        sortDirection = dir
+        com.prism.music.custom.CustomPlaylistSort.setDirection(context, sortList, dir)
+    }
     var groupByGenre by remember(page.id) { mutableStateOf(sortList?.let { c.library.sortOf("$it:genre") } != null) }
     fun pickSort(m: SortMode) {
         sort = m
@@ -412,7 +419,7 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
     }
     // #216: "Hide them" leaves explicit songs out of the list (they're never played either way).
     val explicit = settings.behavior.explicitContent
-    val visible = remember(songs, genreFilter, sort, query, explicit, if (genreFilter != null || sort == SortMode.GENRE || groupByGenre) genreVersion else 0) {
+    val visible = remember(songs, genreFilter, sort, sortDirection, query, explicit, if (genreFilter != null || sort == SortMode.GENRE || groupByGenre) genreVersion else 0) {
         val words = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
         val filtered = page.songs.filter { s ->
             com.prism.music.data.ExplicitFilter.shows(explicit, s) &&
@@ -420,7 +427,7 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                 // Every word typed has to turn up in the title, the artists or the album.
                 (words.isEmpty() || "${s.title} ${s.artistText} ${s.album?.title.orEmpty()}".lowercase().let { hay -> words.all { it in hay } })
         }
-        when (sort) {
+        val sorted = when (sort) {
             SortMode.DEFAULT -> filtered
             SortMode.TITLE -> filtered.sortedBy { it.title.lowercase() }
             SortMode.ARTIST -> filtered.sortedBy { it.artistText.lowercase() }
@@ -429,6 +436,7 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
             SortMode.ALBUM -> filtered.sortedBy { it.album?.title?.lowercase() ?: "" }
             SortMode.OLDEST -> filtered.asReversed()
         }
+        com.prism.music.custom.CustomPlaylistSort.applyDirection(sorted, sortDirection)
     }
     // The page's own id goes with the queue: exclusions ("leave this playlist out of my taste") and Smart Shuffle's
     // "Add to this playlist" know which playlist is playing.
@@ -851,25 +859,35 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                             query, if (type == CollectionType.ALBUM) tr(R.string.search_in_album) else tr(R.string.search_in, title), { query = it }, Modifier.weight(1f),
                             container = frosted,
                         ) else Spacer(Modifier.weight(1f))
-                        if (sortable) Box {
-                            IconButton(onClick = { sortMenu = true }) {
-                                Icon(
-                                    PrismIcons.Sort, tr(R.string.sort),
-                                    tint = if (sort != SortMode.DEFAULT || groupByGenre) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            DropdownMenu(sortMenu, { sortMenu = false }) {
-                                SortMode.entries.filter { (it != SortMode.OLDEST || type in REVERSIBLE) && (it != SortMode.GENRE || showGenres) }.forEach { m ->
-                                    DropdownMenuItem({ Text(sortLabel(m, type, page.owned)) }, { pickSort(m); sortMenu = false }, trailingIcon = { if (m == sort) Icon(PrismIcons.Check, null) })
+                        if (sortable) {
+                            com.prism.music.custom.CustomPlaylistSort.SortDirectionToggle(
+                                direction = sortDirection,
+                                onToggle = { pickDirection(sortDirection.toggled()) }
+                            )
+                            Box {
+                                IconButton(onClick = { sortMenu = true }) {
+                                    Icon(
+                                        PrismIcons.Sort, tr(R.string.sort),
+                                        tint = if (sort != SortMode.DEFAULT || groupByGenre) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
-                                HorizontalDivider()
-                                if (showGenres) DropdownMenuItem({ Text(tr(R.string.group_by_genre)) }, { toggleGenreGroups(); sortMenu = false }, trailingIcon = { if (groupByGenre) Icon(PrismIcons.Check, null) })
-                                DropdownMenuItem({ Text(tr(R.string.show_genres)) }, { c.settings.setPlaylistGenres(!showGenres); sortMenu = false }, trailingIcon = { if (showGenres) Icon(PrismIcons.Check, null) })
-                                // #310: the album's name under each download, or just the artist.
-                                if (type == CollectionType.DOWNLOADS) DropdownMenuItem(
-                                    { Text(tr(R.string.show_album_names)) }, { c.settings.setDownloadsAlbums(!showAlbums); sortMenu = false },
-                                    Modifier.testTag("downloadsAlbumsMenu"), trailingIcon = { if (showAlbums) Icon(PrismIcons.Check, null) },
-                                )
+                                DropdownMenu(sortMenu, { sortMenu = false }) {
+                                    SortMode.entries.filter { (it != SortMode.OLDEST || type in REVERSIBLE) && (it != SortMode.GENRE || showGenres) }.forEach { m ->
+                                        DropdownMenuItem({ Text(sortLabel(m, type, page.owned)) }, { pickSort(m); sortMenu = false }, trailingIcon = { if (m == sort) Icon(PrismIcons.Check, null) })
+                                    }
+                                    com.prism.music.custom.CustomPlaylistSort.SortMenuItems(sortDirection) { dir ->
+                                        pickDirection(dir)
+                                        sortMenu = false
+                                    }
+                                    HorizontalDivider()
+                                    if (showGenres) DropdownMenuItem({ Text(tr(R.string.group_by_genre)) }, { toggleGenreGroups(); sortMenu = false }, trailingIcon = { if (groupByGenre) Icon(PrismIcons.Check, null) })
+                                    DropdownMenuItem({ Text(tr(R.string.show_genres)) }, { c.settings.setPlaylistGenres(!showGenres); sortMenu = false }, trailingIcon = { if (showGenres) Icon(PrismIcons.Check, null) })
+                                    // #310: the album's name under each download, or just the artist.
+                                    if (type == CollectionType.DOWNLOADS) DropdownMenuItem(
+                                        { Text(tr(R.string.show_album_names)) }, { c.settings.setDownloadsAlbums(!showAlbums); sortMenu = false },
+                                        Modifier.testTag("downloadsAlbumsMenu"), trailingIcon = { if (showAlbums) Icon(PrismIcons.Check, null) },
+                                    )
+                                }
                             }
                         }
                     }

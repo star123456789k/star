@@ -142,6 +142,7 @@ val lyricsSingIndex: List<SettingEntry> by lazy {
             SettingEntry(page, g.color, tr(R.string.background_vocals), tr(R.string.backing_vocals_size_ad_libs)),
             // Language and translations
             SettingEntry(page, g.language, tr(R.string.translate_into), tr(R.string.translation_language) + " " + tr(R.string.translate_lyrics)),
+            SettingEntry(page, g.language, "재생바 위 가사 번역 표시", "재생바 위 가사 번역 표시 player lyric strip translation"),
             SettingEntry(
                 page, g.language, tr(R.string.romanize_lyrics),
                 listOf(R.string.romanization_romaji_pinyin_latin_letters_transli, R.string.romanize_my_own_language_too, R.string.romanization_native_script).joinToString(" ") { tr(it) },

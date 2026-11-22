@@ -377,6 +377,8 @@ internal fun LsLanguageRows(d: AppSettings) {
         changed = translate != translateToMerged(d.lyrics.translate, d.lyrics.translateTo), searchable = true,
         onPick = { code -> if (code == LS_TRANSLATE_OFF) prefs.setLyricsTranslate(false) else { prefs.setLyricsTranslateTo(code); prefs.setLyricsTranslate(true) } },
     )
+    com.prism.music.custom.AiTranslationSettingsUi.AiTranslationSection()
+    com.prism.music.custom.CustomSettingsUi.StripTranslationSettingRow()
     val romanize = romanizeToMerged(s.romanize, s.romanizeAll)
     PickListRow(
         tr(R.string.romanize_lyrics), romanizeOptions(s.romanizeAll), romanize, ::romanizeLabel,
