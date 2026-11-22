@@ -46,12 +46,7 @@ jobs:
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
             echo "Decoding release keystore..."
             echo "$KEYSTORE_BASE64" | base64 --decode > release.jks
-            cat <<EOF > keystore.properties
-            storeFile=release.jks
-            storePassword=$KEYSTORE_PASSWORD
-            keyAlias=$KEY_ALIAS
-            keyPassword=$KEY_PASSWORD
-            EOF
+            printf "storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n" "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > keystore.properties
           else
             echo "Release keystore secrets not provided. Falling back to debug signing."
           fi
