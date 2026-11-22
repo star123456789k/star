@@ -173,7 +173,7 @@ internal fun WidePlayerContent(
             }
             Spacer(Modifier.height(foldBottom - foldTop))
             Column(Modifier.fillMaxWidth().weight(1f).windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 32.dp, vertical = 8.dp)) {
-                PlayerCredits(song, onMore, onCollapse)
+                PlayerCredits(song, onMore, onCollapse, onComments)
                 Spacer(Modifier.height(4.dp))
                 CurrentLyricStrip(lyricsState, isPlaying && !covered) { }
                 deck(true)
@@ -200,14 +200,14 @@ internal fun WidePlayerContent(
                             WideCover(song, videoMode, isPlaying, covered, canvas, canvasSaved, artRequest, maxSide = minOf(maxWidth, maxHeight))
                         }
                         Spacer(Modifier.width(16.dp))
-                        Box(Modifier.weight(1f)) { PlayerCredits(song, onMore, onCollapse) }
+                        Box(Modifier.weight(1f)) { PlayerCredits(song, onMore, onCollapse, onComments) }
                     }
                 } else {
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         WideCover(song, videoMode, isPlaying, covered, canvas, canvasSaved, artRequest, maxSide = minOf(maxWidth, maxHeight))
                     }
                     Spacer(Modifier.height(16.dp))
-                    PlayerCredits(song, onMore, onCollapse)
+                    PlayerCredits(song, onMore, onCollapse, onComments)
                 }
                 Spacer(Modifier.height(if (short) 4.dp else 10.dp))
                 deck(short)
@@ -329,7 +329,7 @@ private fun PaneTabs(pane: PlayerPane, onPane: (PlayerPane) -> Unit, modifier: M
 
 /** Title and artist (each opens its page), like (unless the buttons row has it), and the song's menu. */
 @Composable
-internal fun PlayerCredits(song: Song, onMore: () -> Unit, onCollapse: () -> Unit) {
+internal fun PlayerCredits(song: Song, onMore: () -> Unit, onCollapse: () -> Unit, onComments: () -> Unit = {}) {
     val c = LocalContainer.current
     val nav = LocalNavigator.current
     val liked by c.library.likedIds.collectAsState()
