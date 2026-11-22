@@ -569,9 +569,9 @@ fun CurrentLyricStrip(state: LyricsState, isPlaying: Boolean, overScrubber: Bool
                                     style = stripStyle.copy(
                                         fontSize = transFont,
                                         lineHeight = transLine,
-                                        textAlign = if (centered) TextAlign.Center else null,
                                         shadow = look.shadow
                                     ),
+                                    textAlign = if (centered) TextAlign.Center else null,
                                     color = Color.White.copy(alpha = 0.75f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
