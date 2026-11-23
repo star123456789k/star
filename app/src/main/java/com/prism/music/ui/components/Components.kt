@@ -674,6 +674,8 @@ fun SongActionsSheet(song: Song, extra: List<SheetItem> = emptyList(), onDismiss
     var pickPlaylist by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     var credits by remember { mutableStateOf(false) }
+    var details by remember { mutableStateOf(false) }
+    var comments by remember { mutableStateOf(false) }
     var versions by remember { mutableStateOf(false) }
     val picks by c.versions.picks.collectAsState()
     val isLiked = song.id in liked
@@ -696,8 +698,8 @@ fun SongActionsSheet(song: Song, extra: List<SheetItem> = emptyList(), onDismiss
     val songTags by remember(song.id) { c.tags.tagsOf(song.id) }.collectAsState(emptyList())
     if (sharing) { ShareSheet(song.shareTarget()) { sharing = false; onDismiss() }; return }
     if (credits) { SongCreditsSheet(song) { credits = false; onDismiss() }; return }
-    var details by remember { mutableStateOf(false) }
     if (details) { SongDetailsSheet(song) { details = false; onDismiss() }; return }
+    if (comments) { com.prism.music.custom.YouTubeCommentsSheet(song.id) { comments = false; onDismiss() }; return }
     if (versions) { SongVersionsSheet(song) { versions = false; onDismiss() }; return }
     // #305: the song's own cover.
     var cover by remember { mutableStateOf(false) }
@@ -735,6 +737,7 @@ fun SongActionsSheet(song: Song, extra: List<SheetItem> = emptyList(), onDismiss
         if (song.isEpisode || local || song.isLive) null else ActionItem(PrismIcons.Info, tr(R.string.song_credits), keepOpen = true) { credits = true },
         // Its plays and dates (#211). The listener's own uploads aren't public: YouTube has nothing to say about them.
         if (song.isEpisode || local || song.isLive || song.isUpload) null else ActionItem(PrismIcons.Replay, tr(R.string.song_details), keepOpen = true) { details = true },
+        if (song.isEpisode || local) null else ActionItem(com.prism.music.custom.CustomCommentIcons.Comment, "유튜브 댓글", keepOpen = true) { comments = true },
     )
     val more = extra.map { it.toAction() } + listOfNotNull(
         // Your own FLAC / MP3 files (a Local file, or the lossless file played for this song) can keep its lyrics (#16).

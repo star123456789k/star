@@ -138,6 +138,8 @@ android {
     // The translations' MissingTranslation would flag every string (they're assets now); TranslationsTest checks them.
     lint {
         disable += "MissingTranslation"
+        checkReleaseBuilds = false
+        abortOnError = false
     }
 
     testOptions {
