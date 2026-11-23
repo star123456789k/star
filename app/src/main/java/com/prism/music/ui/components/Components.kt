@@ -699,7 +699,7 @@ fun SongActionsSheet(song: Song, extra: List<SheetItem> = emptyList(), onDismiss
     if (sharing) { ShareSheet(song.shareTarget()) { sharing = false; onDismiss() }; return }
     if (credits) { SongCreditsSheet(song) { credits = false; onDismiss() }; return }
     if (details) { SongDetailsSheet(song) { details = false; onDismiss() }; return }
-    if (comments) { com.prism.music.custom.YouTubeCommentsSheet(song.id) { comments = false; onDismiss() }; return }
+    if (comments) { com.prism.music.custom.YouTubeCommentsSheet(song.id, song.title) { comments = false; onDismiss() }; return }
     if (versions) { SongVersionsSheet(song) { versions = false; onDismiss() }; return }
     // #305: the song's own cover.
     var cover by remember { mutableStateOf(false) }

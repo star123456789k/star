@@ -62,7 +62,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun YouTubeCommentsSheet(
     videoId: String,
-    songTitle: String,
+    songTitle: String = "",
     onDismiss: () -> Unit
 ) {
     val container = LocalContainer.current
