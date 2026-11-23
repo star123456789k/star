@@ -10,6 +10,56 @@ import okhttp3.OkHttpClient
 
 object CustomTranslationManager {
 
+    private val commentCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun getCachedCommentTranslation(commentId: String): String? = commentCache[commentId]
+
+    fun isKorean(text: String): Boolean {
+        var hangulCount = 0
+        var totalLetters = 0
+        for (ch in text) {
+            if (ch in '\uAC00'..'\uD7A3') hangulCount++
+            if (ch.isLetter()) totalLetters++
+        }
+        return hangulCount > 0 && (totalLetters == 0 || (hangulCount.toFloat() / totalLetters) >= 0.35f)
+    }
+
+    suspend fun translateComment(
+        context: Context,
+        http: OkHttpClient,
+        commentId: String,
+        text: String,
+        targetLang: String = "ko"
+    ): String = withContext(Dispatchers.IO) {
+        commentCache[commentId]?.let { return@withContext it }
+
+        val translated = if (isAiTranslationEnabled(context)) {
+            try {
+                val config = AiTranslationConfigStore.getConfig(context)
+                val lines = listOf(text)
+                val res = AiLyricsTranslator.translate(context, http, "comment_$commentId", lines, targetLang, config)
+                res.translations.firstOrNull()?.takeIf { it.isNotBlank() } ?: text
+            } catch (e: Exception) {
+                try {
+                    val res = LyricsTranslator(http).translate(listOf(text), targetLang)
+                    res.translations.firstOrNull()?.takeIf { it.isNotBlank() } ?: text
+                } catch (ex: Exception) {
+                    text
+                }
+            }
+        } else {
+            try {
+                val res = LyricsTranslator(http).translate(listOf(text), targetLang)
+                res.translations.firstOrNull()?.takeIf { it.isNotBlank() } ?: text
+            } catch (ex: Exception) {
+                text
+            }
+        }
+
+        commentCache[commentId] = translated
+        translated
+    }
+
     fun isAiTranslationEnabled(context: Context): Boolean {
         val engine = AiTranslationConfigStore.getEngine(context)
         val config = AiTranslationConfigStore.getConfig(context)

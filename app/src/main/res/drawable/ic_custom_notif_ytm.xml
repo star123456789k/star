@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- YouTube Music monochrome small icon for Notification and Status Bar -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Outer concentric ring -->
+    <path
+        android:pathData="M 12,3 A 9,9 0 1,0 12.01,3 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.8" />
+    <!-- Inner concentric ring -->
+    <path
+        android:pathData="M 12,6.5 A 5.5,5.5 0 1,0 12.01,6.5 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6" />
+    <!-- Center play triangle -->
+    <path
+        android:pathData="M 10.5,9.5 L 15,12 L 10.5,14.5 Z"
+        android:fillColor="#FFFFFFFF" />
+</vector>

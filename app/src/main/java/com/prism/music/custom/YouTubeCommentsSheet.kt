@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -484,28 +485,84 @@ private fun CommentRow(
 
             Spacer(Modifier.height(4.dp))
 
+            val context = LocalContext.current
+            val http = LocalContainer.current.http
+            val scope = rememberCoroutineScope()
+            var isTranslated by remember(comment.id) {
+                mutableStateOf(CustomTranslationManager.getCachedCommentTranslation(comment.id) != null)
+            }
+            var translatedText by remember(comment.id) {
+                mutableStateOf(CustomTranslationManager.getCachedCommentTranslation(comment.id))
+            }
+            var isTranslating by remember(comment.id) { mutableStateOf(false) }
+
             // 댓글 텍스트
             Text(
-                text = comment.text,
+                text = if (isTranslated && translatedText != null) translatedText!! else comment.text,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
+
+            val showTranslate = !CustomTranslationManager.isKorean(comment.text)
+            if (showTranslate) {
+                Spacer(Modifier.height(3.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable(enabled = !isTranslating) {
+                            if (isTranslated) {
+                                isTranslated = false
+                            } else {
+                                if (translatedText != null) {
+                                    isTranslated = true
+                                } else {
+                                    scope.launch {
+                                        isTranslating = true
+                                        val res = CustomTranslationManager.translateComment(context, http, comment.id, comment.text)
+                                        translatedText = res
+                                        isTranslated = true
+                                        isTranslating = false
+                                    }
+                                }
+                            }
+                        }
+                        .padding(vertical = 2.dp)
+                ) {
+                    Text(
+                        text = if (isTranslated) "원문 보기" else "한국어로 번역",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (isTranslating) {
+                        Spacer(Modifier.width(6.dp))
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(11.dp),
+                            strokeWidth = 1.4.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
 
             Spacer(Modifier.height(6.dp))
 
             // 좋아요 & 하트
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 if (!comment.likeCount.isNullOrBlank()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Text(
-                            text = "👍",
-                            fontSize = 12.sp
+                        Icon(
+                            imageVector = CustomCommentIcons.ThumbUp,
+                            contentDescription = "좋아요",
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
                             text = comment.likeCount,
@@ -516,9 +573,11 @@ private fun CommentRow(
                 }
 
                 if (comment.isHearted) {
-                    Text(
-                        text = "❤️",
-                        fontSize = 12.sp
+                    Icon(
+                        imageVector = CustomCommentIcons.Heart,
+                        contentDescription = "크리에이터 하트",
+                        modifier = Modifier.size(14.dp),
+                        tint = Color(0xFFE53935)
                     )
                 }
             }
@@ -657,24 +716,97 @@ private fun ReplyRow(reply: YouTubeComment) {
 
             Spacer(Modifier.height(2.dp))
 
+            val context = LocalContext.current
+            val http = LocalContainer.current.http
+            val scope = rememberCoroutineScope()
+            var isTranslated by remember(reply.id) {
+                mutableStateOf(CustomTranslationManager.getCachedCommentTranslation(reply.id) != null)
+            }
+            var translatedText by remember(reply.id) {
+                mutableStateOf(CustomTranslationManager.getCachedCommentTranslation(reply.id))
+            }
+            var isTranslating by remember(reply.id) { mutableStateOf(false) }
+
             Text(
-                text = reply.text,
+                text = if (isTranslated && translatedText != null) translatedText!! else reply.text,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            if (!reply.likeCount.isNullOrBlank()) {
-                Spacer(Modifier.height(4.dp))
+            val showTranslate = !CustomTranslationManager.isKorean(reply.text)
+            if (showTranslate) {
+                Spacer(Modifier.height(2.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable(enabled = !isTranslating) {
+                            if (isTranslated) {
+                                isTranslated = false
+                            } else {
+                                if (translatedText != null) {
+                                    isTranslated = true
+                                } else {
+                                    scope.launch {
+                                        isTranslating = true
+                                        val res = CustomTranslationManager.translateComment(context, http, reply.id, reply.text)
+                                        translatedText = res
+                                        isTranslated = true
+                                        isTranslating = false
+                                    }
+                                }
+                            }
+                        }
+                        .padding(vertical = 2.dp)
                 ) {
-                    Text(text = "👍", fontSize = 10.sp)
                     Text(
-                        text = reply.likeCount,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 10.sp
+                        text = if (isTranslated) "원문 보기" else "한국어로 번역",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (isTranslating) {
+                        Spacer(Modifier.width(4.dp))
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(10.dp),
+                            strokeWidth = 1.2.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (!reply.likeCount.isNullOrBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = CustomCommentIcons.ThumbUp,
+                            contentDescription = "좋아요",
+                            modifier = Modifier.size(12.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = reply.likeCount,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 10.sp
+                        )
+                    }
+                }
+
+                if (reply.isHearted) {
+                    Icon(
+                        imageVector = CustomCommentIcons.Heart,
+                        contentDescription = "크리에이터 하트",
+                        modifier = Modifier.size(12.dp),
+                        tint = Color(0xFFE53935)
                     )
                 }
             }

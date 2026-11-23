@@ -508,10 +508,13 @@ fun CurrentLyricStrip(state: LyricsState, isPlaying: Boolean, overScrubber: Bool
     val centered = settings.lyrics.stripAlign == com.prism.music.data.prefs.LyricsAlign.CENTER
     val rows = if (settings.lyrics.stripTwoLines) 2 else 1
     val baseStyle = MaterialTheme.typography.titleMedium.let { if (centered) it.copy(textAlign = TextAlign.Center) else it }
-    val room = if (rows > 1) {
+    val room = if (rows > 1 || stripTranslationEnabled) {
         val density = androidx.compose.ui.platform.LocalDensity.current
         val line = baseStyle.lineHeight.takeIf { it.isSp } ?: (baseStyle.fontSize * 1.35f)
-        Modifier.heightIn(min = with(density) { line.toDp() } * rows + 8.dp)
+        val transLine = line * 0.82f
+        val origHeight = with(density) { line.toDp() } * rows
+        val transHeight = if (stripTranslationEnabled) with(density) { transLine.toDp() } * rows else 0.dp
+        Modifier.heightIn(min = origHeight + transHeight + 8.dp)
     } else Modifier
     val place = when {
         !overScrubber -> if (centered) Alignment.Center else Alignment.CenterStart
@@ -573,7 +576,7 @@ fun CurrentLyricStrip(state: LyricsState, isPlaying: Boolean, overScrubber: Bool
                                     ),
                                     textAlign = if (centered) TextAlign.Center else null,
                                     color = Color.White.copy(alpha = 0.75f),
-                                    maxLines = 1,
+                                    maxLines = rows,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(top = 1.dp)
                                 )

@@ -293,9 +293,13 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
             putBoolean("android.support.wearable.media.extra.RESERVE_SLOT_SKIP_TO_PREVIOUS", true)
             putBoolean("android.support.wearable.media.extra.RESERVE_SLOT_SKIP_TO_NEXT", true)
         })
-        setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply {
-            setSmallIcon(R.drawable.ic_notification)
-        })
+        val applyMediaNotification: () -> Unit = {
+            setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply {
+                setSmallIcon(com.prism.music.custom.CustomNotificationIconHelper.getNotificationIcon(this@PlaybackService))
+            })
+        }
+        applyMediaNotification()
+        com.prism.music.custom.CustomNotificationIconHelper.onIconChanged = applyMediaNotification
         // Keep the media notification (and the system media controls) up for a
         // paused or restored queue, not only while audio is actively playing.
         // Not after the listener swiped it away, until something plays again ([closedFromNotification]).
@@ -634,6 +638,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
     }
 
     override fun onDestroy() {
+        com.prism.music.custom.CustomNotificationIconHelper.onIconChanged = null
         lockScreen.stop()
         if (PlaybackServices.running == this::class.java) PlaybackServices.running = null
         PlaybackServices.failForTest = null

@@ -188,6 +188,7 @@ fun TextIconsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean = t
                 icons.saveLikeStar(it); changedIcons()
             }
             com.prism.music.custom.CustomAppIconUi.CustomAppIconSection()
+            com.prism.music.custom.CustomNotificationIconUi.NotificationIconStyleSection()
             if (icons.restart) LinkRow(tr(R.string.restart_prism_to_see_them), value = tr(R.string.playback_stops_for_a_moment), action = true) {
                 val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
                 if (launch != null) {
