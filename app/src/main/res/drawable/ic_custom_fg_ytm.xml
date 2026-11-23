@@ -4,18 +4,17 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Outer concentric ring -->
+    <!-- Center Red Circular Disc -->
     <path
-        android:pathData="M 54,30 A 24,24 0 1,0 54.01,30 Z"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="3.4" />
+        android:pathData="M 54,24 A 30,30 0 1,0 54.01,24 Z"
+        android:fillColor="#FFFF0000" />
     <!-- Inner concentric ring -->
     <path
-        android:pathData="M 54,38 A 16,16 0 1,0 54.01,38 Z"
+        android:pathData="M 54,34 A 20,20 0 1,0 54.01,34 Z"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="3.4" />
+        android:strokeWidth="2.4" />
     <!-- Center play triangle -->
     <path
-        android:pathData="M 50.5,49 C 50.5,47.8 51.8,47.1 52.8,47.7 L 60.8,52.7 C 61.8,53.3 61.8,54.7 60.8,55.3 L 52.8,60.3 C 51.8,60.9 50.5,60.2 50.5,59 Z"
+        android:pathData="M 50,47 L 61,54 L 50,61 Z"
         android:fillColor="#FFFFFFFF" />
 </vector>

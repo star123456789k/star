@@ -383,10 +383,14 @@ private fun CommentsHeader(
                     FilterChip(
                         selected = opt.isSelected,
                         onClick = { if (!opt.isSelected) onSelectSort(opt) },
-                        label = { Text(opt.title, fontSize = 12.sp) },
+                        label = { Text(opt.title, fontSize = 12.sp, fontWeight = if (opt.isSelected) FontWeight.SemiBold else FontWeight.Normal) },
+                        shape = RoundedCornerShape(8.dp),
+                        border = null,
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            selectedContainerColor = MaterialTheme.colorScheme.onSurface,
+                            selectedLabelColor = MaterialTheme.colorScheme.surface,
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     )
                 }
@@ -592,8 +596,9 @@ private fun CommentRow(
                         .padding(vertical = 4.dp, horizontal = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val replyLabel = comment.replyCountText ?: "답글"
                     Text(
-                        text = if (comment.isRepliesExpanded) "답글 접기 ▴" else "${comment.replyCountText ?: "답글"} ▾",
+                        text = if (comment.isRepliesExpanded) "답글 접기 ▴" else "$replyLabel >",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary

@@ -11,7 +11,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -66,13 +66,14 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=1024m -XX:+UseG1GC -Dorg.gradle.parallel=false"
         run: |
           if [ -f "release.jks" ]; then
             echo "Building Release APK with Release Keystore..."
-            ./gradlew assembleRelease --no-daemon --stacktrace
+            ./gradlew assembleRelease --no-daemon --max-workers=2 --stacktrace
           else
             echo "Building Release APK with debugSign..."
-            ./gradlew assembleRelease -PdebugSign --no-daemon --stacktrace
+            ./gradlew assembleRelease -PdebugSign --no-daemon --max-workers=2 --stacktrace
           fi
 
       - name: Upload APK to Artifacts
