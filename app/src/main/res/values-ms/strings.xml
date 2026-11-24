@@ -1,7 +1,7 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <!-- Prism in this language, translated by Claude. Corrections welcome: see CONTRIBUTING.md (Translations). -->
 <resources>
-    <string name="app_name">YouTube Music</string>
+    <string name="app_name">YT music</string>
     <string name="tile_recognize">Kenal pasti lagu</string>
     <string name="tile_play">Prism</string>
     <string name="downloads">Muat turun</string>
