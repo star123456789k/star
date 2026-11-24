@@ -14,17 +14,17 @@ enum class AiProvider(val label: String) {
 }
 
 data class AiConfig(
-    val provider: AiProvider = AiProvider.OPENAI,
-    val endpoint: String = DEFAULT_OPENAI_ENDPOINT,
+    val provider: AiProvider = AiProvider.GEMINI,
+    val endpoint: String = DEFAULT_GEMINI_ENDPOINT,
     val apiKey: String = "",
-    val model: String = DEFAULT_OPENAI_MODEL,
+    val model: String = DEFAULT_GEMINI_MODEL,
     val prompt: String = DEFAULT_PROMPT
 ) {
     companion object {
         const val DEFAULT_OPENAI_ENDPOINT = "https://api.openai.com/v1/chat/completions"
         const val DEFAULT_GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         const val DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
-        const val DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+        const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
         const val DEFAULT_PROMPT = """You are a professional music lyric translator.
 Translate each line of the song lyrics into {target_lang}.
 Preserve the rhythm, emotional tone, and poetic nuance of the song.
@@ -58,20 +58,35 @@ object AiTranslationConfigStore {
         }
         engineFlow.value = engine
 
-        val providerName = prefs.getString(KEY_PROVIDER, AiProvider.OPENAI.name)
+        val providerName = prefs.getString(KEY_PROVIDER, AiProvider.GEMINI.name)
         val provider = try {
-            AiProvider.valueOf(providerName ?: AiProvider.OPENAI.name)
+            AiProvider.valueOf(providerName ?: AiProvider.GEMINI.name)
         } catch (_: Exception) {
-            AiProvider.OPENAI
+            AiProvider.GEMINI
         }
         val defaultEndpoint = if (provider == AiProvider.OPENAI) AiConfig.DEFAULT_OPENAI_ENDPOINT else AiConfig.DEFAULT_GEMINI_ENDPOINT
         val defaultModel = if (provider == AiProvider.OPENAI) AiConfig.DEFAULT_OPENAI_MODEL else AiConfig.DEFAULT_GEMINI_MODEL
 
+        val savedEndpoint = prefs.getString(KEY_ENDPOINT, null)
+        val endpoint = if (savedEndpoint.isNullOrBlank() ||
+            (provider == AiProvider.GEMINI && (!savedEndpoint.contains("{model}") && !savedEndpoint.contains(":generateContent")))) {
+            defaultEndpoint
+        } else {
+            savedEndpoint
+        }
+
+        val savedModel = prefs.getString(KEY_MODEL, null)
+        val model = if (savedModel.isNullOrBlank() || savedModel == "gemini-2.5-flash") {
+            defaultModel
+        } else {
+            savedModel
+        }
+
         configFlow.value = AiConfig(
             provider = provider,
-            endpoint = prefs.getString(KEY_ENDPOINT, null) ?: defaultEndpoint,
+            endpoint = endpoint,
             apiKey = prefs.getString(KEY_API_KEY, "") ?: "",
-            model = prefs.getString(KEY_MODEL, null) ?: defaultModel,
+            model = model,
             prompt = prefs.getString(KEY_PROMPT, null) ?: AiConfig.DEFAULT_PROMPT
         )
         initialized = true

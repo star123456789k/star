@@ -15,7 +15,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -92,8 +91,8 @@ object AiTranslationSettingsUi {
                             context,
                             config.copy(
                                 provider = newProvider,
-                                endpoint = if (config.endpoint == AiConfig.DEFAULT_OPENAI_ENDPOINT || config.endpoint == AiConfig.DEFAULT_GEMINI_ENDPOINT) defaultEndpoint else config.endpoint,
-                                model = if (config.model == AiConfig.DEFAULT_OPENAI_MODEL || config.model == AiConfig.DEFAULT_GEMINI_MODEL) defaultModel else config.model
+                                endpoint = if (config.endpoint == AiConfig.DEFAULT_OPENAI_ENDPOINT || config.endpoint == AiConfig.DEFAULT_GEMINI_ENDPOINT || config.endpoint.isBlank() || (newProvider == AiProvider.GEMINI && !config.endpoint.contains(":generateContent"))) defaultEndpoint else config.endpoint,
+                                model = if (config.model == AiConfig.DEFAULT_OPENAI_MODEL || config.model == AiConfig.DEFAULT_GEMINI_MODEL || config.model == "gemini-2.5-flash" || config.model.isBlank()) defaultModel else config.model
                             )
                         )
                     }
@@ -114,7 +113,21 @@ object AiTranslationSettingsUi {
                     shape = RoundedCornerShape(12.dp)
                 )
 
-                Spacer(Modifier.height(8.dp))
+                val currentDefaultEndpoint = if (config.provider == AiProvider.OPENAI) AiConfig.DEFAULT_OPENAI_ENDPOINT else AiConfig.DEFAULT_GEMINI_ENDPOINT
+                if (config.endpoint.isNotBlank() && config.endpoint != currentDefaultEndpoint) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = {
+                            AiTranslationConfigStore.saveConfig(context, config.copy(endpoint = currentDefaultEndpoint))
+                        }) {
+                            Text("기본 URL로 복원", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.height(4.dp))
+                }
 
                 // API Key (비밀번호 마스킹)
                 var keyVisible by remember { mutableStateOf(false) }
@@ -152,7 +165,21 @@ object AiTranslationSettingsUi {
                     shape = RoundedCornerShape(12.dp)
                 )
 
-                Spacer(Modifier.height(8.dp))
+                val currentDefaultModel = if (config.provider == AiProvider.OPENAI) AiConfig.DEFAULT_OPENAI_MODEL else AiConfig.DEFAULT_GEMINI_MODEL
+                if (config.model.isNotBlank() && config.model != currentDefaultModel) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = {
+                            AiTranslationConfigStore.saveConfig(context, config.copy(model = currentDefaultModel))
+                        }) {
+                            Text("기본 모델로 복원", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.height(4.dp))
+                }
 
                 // 커스텀 프롬프트
                 OutlinedTextField(
