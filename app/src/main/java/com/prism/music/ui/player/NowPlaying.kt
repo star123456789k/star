@@ -141,13 +141,13 @@ import kotlin.math.roundToInt
 
 private val THUMB_SIZE = 54.dp
 private val HEADER_HEIGHT = 60.dp
-private val ART_TITLE_GAP = 20.dp
+private val ART_TITLE_GAP = 12.dp
 private val DISMISS_STRIP = 32.dp
 /** How far a swipe on the controls goes before it opens or closes the queue or the lyrics (#200), in pixels. */
 private const val PANEL_SWIPE_PX = 90f
 private val ART_BOX_TOP_PAD = 8.dp
 /** How far the title may drop below the cover toward the scrubber, when the screen has room to spare. */
-private val TITLE_DROP_MAX = 24.dp
+private val TITLE_DROP_MAX = 6.dp
 /** What the like and ⋯ buttons beside the title take up (a centred title is balanced against it). */
 private val TITLE_BUTTONS_WIDTH = 98.dp
 /** The heart beside the title and the space after it, left out when the buttons row has Like. */
@@ -1146,6 +1146,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                 }
             }
 
+            val stripTopGapDp = com.prism.music.custom.CustomSettings.rememberStripTopGap().dp
             Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = PLAYER_GUTTER), horizontalAlignment = Alignment.CenterHorizontally) {
                 BoxWithConstraints(
                     Modifier.weight(1f).fillMaxWidth()
@@ -1154,7 +1155,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                         // on it (the cover, the title's buttons) takes its own drags first.
                         .then(if (lyricsOpen || queueOpen || statsOpen) Modifier else dismissGesture)
                         .testTag("playerArtBox")
-                        .padding(top = ART_BOX_TOP_PAD, bottom = if (roomyCover) 12.dp else 18.dp),
+                        .padding(top = ART_BOX_TOP_PAD, bottom = if (settings.lyrics.onPlayer) stripTopGapDp else if (roomyCover) 12.dp else 18.dp),
                 ) {
                     // Settings → Player → Cover size: Large and Full width reach into the side margins (still square).
                     // The Cover layout's cover is at least Large (its controls are out of the way).
@@ -1173,9 +1174,10 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                     // above pushed the whole player down). The title drops into part of the room below, so no blank
                     // band opens up between the artist and the scrubber (issue #9).
                     val slack = (maxHeight - fullArt - ART_TITLE_GAP - headerHeight).coerceAtLeast(0.dp)
-                    val groupTop = slack / 2
+                    val topFraction = if (settings.lyrics.onPlayer && !bleedRoomy) (0.85f - (stripTopGapDp.value / 24f) * 0.35f).coerceIn(0.5f, 0.85f) else 0.5f
+                    val groupTop = slack * topFraction
                     // #293: the title sits right above the controls, and the picture runs down to it.
-                    val titleDrop = if (bleedRoomy) slack - groupTop else minOf(slack / 2, TITLE_DROP_MAX)
+                    val titleDrop = if (bleedRoomy) slack - groupTop else minOf(slack - groupTop, TITLE_DROP_MAX)
                     val bannerBottom = statusTop + DISMISS_STRIP + ART_BOX_TOP_PAD + groupTop + fullArt + ART_TITLE_GAP / 2 +
                         if (bleedRoomy) titleDrop + ART_TITLE_GAP / 2 else 0.dp
                     if (!lyricsOpen && !queueOpen && !statsOpen && bannerBottom != heroHeight) SideEffect { heroHeight = bannerBottom }

@@ -14,13 +14,47 @@ import kotlinx.coroutines.flow.MutableStateFlow
 object CustomSettings {
     private const val PREFS_NAME = "star_custom_prefs"
     private const val KEY_STRIP_TRANSLATION = "strip_lyrics_translation"
+    private const val KEY_STRIP_LYRICS_SCALE = "strip_lyrics_scale"
+    private const val KEY_STRIP_TRANS_SCALE = "strip_trans_scale"
+    private const val KEY_STRIP_TOP_GAP = "strip_top_gap_dp"
+
+    const val DEFAULT_STRIP_SCALE = 1.0f
+    const val DEFAULT_STRIP_TRANS_SCALE = 0.85f
+    const val DEFAULT_STRIP_TOP_GAP = 4.0f
 
     private var _stripTranslationFlow: MutableStateFlow<Boolean>? = null
+    private var _stripLyricsScaleFlow: MutableStateFlow<Float>? = null
+    private var _stripTransScaleFlow: MutableStateFlow<Float>? = null
+    private var _stripTopGapFlow: MutableStateFlow<Float>? = null
 
-    private fun getFlow(context: Context): MutableStateFlow<Boolean> {
+    private fun getTranslationFlow(context: Context): MutableStateFlow<Boolean> {
         return _stripTranslationFlow ?: synchronized(this) {
             _stripTranslationFlow ?: MutableStateFlow(isStripTranslationEnabled(context)).also {
                 _stripTranslationFlow = it
+            }
+        }
+    }
+
+    private fun getLyricsScaleFlow(context: Context): MutableStateFlow<Float> {
+        return _stripLyricsScaleFlow ?: synchronized(this) {
+            _stripLyricsScaleFlow ?: MutableStateFlow(getStripLyricsScale(context)).also {
+                _stripLyricsScaleFlow = it
+            }
+        }
+    }
+
+    private fun getTransScaleFlow(context: Context): MutableStateFlow<Float> {
+        return _stripTransScaleFlow ?: synchronized(this) {
+            _stripTransScaleFlow ?: MutableStateFlow(getStripTransScale(context)).also {
+                _stripTransScaleFlow = it
+            }
+        }
+    }
+
+    private fun getTopGapFlow(context: Context): MutableStateFlow<Float> {
+        return _stripTopGapFlow ?: synchronized(this) {
+            _stripTopGapFlow ?: MutableStateFlow(getStripTopGap(context)).also {
+                _stripTopGapFlow = it
             }
         }
     }
@@ -33,13 +67,70 @@ object CustomSettings {
     fun setStripTranslationEnabled(context: Context, enabled: Boolean) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putBoolean(KEY_STRIP_TRANSLATION, enabled).apply()
-        getFlow(context).value = enabled
+        getTranslationFlow(context).value = enabled
+    }
+
+    fun getStripLyricsScale(context: Context): Float {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getFloat(KEY_STRIP_LYRICS_SCALE, DEFAULT_STRIP_SCALE)
+    }
+
+    fun setStripLyricsScale(context: Context, scale: Float) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putFloat(KEY_STRIP_LYRICS_SCALE, scale).apply()
+        getLyricsScaleFlow(context).value = scale
+    }
+
+    fun getStripTransScale(context: Context): Float {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getFloat(KEY_STRIP_TRANS_SCALE, DEFAULT_STRIP_TRANS_SCALE)
+    }
+
+    fun setStripTransScale(context: Context, scale: Float) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putFloat(KEY_STRIP_TRANS_SCALE, scale).apply()
+        getTransScaleFlow(context).value = scale
+    }
+
+    fun getStripTopGap(context: Context): Float {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getFloat(KEY_STRIP_TOP_GAP, DEFAULT_STRIP_TOP_GAP)
+    }
+
+    fun setStripTopGap(context: Context, gapDp: Float) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putFloat(KEY_STRIP_TOP_GAP, gapDp).apply()
+        getTopGapFlow(context).value = gapDp
     }
 
     @Composable
     fun rememberStripTranslationEnabled(): Boolean {
         val context = LocalContext.current
-        val flow = remember(context) { getFlow(context) }
+        val flow = remember(context) { getTranslationFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberStripLyricsScale(): Float {
+        val context = LocalContext.current
+        val flow = remember(context) { getLyricsScaleFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberStripTransScale(): Float {
+        val context = LocalContext.current
+        val flow = remember(context) { getTransScaleFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberStripTopGap(): Float {
+        val context = LocalContext.current
+        val flow = remember(context) { getTopGapFlow(context) }
         val state by flow.collectAsState()
         return state
     }

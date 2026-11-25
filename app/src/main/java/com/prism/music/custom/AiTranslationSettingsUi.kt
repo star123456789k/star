@@ -46,6 +46,7 @@ object AiTranslationSettingsUi {
         val container = LocalContainer.current
         val scope = rememberCoroutineScope()
 
+        remember(context) { AiTranslationConfigStore.getConfig(context) }
         val engine by AiTranslationConfigStore.engineFlow.collectAsState()
         val config by AiTranslationConfigStore.configFlow.collectAsState()
 

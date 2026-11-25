@@ -9,6 +9,7 @@ import com.prism.music.ui.theme.PrismIcons
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -522,21 +523,29 @@ fun CurrentLyricStrip(state: LyricsState, isPlaying: Boolean, overScrubber: Bool
     // player doesn't move up and down as lines change length; the line sits at the bottom of it, over the scrubber.
     val centered = settings.lyrics.stripAlign == com.prism.music.data.prefs.LyricsAlign.CENTER
     val rows = if (settings.lyrics.stripTwoLines) 2 else 1
-    val baseStyle = MaterialTheme.typography.titleMedium.let { if (centered) it.copy(textAlign = TextAlign.Center) else it }
-    val room = if (rows > 1 || stripTranslationEnabled) {
+    val stripScale = com.prism.music.custom.CustomSettings.rememberStripLyricsScale()
+    val transScale = com.prism.music.custom.CustomSettings.rememberStripTransScale()
+    val baseFontSize = 16.sp * stripScale
+    val baseLineHeight = baseFontSize * 1.35f
+    val baseStyle = MaterialTheme.typography.titleMedium.copy(
+        fontSize = baseFontSize,
+        lineHeight = baseLineHeight
+    ).let { if (centered) it.copy(textAlign = TextAlign.Center) else it }
+    val compactMulti = rows > 1 || stripTranslationEnabled
+    val room = if (compactMulti) {
         val density = androidx.compose.ui.platform.LocalDensity.current
-        val line = baseStyle.lineHeight.takeIf { it.isSp } ?: (baseStyle.fontSize * 1.35f)
-        val transLine = line * 0.82f
+        val line = baseStyle.lineHeight.takeIf { it.isSp } ?: (baseFontSize * 1.35f)
+        val transLine = baseFontSize * transScale * 1.35f
         val origHeight = with(density) { line.toDp() } * rows
-        val transHeight = if (stripTranslationEnabled) with(density) { transLine.toDp() } * rows else 0.dp
-        Modifier.heightIn(min = origHeight + transHeight + 8.dp)
+        val transHeight = if (stripTranslationEnabled) with(density) { transLine.toDp() } else 0.dp
+        Modifier.heightIn(min = origHeight + transHeight + 4.dp).animateContentSize(tween(150))
     } else Modifier
     val place = when {
-        !overScrubber -> if (centered) Alignment.Center else Alignment.CenterStart
+        !overScrubber || compactMulti -> if (centered) Alignment.Center else Alignment.CenterStart
         centered -> Alignment.BottomCenter
         else -> Alignment.BottomStart
     }
-    Box(Modifier.fillMaxWidth().then(room).offset(y = if (overScrubber) 6.dp else 0.dp), contentAlignment = place) {
+    Box(Modifier.fillMaxWidth().then(room).offset(y = if (overScrubber && !compactMulti) 6.dp else 0.dp), contentAlignment = place) {
         when {
             // A podcast episode has no lyrics to look for: the line keeps its room, empty.
             state.song.isEpisode -> Text(" ", style = baseStyle, modifier = Modifier.padding(vertical = 4.dp))
@@ -580,8 +589,8 @@ fun CurrentLyricStrip(state: LyricsState, isPlaying: Boolean, overScrubber: Bool
                                 )
                             }
                             if (trans != null) {
-                                val transFont = if (stripStyle.fontSize.isSp) stripStyle.fontSize * 0.82f else 13.sp
-                                val transLine = if (stripStyle.lineHeight.isSp) stripStyle.lineHeight * 0.82f else transFont * 1.3f
+                                val transFont = baseFontSize * transScale
+                                val transLine = transFont * 1.35f
                                 Text(
                                     trans,
                                     style = stripStyle.copy(
@@ -1168,9 +1177,10 @@ internal fun rememberLyricTranslation(state: LyricsState): com.prism.music.data.
     val settings by c.settings.flow.collectAsState()
     val lines = state.lines
     val translateTo = settings.lyrics.translateTo.ifBlank { defaultTranslateTarget() }
-    var translation by remember(lines, settings.lyrics.translate, translateTo) { mutableStateOf<com.prism.music.data.lyrics.LyricsTranslator.Translation?>(null) }
+    val aiConfigKey = com.prism.music.custom.CustomTranslationManager.rememberConfigKey()
+    var translation by remember(state.song.id, lines, settings.lyrics.translate, translateTo, aiConfigKey) { mutableStateOf<com.prism.music.data.lyrics.LyricsTranslator.Translation?>(null) }
     val translateContext = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(lines, settings.lyrics.translate, translateTo) {
+    LaunchedEffect(state.song.id, lines, settings.lyrics.translate, translateTo, aiConfigKey) {
         if (!settings.lyrics.translate || lines.isEmpty()) return@LaunchedEffect
         val texts = lines.map { l -> if (l.isGap || (l.text.startsWith("[") && l.text.endsWith("]"))) "" else l.text }
         // Asked again while the lyrics stay open when Google isn't answering (#198), instead of showing nothing for good.
@@ -1183,10 +1193,10 @@ internal fun rememberLyricTranslation(state: LyricsState): com.prism.music.data.
                         songId = state.song.id,
                         lines = texts,
                         targetLang = translateTo,
-                        fallback = { c.translator.translate(texts, translateTo) }
+                        fallback = { com.prism.music.custom.CustomTranslationManager.translateWithGoogleRepair(c.translator, texts, translateTo) }
                     )
                 } else {
-                    c.translator.translate(texts, translateTo)
+                    com.prism.music.custom.CustomTranslationManager.translateWithGoogleRepair(c.translator, texts, translateTo)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

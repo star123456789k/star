@@ -32,17 +32,26 @@ object CustomLyricsTranslation {
         val settings by c.settings.flow.collectAsState()
         val lines = state.lines
         val translateTo = settings.lyrics.translateTo.ifBlank { defaultTranslateTarget() }
-        var translation by remember(lines, translateTo, enabled) {
+        val configKey = CustomTranslationManager.rememberConfigKey()
+        var lastConfigKey by remember { mutableStateOf(configKey) }
+        var translation by remember(state.song.id, lines, translateTo, enabled, configKey) {
             mutableStateOf<LyricsTranslator.Translation?>(null)
         }
 
-        LaunchedEffect(lines, translateTo, enabled) {
+        LaunchedEffect(state.song.id, lines, translateTo, enabled, configKey) {
             if (!enabled || lines.isEmpty() || state.song.isEpisode) return@LaunchedEffect
 
             val texts = lines.map { l ->
                 if (l.isGap || (l.text.startsWith("[") && l.text.endsWith("]"))) "" else l.text
             }
             if (texts.all { it.isBlank() }) return@LaunchedEffect
+
+            // 설정창에서 API 키나 모델명을 타이핑하는 도중 불필요한 호출을 막기 위한 짧은 디바운스
+            val configChanged = lastConfigKey != configKey
+            lastConfigKey = configKey
+            if (configChanged) {
+                delay(500)
+            }
 
             // 최대 3회 시도 (캐시가 있으면 즉시 반환됨)
             for (attempt in 0 until 3) {
@@ -54,15 +63,15 @@ object CustomLyricsTranslation {
                             songId = state.song.id,
                             lines = texts,
                             targetLang = translateTo,
-                            fallback = { c.translator.translate(texts, translateTo) }
+                            fallback = { CustomTranslationManager.translateWithGoogleRepair(c.translator, texts, translateTo) }
                         )
                     } else {
-                        c.translator.translate(texts, translateTo)
+                        CustomTranslationManager.translateWithGoogleRepair(c.translator, texts, translateTo)
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    delay(2000L * (attempt + 1))
+                    delay(3000L * (attempt + 1))
                     continue
                 }
                 translation = result

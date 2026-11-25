@@ -4,6 +4,8 @@ import android.content.Context
 import com.prism.music.data.lyrics.LyricsTranslator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -14,12 +16,32 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 object AiLyricsTranslator {
 
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
-    private val memCache = object : LinkedHashMap<String, LyricsTranslator.Translation>(32, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LyricsTranslator.Translation>?) = size > 40
+    private const val CHUNK_SIZE = 40
+    private const val CACHE_VERSION = "v3"
+
+    private val memCache = object : LinkedHashMap<String, LyricsTranslator.Translation>(40, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LyricsTranslator.Translation>?) = size > 50
+    }
+    private val inFlightLocks = ConcurrentHashMap<String, Mutex>()
+    private val latinWordRegex = Regex("[a-zA-Z]{2,}")
+
+    @Volatile
+    private var cachedAiHttp: Pair<OkHttpClient, OkHttpClient>? = null
+
+    private fun aiClient(base: OkHttpClient): OkHttpClient {
+        val current = cachedAiHttp
+        if (current != null && current.first === base) return current.second
+        val built = base.newBuilder()
+            .readTimeout(45, TimeUnit.SECONDS)
+            .build()
+        cachedAiHttp = base to built
+        return built
     }
 
     private fun md5(input: String): String {
@@ -32,46 +54,45 @@ object AiLyricsTranslator {
         return File(context.filesDir, "ai_lyrics_cache").apply { mkdirs() }
     }
 
-    private fun getCacheFile(context: Context, songId: String, targetLang: String, config: AiConfig): File {
-        val promptHash = md5("${config.prompt}_${config.model}_${config.provider.name}")
+    private fun cacheKey(songId: String, targetLang: String, config: AiConfig): String {
+        val promptHash = md5("${CACHE_VERSION}_${config.prompt}_${config.model}_${config.provider.name}_${config.endpoint}")
         val safeSongId = md5(songId)
-        val key = "${safeSongId}_${targetLang}_${promptHash}"
+        return "${CACHE_VERSION}_${safeSongId}_${targetLang}_${promptHash}"
+    }
+
+    private fun getCacheFile(context: Context, key: String): File {
         return File(cacheDir(context), "$key.json")
     }
 
-    private fun loadFromCache(context: Context, songId: String, targetLang: String, config: AiConfig): LyricsTranslator.Translation? {
-        val promptHash = md5("${config.prompt}_${config.model}_${config.provider.name}")
-        val safeSongId = md5(songId)
-        val key = "${safeSongId}_${targetLang}_${promptHash}"
-
+    private fun loadFromCache(context: Context, key: String): LyricsTranslator.Translation? {
         synchronized(memCache) {
             memCache[key]?.let { return it }
         }
 
-        val file = getCacheFile(context, songId, targetLang, config)
+        val file = getCacheFile(context, key)
         if (!file.exists()) return null
 
         return runCatching {
             val text = file.readText(Charsets.UTF_8)
             val json = JSONObject(text)
             val from = json.optString("from", "auto")
-            val to = json.optString("to", targetLang)
+            val to = json.optString("to", "")
             val arr = json.getJSONArray("translations")
             val list = mutableListOf<String?>()
+            var nonEmpty = 0
             for (i in 0 until arr.length()) {
-                list.add(if (arr.isNull(i)) null else arr.getString(i))
+                val v = if (arr.isNull(i)) null else arr.getString(i).takeIf { it.isNotBlank() }
+                if (v != null) nonEmpty++
+                list.add(v)
             }
+            if (nonEmpty == 0) return@runCatching null
             val translation = LyricsTranslator.Translation(from, to, list)
             synchronized(memCache) { memCache[key] = translation }
             translation
         }.getOrNull()
     }
 
-    private fun saveToCache(context: Context, songId: String, targetLang: String, config: AiConfig, translation: LyricsTranslator.Translation) {
-        val promptHash = md5("${config.prompt}_${config.model}_${config.provider.name}")
-        val safeSongId = md5(songId)
-        val key = "${safeSongId}_${targetLang}_${promptHash}"
-
+    private fun saveToCache(context: Context, key: String, translation: LyricsTranslator.Translation) {
         synchronized(memCache) {
             memCache[key] = translation
         }
@@ -86,9 +107,48 @@ object AiLyricsTranslator {
                 }
                 put("translations", arr)
             }
-            val file = getCacheFile(context, songId, targetLang, config)
+            val file = getCacheFile(context, key)
             file.writeText(json.toString(), Charsets.UTF_8)
         }
+    }
+
+    fun getReadableLang(tag: String): String = when (tag.lowercase().substringBefore('-')) {
+        "ko" -> "Korean (한국어)"
+        "en" -> "English"
+        "ja" -> "Japanese (日本語)"
+        "zh" -> "Chinese (中文)"
+        "es" -> "Spanish"
+        "fr" -> "French"
+        "de" -> "German"
+        "pt" -> "Portuguese"
+        "ru" -> "Russian"
+        else -> tag
+    }
+
+    private fun containsHangul(text: String): Boolean {
+        return text.any { it in '\uAC00'..'\uD7A3' || it in '\u3131'..'\u318E' }
+    }
+
+    internal fun needsTargetRepair(orig: String, trans: String?, targetLang: String): Boolean {
+        val targetCode = targetLang.lowercase().substringBefore('-')
+        if (targetCode == "en") return false
+        if (!latinWordRegex.containsMatchIn(orig)) return false
+
+        // Skip simple pure interjections/vocalizations that often stay as-is
+        val alphaOnly = orig.lowercase().replace(Regex("[^a-z\\s]"), "").trim()
+        val trivialVocalizations = setOf(
+            "oh", "ooh", "ah", "aah", "eh", "uh", "yeah", "yea", "yay", "hey", "hi",
+            "la", "la la", "la la la", "na", "na na", "na na na", "da", "da da", "hm", "hmm",
+            "woah", "whoa", "wow", "uh huh", "mm", "mmm"
+        )
+        if (alphaOnly in trivialVocalizations) return false
+
+        if (trans.isNullOrBlank()) return true
+        if (trans.equals(orig, ignoreCase = true)) return true
+        if (targetCode == "ko" && !containsHangul(trans) && latinWordRegex.containsMatchIn(trans)) {
+            return true
+        }
+        return false
     }
 
     /**
@@ -102,47 +162,120 @@ object AiLyricsTranslator {
         targetLang: String,
         config: AiConfig
     ): LyricsTranslator.Translation = withContext(Dispatchers.IO) {
-        // 캐시 확인
-        loadFromCache(context, songId, targetLang, config)?.let { return@withContext it }
+        val key = cacheKey(songId, targetLang, config)
+        loadFromCache(context, key)?.let { return@withContext it }
 
-        // 번역 대상 라인 추출 (빈 라인 및 메타데이터 제외)
-        val wantedIndices = mutableListOf<Int>()
-        val inputJsonArray = JSONArray()
-        lines.forEachIndexed { index, line ->
-            val trimmed = line.trim()
-            if (trimmed.isNotBlank() && !(trimmed.startsWith("[") && trimmed.endsWith("]"))) {
-                wantedIndices.add(index)
-                inputJsonArray.put(trimmed)
+        val mutex = inFlightLocks.computeIfAbsent(key) { Mutex() }
+        mutex.withLock {
+            loadFromCache(context, key)?.let { return@withLock it }
+
+            // 번역 대상 라인 추출 (빈 라인 및 메타데이터 제외)
+            val wantedEntries = mutableListOf<Pair<Int, String>>()
+            lines.forEachIndexed { index, line ->
+                val trimmed = line.trim()
+                if (trimmed.isNotBlank() && !(trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+                    wantedEntries.add(index to trimmed)
+                }
             }
-        }
 
-        if (wantedIndices.isEmpty()) {
-            return@withContext LyricsTranslator.Translation("auto", targetLang, List(lines.size) { null })
-        }
-
-        val raw = when (config.provider) {
-            AiProvider.OPENAI -> callOpenAi(http, config, inputJsonArray, targetLang)
-            AiProvider.GEMINI -> callGemini(http, config, inputJsonArray, targetLang)
-        }
-
-        val parsedLines = parseTranslatedLines(raw)
-
-        // 원본 인덱스에 매핑
-        val resultMap = mutableMapOf<Int, String>()
-        for (i in 0 until minOf(wantedIndices.size, parsedLines.size)) {
-            val translatedLine = parsedLines[i]
-            if (translatedLine.isNotBlank()) {
-                resultMap[wantedIndices[i]] = translatedLine
+            if (wantedEntries.isEmpty()) {
+                return@withLock LyricsTranslator.Translation("auto", targetLang, List(lines.size) { null })
             }
+
+            val client = aiClient(http)
+            val useIdObjects = config.prompt.contains("\"id\"")
+            val resultMap = mutableMapOf<Int, String>()
+
+            // 긴 곡(Rap/Medley 등)에서 출력 잘림이나 누락을 방지하기 위해 청크 분할
+            val chunks = wantedEntries.chunked(CHUNK_SIZE)
+            for (chunk in chunks) {
+                val inputJsonArray = JSONArray()
+                chunk.forEachIndexed { localId, (_, text) ->
+                    if (useIdObjects) {
+                        inputJsonArray.put(JSONObject().apply {
+                            put("id", localId)
+                            put("text", text)
+                        })
+                    } else {
+                        inputJsonArray.put(text)
+                    }
+                }
+
+                val raw = when (config.provider) {
+                    AiProvider.OPENAI -> callOpenAi(client, config, config.prompt, inputJsonArray, targetLang)
+                    AiProvider.GEMINI -> callGemini(client, config, config.prompt, inputJsonArray, targetLang)
+                }
+
+                val parsedMap = parseTranslatedLines(raw, chunk.size)
+                for (localId in chunk.indices) {
+                    val trans = parsedMap[localId]
+                    if (!trans.isNullOrBlank()) {
+                        resultMap[chunk[localId].first] = trans
+                    }
+                }
+            }
+
+            // 동일 원문 라인 중 누락된 항목이 있다면 이미 번역된 동일 원문 결과로 보완
+            val textToTrans = mutableMapOf<String, String>()
+            for ((origIndex, origText) in wantedEntries) {
+                val t = resultMap[origIndex]
+                if (!t.isNullOrBlank() && !needsTargetRepair(origText, t, targetLang)) {
+                    textToTrans.putIfAbsent(origText.lowercase(), t)
+                }
+            }
+            for ((origIndex, origText) in wantedEntries) {
+                if (resultMap[origIndex].isNullOrBlank()) {
+                    textToTrans[origText.lowercase()]?.let { resultMap[origIndex] = it }
+                }
+            }
+
+            // 다국어 혼합곡(일본어+영어 등)에서 영어 등 외국어 라인이 원문 그대로 남았거나 누락된 경우 2차 집중 보완 번역
+            val repairEntries = wantedEntries.filter { (origIndex, origText) ->
+                needsTargetRepair(origText, resultMap[origIndex], targetLang)
+            }
+            if (repairEntries.isNotEmpty() && repairEntries.size <= CHUNK_SIZE) {
+                val langName = getReadableLang(targetLang)
+                val repairPrompt = """You are a music lyric translator.
+Translate ALL of the following lines into $langName.
+IMPORTANT: These lines are English or foreign phrases mixed into a song (for example in a Japanese+English or Korean+English song).
+YOU MUST TRANSLATE EVERY SINGLE LINE INTO $langName. NEVER copy English lines back unchanged or leave them in English.
+Return ONLY a JSON array of objects with "id" (number) and "t" (string translation in $langName): [{"id": 0, "t": "..."}]"""
+
+                val repairArray = JSONArray()
+                repairEntries.forEachIndexed { localId, (_, text) ->
+                    repairArray.put(JSONObject().apply {
+                        put("id", localId)
+                        put("text", text)
+                    })
+                }
+                runCatching {
+                    val repairRaw = when (config.provider) {
+                        AiProvider.OPENAI -> callOpenAi(client, config, repairPrompt, repairArray, targetLang)
+                        AiProvider.GEMINI -> callGemini(client, config, repairPrompt, repairArray, targetLang)
+                    }
+                    val repairedMap = parseTranslatedLines(repairRaw, repairEntries.size)
+                    for (localId in repairEntries.indices) {
+                        val newTrans = repairedMap[localId]
+                        if (!newTrans.isNullOrBlank()) {
+                            resultMap[repairEntries[localId].first] = newTrans
+                        }
+                    }
+                }
+            }
+
+            // 유효 번역 비율 검증: 과반수가 누락되거나 완전히 실패했다면 깨진 캐시를 저장하지 않고 재시도/폴백 유도
+            val validCount = resultMap.count { !it.value.isNullOrBlank() }
+            if (validCount == 0 || (wantedEntries.size >= 4 && validCount * 2 < wantedEntries.size)) {
+                throw IOException("AI 번역 응답 매핑 실패 (번역된 줄: $validCount/${wantedEntries.size})")
+            }
+
+            val fullTranslations = lines.indices.map { resultMap[it] }
+            val result = LyricsTranslator.Translation("auto", targetLang, fullTranslations)
+
+            // 검증 통과 시 로컬 파일 캐시에 저장
+            saveToCache(context, key, result)
+            result
         }
-
-        val fullTranslations = lines.indices.map { resultMap[it] }
-        val result = LyricsTranslator.Translation("auto", targetLang, fullTranslations)
-
-        // 로컬 파일 캐시에 저장
-        saveToCache(context, songId, targetLang, config, result)
-
-        result
     }
 
     /**
@@ -150,15 +283,24 @@ object AiLyricsTranslator {
      */
     suspend fun testConnection(http: OkHttpClient, config: AiConfig): Result<String> = withContext(Dispatchers.IO) {
         try {
+            val client = aiClient(http)
+            val useIdObjects = config.prompt.contains("\"id\"")
             val sampleArray = JSONArray().apply {
-                put("Hello, music is life")
+                if (useIdObjects) {
+                    put(JSONObject().apply {
+                        put("id", 0)
+                        put("text", "Hello, music is life")
+                    })
+                } else {
+                    put("Hello, music is life")
+                }
             }
             val raw = when (config.provider) {
-                AiProvider.OPENAI -> callOpenAi(http, config, sampleArray, "Korean")
-                AiProvider.GEMINI -> callGemini(http, config, sampleArray, "Korean")
+                AiProvider.OPENAI -> callOpenAi(client, config, config.prompt, sampleArray, "ko")
+                AiProvider.GEMINI -> callGemini(client, config, config.prompt, sampleArray, "ko")
             }
-            val parsed = parseTranslatedLines(raw)
-            val sample = parsed.firstOrNull() ?: raw.take(80)
+            val parsed = parseTranslatedLines(raw, 1)
+            val sample = parsed[0] ?: raw.take(80)
             Result.success(sample)
         } catch (e: Exception) {
             Result.failure(e)
@@ -208,10 +350,10 @@ object AiLyricsTranslator {
         var lastException: Exception? = null
 
         for (attempt in 0..maxRetries) {
+            var retryDelayMs: Long? = null
             try {
                 val request = requestBuilder()
-                val response = http.newCall(request).execute()
-                response.use { resp ->
+                http.newCall(request).execute().use { resp ->
                     val code = resp.code
                     val body = resp.body?.string().orEmpty()
 
@@ -223,46 +365,53 @@ object AiLyricsTranslator {
                     if (isRetryable && attempt < maxRetries) {
                         val retryAfterHeader = resp.header("Retry-After")
                         val retryAfterMs = retryAfterHeader?.toLongOrNull()?.times(1000L)
-                        val waitTime = (retryAfterMs ?: currentDelay) + (0..200).random()
+                        retryDelayMs = (retryAfterMs ?: currentDelay) + (0..250).random()
                         android.util.Log.w(
                             "AiLyricsTranslator",
-                            "$apiName returned HTTP $code on attempt ${attempt + 1}/${maxRetries + 1}. Retrying in ${waitTime}ms (Exponential Backoff)..."
+                            "$apiName returned HTTP $code on attempt ${attempt + 1}/${maxRetries + 1}. Retrying in ${retryDelayMs}ms (Exponential Backoff)..."
                         )
-                        delay(waitTime)
-                        currentDelay *= 2
-                        return@use // 다음 재시도 회차로 진행
+                    } else {
+                        throw IOException("$apiName API 실패 (HTTP $code): ${body.take(200)}")
                     }
-
-                    throw IOException("$apiName API 실패 (HTTP $code): ${body.take(200)}")
                 }
             } catch (e: Exception) {
                 lastException = e
                 if (e is IOException && attempt < maxRetries) {
                     val msg = e.message.orEmpty()
-                    // 클라이언트 인증/권한/파라미터 오류는 재시도하지 않음
                     val isClientError = msg.contains("HTTP 400") || msg.contains("HTTP 401") ||
-                                       msg.contains("HTTP 403") || msg.contains("HTTP 404")
+                        msg.contains("HTTP 403") || msg.contains("HTTP 404")
                     if (isClientError) {
                         throw e
                     }
-                    val waitTime = currentDelay + (0..200).random()
+                    retryDelayMs = currentDelay + (0..250).random()
                     android.util.Log.w(
                         "AiLyricsTranslator",
-                        "$apiName threw ${e.javaClass.simpleName} on attempt ${attempt + 1}/${maxRetries + 1}. Retrying in ${waitTime}ms...",
+                        "$apiName threw ${e.javaClass.simpleName} on attempt ${attempt + 1}/${maxRetries + 1}. Retrying in ${retryDelayMs}ms...",
                         e
                     )
-                    delay(waitTime)
-                    currentDelay *= 2
                 } else {
                     throw e
                 }
+            }
+
+            if (retryDelayMs != null) {
+                delay(retryDelayMs)
+                currentDelay *= 2
             }
         }
         throw lastException ?: IOException("$apiName 요청 실패 (최대 재시도 횟수 초과)")
     }
 
-    private suspend fun callOpenAi(http: OkHttpClient, config: AiConfig, inputJsonArray: JSONArray, targetLang: String): String {
-        val sysPrompt = config.prompt.replace("{target_lang}", targetLang)
+    private suspend fun callOpenAi(
+        http: OkHttpClient,
+        config: AiConfig,
+        promptTemplate: String,
+        inputJsonArray: JSONArray,
+        targetLang: String
+    ): String {
+        val sysPrompt = promptTemplate
+            .replace("{target_lang}", getReadableLang(targetLang))
+            .replace("{count}", inputJsonArray.length().toString())
         val payload = JSONObject().apply {
             put("model", config.model.trim().ifBlank { AiConfig.DEFAULT_OPENAI_MODEL })
             put("messages", JSONArray().apply {
@@ -275,7 +424,8 @@ object AiLyricsTranslator {
                     put("content", inputJsonArray.toString())
                 })
             })
-            put("temperature", 0.3)
+            put("temperature", 0.25)
+            put("max_tokens", 4096)
         }
 
         val endpoint = config.endpoint.trim().ifBlank { AiConfig.DEFAULT_OPENAI_ENDPOINT }
@@ -295,9 +445,17 @@ object AiLyricsTranslator {
         return choices.getJSONObject(0).getJSONObject("message").getString("content")
     }
 
-    private suspend fun callGemini(http: OkHttpClient, config: AiConfig, inputJsonArray: JSONArray, targetLang: String): String {
-        val promptWithTarget = config.prompt.replace("{target_lang}", targetLang)
-        val fullPrompt = "$promptWithTarget\n\nLyrics to translate (JSON Array):\n$inputJsonArray"
+    private suspend fun callGemini(
+        http: OkHttpClient,
+        config: AiConfig,
+        promptTemplate: String,
+        inputJsonArray: JSONArray,
+        targetLang: String
+    ): String {
+        val promptWithTarget = promptTemplate
+            .replace("{target_lang}", getReadableLang(targetLang))
+            .replace("{count}", inputJsonArray.length().toString())
+        val fullPrompt = "$promptWithTarget\n\nInput Lyrics (JSON Array):\n$inputJsonArray"
 
         val url = buildGeminiUrl(config.endpoint, config.model, config.apiKey)
 
@@ -312,7 +470,22 @@ object AiLyricsTranslator {
                 })
             })
             put("generationConfig", JSONObject().apply {
-                put("temperature", 0.3)
+                put("temperature", 0.25)
+                put("maxOutputTokens", 8192)
+                put("responseMimeType", "application/json")
+            })
+            put("safetySettings", JSONArray().apply {
+                listOf(
+                    "HARM_CATEGORY_HARASSMENT",
+                    "HARM_CATEGORY_HATE_SPEECH",
+                    "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                    "HARM_CATEGORY_DANGEROUS_CONTENT"
+                ).forEach { cat ->
+                    put(JSONObject().apply {
+                        put("category", cat)
+                        put("threshold", "BLOCK_NONE")
+                    })
+                }
             })
         }
 
@@ -327,13 +500,36 @@ object AiLyricsTranslator {
 
         val json = JSONObject(body)
         val candidates = json.optJSONArray("candidates")
-            ?: throw IOException("응답에 candidates 필드가 없습니다: ${body.take(150)}")
-        if (candidates.length() == 0) throw IOException("응답 candidates가 비어 있습니다")
-        val parts = candidates.getJSONObject(0).getJSONObject("content").getJSONArray("parts")
-        return parts.getJSONObject(0).getString("text")
+        if (candidates == null || candidates.length() == 0) {
+            val blockReason = json.optJSONObject("promptFeedback")?.optString("blockReason").orEmpty()
+            val detail = if (blockReason.isNotBlank()) "차단 사유: $blockReason" else body.take(150)
+            throw IOException("Gemini 응답에 candidates가 없습니다 ($detail)")
+        }
+
+        val firstCandidate = candidates.getJSONObject(0)
+        val finishReason = firstCandidate.optString("finishReason", "")
+        val parts = firstCandidate.optJSONObject("content")?.optJSONArray("parts")
+            ?: throw IOException("Gemini 응답에 content/parts가 없습니다 (finishReason: $finishReason)")
+
+        // Gemini 2.5 / 3.5 모델의 사고(thought) 파트를 건너뛰고 실제 응답 텍스트만 결합
+        val resultBuilder = StringBuilder()
+        for (i in 0 until parts.length()) {
+            val part = parts.optJSONObject(i) ?: continue
+            if (part.optBoolean("thought", false)) continue
+            val text = part.optString("text", "")
+            if (text.isNotEmpty()) {
+                resultBuilder.append(text)
+            }
+        }
+
+        val extracted = resultBuilder.toString().trim()
+        if (extracted.isEmpty()) {
+            throw IOException("Gemini 응답 텍스트가 비어 있습니다 (finishReason: $finishReason)")
+        }
+        return extracted
     }
 
-    private fun parseTranslatedLines(rawContent: String): List<String> {
+    fun parseTranslatedLines(rawContent: String, wantedCount: Int): Map<Int, String> {
         var text = rawContent.trim()
         if (text.startsWith("```json")) text = text.removePrefix("```json").trim()
         else if (text.startsWith("```")) text = text.removePrefix("```").trim()
@@ -341,30 +537,91 @@ object AiLyricsTranslator {
 
         val start = text.indexOf('[')
         val end = text.lastIndexOf(']')
-        if (start != -1 && end != -1 && end > start) {
-            val jsonSub = text.substring(start, end + 1)
-            runCatching {
-                val jsonArr = JSONArray(jsonSub)
-                val list = mutableListOf<String>()
-                for (i in 0 until jsonArr.length()) {
-                    list.add(jsonArr.optString(i, "").trim())
+        val jsonText = if (start != -1 && end != -1 && end > start) text.substring(start, end + 1) else text
+
+        val resultMap = mutableMapOf<Int, String>()
+
+        // 1. JSONArray 파싱 (객체 배열 또는 문자열 배열 모두 지원)
+        val jsonArr = runCatching { JSONArray(jsonText) }.getOrNull()
+        if (jsonArr != null) {
+            for (i in 0 until jsonArr.length()) {
+                when (val item = jsonArr.opt(i)) {
+                    is JSONObject -> {
+                        val id = item.optInt("id", i)
+                        val trans = item.optString("t", "").ifBlank {
+                            item.optString("trans", "").ifBlank {
+                                item.optString("translation", "").ifBlank {
+                                    item.optString("text", "")
+                                }
+                            }
+                        }.trim()
+                        if (trans.isNotBlank()) {
+                            resultMap[id] = trans
+                        }
+                    }
+                    is String -> {
+                        val trans = item.trim()
+                        if (trans.isNotBlank()) {
+                            resultMap[i] = trans
+                        }
+                    }
                 }
-                return list
+            }
+            if (resultMap.isNotEmpty()) return resultMap
+        }
+
+        // 2. JSON 객체가 wrapped object(예: {"translations": [...]})인 경우 복구
+        val objWrap = runCatching { JSONObject(text) }.getOrNull()
+        if (objWrap != null) {
+            val keys = objWrap.keys()
+            while (keys.hasNext()) {
+                val arr = objWrap.optJSONArray(keys.next())
+                if (arr != null) {
+                    val inner = parseTranslatedLines(arr.toString(), wantedCount)
+                    if (inner.isNotEmpty()) return inner
+                }
             }
         }
 
-        // JSON 파싱 실패 시 라인 단위로 파싱
-        val lines = mutableListOf<String>()
-        text.lines().forEach { line ->
-            val t = line.trim()
-            if (t.isNotEmpty()) {
-                val cleaned = t.removeSurrounding("\"", "\"")
-                    .replace(Regex("^\\d+[:.]\\s*"), "")
+        // 3. 부분 손상된 JSON에서 {"id": N, "t": "..."} 정규식 추출 복구
+        val pairRegex = Regex("""\{[^}]*?"id"\s*:\s*(\d+)[^}]*?"(?:t|trans|translation|text)"\s*:\s*"((?:[^"\\]|\\.)*)"[^}]*?\}""")
+        val matches = pairRegex.findAll(text).toList()
+        if (matches.isNotEmpty()) {
+            for (m in matches) {
+                val id = m.groupValues[1].toIntOrNull() ?: continue
+                val t = m.groupValues[2]
+                    .replace("\\\"", "\"")
+                    .replace("\\n", " ")
+                    .trim()
+                if (t.isNotBlank()) {
+                    resultMap[id] = t
+                }
+            }
+            if (resultMap.isNotEmpty()) return resultMap
+        }
+
+        // 4. 최후의 수단: 라인 단위 파싱 (코드 펜스 및 괄호 제거)
+        val fallbackLines = text.lines()
+            .map { it.trim() }
+            .filter {
+                it.isNotEmpty() && !it.startsWith("```") &&
+                    it != "[" && it != "]" && it != "{" && it != "}"
+            }
+            .map {
+                it.removeSuffix(",")
+                    .trim()
+                    .removeSurrounding("\"", "\"")
+                    .replace(Regex("^\\d+[:.)]\\s*"), "")
                     .removePrefix("- ")
                     .trim()
-                if (cleaned.isNotEmpty()) lines.add(cleaned)
+            }
+            .filter { it.isNotEmpty() }
+
+        fallbackLines.forEachIndexed { index, line ->
+            if (index < wantedCount) {
+                resultMap[index] = line
             }
         }
-        return lines
+        return resultMap
     }
 }
