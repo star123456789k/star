@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Red Music Disc Ring -->
+    <path
+        android:fillColor="#FF1F3D"
+        android:pathData="M54,24A30,30 0 1,0 84,54A30,30 0 0,0 54,24ZM54,75A21,21 0 1,1 75,54A21,21 0 0,1 54,75Z" />
+    <!-- Sync / Up Arrow Badge -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,39L43,51H50V66H58V51H65L54,39Z" />
+</vector>
