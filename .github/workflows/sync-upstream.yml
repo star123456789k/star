@@ -96,23 +96,7 @@ jobs:
                   ;;
                 app/build.gradle.kts)
                   set +e
-                  python3 - <<'PY'
-import re, sys
-path = "app/build.gradle.kts"
-text = open(path, "r", encoding="utf-8").read()
-pattern = re.compile(r"<<<<<<< .*?\n(.*?)=======\n(.*?)>>>>>>> .*?\n", re.S)
-matches = list(pattern.finditer(text))
-if not matches:
-    sys.exit(0)
-for m in matches:
-    ours, theirs = m.group(1), m.group(2)
-    lines = [l.strip() for l in (ours + theirs).splitlines() if l.strip()]
-    if not all(l.startswith("versionCode") or l.startswith("versionName") for l in lines):
-        print("Non-version conflict in build.gradle.kts; aborting auto-resolve.", file=sys.stderr)
-        sys.exit(1)
-resolved = pattern.sub(lambda m: m.group(2), text)
-open(path, "w", encoding="utf-8").write(resolved)
-PY
+                  python3 .github/scripts/resolve_metadata.py
                   PY_EXIT=$?
                   set -e
                   if [ $PY_EXIT -eq 0 ]; then
