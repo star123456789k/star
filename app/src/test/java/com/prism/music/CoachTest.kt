@@ -153,6 +153,8 @@ class CoachTest {
             compose.runOnIdle { repeat(k) { Coach.run!!.next() } }
             compose.waitForIdle()
             assertEquals(k, index())
+            // #539: Skip waits out the coach's first moment.
+            compose.mainClock.advanceTimeBy(com.prism.music.ui.tour.SKIP_GUARD_MS + 100)
             compose.onNodeWithTag(COACH_SKIP_TAG).performClick()
             compose.waitForIdle()
             assertNull("step ${k + 1}", Coach.run)

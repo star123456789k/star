@@ -377,6 +377,12 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
     }
     var sortMenu by remember { mutableStateOf(false) }
     var query by rememberSaveable(page.id) { mutableStateOf("") }
+    // #397 / #537 (L9): Downloads' All / Songs / Videos; a song saved with its music video counts as a video too.
+    var downloadKind by rememberSaveable(page.id) { mutableStateOf(DownloadKind.ALL) }
+    val savedVideos by c.videoState.collectAsState()
+    val videoSaved: (Song) -> Boolean = { s -> savedVideos[s.id]?.state == Download.STATE_COMPLETED }
+    val kindChips = type == CollectionType.DOWNLOADS && remember(songs, savedVideos) { DownloadKind.worthShowing(songs, videoSaved) }
+    if (!kindChips && downloadKind != DownloadKind.ALL) downloadKind = DownloadKind.ALL
     // Sorting is there for any list of songs; genres (chips, each song's genre, Group by genre) only while the listener
     // wants them (1.7.9, Reddit: "some people want that same order of the playlist").
     val sortable = type != CollectionType.ALBUM && songs.size > 1
@@ -419,10 +425,11 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
     }
     // #216: "Hide them" leaves explicit songs out of the list (they're never played either way).
     val explicit = settings.behavior.explicitContent
-    val visible = remember(songs, genreFilter, sort, sortDirection, query, explicit, if (genreFilter != null || sort == SortMode.GENRE || groupByGenre) genreVersion else 0) {
+    val visible = remember(songs, genreFilter, sort, sortDirection, query, explicit, downloadKind, savedVideos, if (genreFilter != null || sort == SortMode.GENRE || groupByGenre) genreVersion else 0) {
         val words = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
         val filtered = page.songs.filter { s ->
             com.prism.music.data.ExplicitFilter.shows(explicit, s) &&
+            downloadKind.shows(s, videoSaved(s)) &&
             (genreFilter == null || genreFilter in genresOf(s.id)) &&
                 // Every word typed has to turn up in the title, the artists or the album.
                 (words.isEmpty() || "${s.title} ${s.artistText} ${s.album?.title.orEmpty()}".lowercase().let { hay -> words.all { it in hay } })
@@ -466,7 +473,7 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
         if (ready != null && s.id !in ready) Toast.makeText(context, tr(R.string.you_re_offline_and_this_song), Toast.LENGTH_SHORT).show()
         else {
             val q = if (ready == null) list else list.filter { it.id in ready }
-            c.player.playQueue(q, q.indexOfFirst { it.id == s.id }.coerceAtLeast(0), src)
+            c.player.playTapped(q, q.indexOfFirst { it.id == s.id }.coerceAtLeast(0), src)
         }
     }
     val dim: (Song) -> Modifier = { s -> if (ready != null && s.id !in ready) Modifier.alpha(0.4f) else Modifier }
@@ -852,7 +859,7 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                 if (!sideBySide) item("header") { header() }
                 if (type == CollectionType.DOWNLOADS) item { DownloadsInfo(page.songs) { text, action -> confirm = text to action } }
                 if (type == CollectionType.DOWNLOADS) item("downloaded-collections") {
-                    DownloadedCollections(visible, sort, query, filtered = genreFilter != null || query.isNotBlank())
+                    DownloadedCollections(visible, sort, query, filtered = genreFilter != null || query.isNotBlank() || downloadKind != DownloadKind.ALL)
                 }
                 if (ready != null && type != CollectionType.DOWNLOADS) item("offline") {
                     Text(
@@ -912,6 +919,13 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                         }
                     }
                 }
+                if (kindChips) item(key = "downloadKinds") {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for ((kind, label) in listOf(DownloadKind.ALL to tr(R.string.all), DownloadKind.SONGS to tr(R.string.songs), DownloadKind.VIDEOS to tr(R.string.videos))) {
+                            com.prism.music.ui.components.PrismChip(downloadKind == kind, { downloadKind = kind }, label, Modifier.testTag("downloadKind:${kind.name}"), idle = frosted)
+                        }
+                    }
+                }
                 if (showGenres && genreCounts.isNotEmpty()) item(key = "genres") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         item { com.prism.music.ui.components.PrismChip(genreFilter == null, { genreFilter = null }, tr(R.string.all), idle = frosted) }
@@ -943,9 +957,9 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                             }
                             val from = added
                             songs.forEachIndexed { i, s -> if (s.id !in firstRows) firstRows[s.id] = from + i }
-                            itemsIndexed(songs, key = { i, s -> "g:$g:${s.id}:$i" }) { _, s ->
+                            itemsIndexed(songs, key = { i, s -> "g:$g:${s.id}:$i" }) { gi, s ->
                                 com.prism.music.ui.components.SwipeToQueue(s, Modifier.locatePulse(locate, s.id)) {
-                                    SongRow(s, dim(s), playing = playingRowId == s.id, trailingInfo = null, extraActions = removeAction(s) + skipAction(s), showAlbum = showAlbums) {
+                                    SongRow(s, dim(s), playing = playingRowId == s.id, trailingInfo = null, extraActions = removeAction(s) + skipAction(s), showAlbum = showAlbums, position = gi) {
                                         playFrom(songs, s, source.copy(title = "$title · $g"))
                                     }
                                 }
@@ -971,6 +985,7 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                                 else genreVersion.let { genres[s.id] }?.takeIf { sort == SortMode.GENRE || genreFilter == null && showGenres }?.let { g -> listOfNotNull(s.album?.title?.takeIf { showAlbums }, com.prism.music.data.meta.Genres.shown(g)).joinToString(" • ") },
                                 extraActions = removeAction(s) + skipAction(s) + transitionAction(i),
                                 showAlbum = showAlbums,
+                                position = i,
                             ) { playFrom(visible, s, source) }
                         }
                         // 1.8.8: this song runs into the next by the listener's own transition.
@@ -1088,6 +1103,12 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                         Toast.makeText(context, if (out) tr(R.string.its_plays_count_towards_your_recommendations) else tr(R.string.its_plays_won_t_shape_your), Toast.LENGTH_SHORT).show()
                     })
                 }
+                // #407: an icon on the Home screen that starts this playlist playing (Samsung Routines can run it too).
+                if ((type == CollectionType.PLAYLIST || type == CollectionType.PRISM) && com.prism.music.AppShortcuts.canPin(context)) add(
+                    SheetItem(PrismIcons.Play, tr(R.string.add_to_home_screen)) {
+                        com.prism.music.AppShortcuts.pin(context, com.prism.music.data.model.PlaylistItem(page.id, title, "", art))
+                    },
+                )
                 addAll(downloadsItems)
                 if (type == CollectionType.TAG) {
                     add(SheetItem(PrismIcons.Edit, tr(R.string.rename_tag)) { editing = true })

@@ -37,6 +37,8 @@ enum class TourAnchor {
     LIBRARY_TAB,
     /** Settings → Playback → Song to song: the Crossfade row (What's new's "Show me"). */
     CROSSFADE,
+    /** Settings → Playback → Queue and shuffle: the "Add to queue puts songs" row (1.8.8.5's "Show me"). */
+    ADD_TO_QUEUE,
     ;
 
     /** `Modifier.tourAnchor(this)`, for a file that would rather not import it (one line to merge). */

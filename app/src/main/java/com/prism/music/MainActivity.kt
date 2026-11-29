@@ -373,7 +373,7 @@ open class MainActivity : ComponentActivity() {
     }
 }
 
-private data class Tab(val route: String, val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
+internal data class Tab(val route: String, val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
 
 /** [name]: the listener's own name for it (1.7.6), else its own. */
 private fun NavTab.tab(name: String? = null): Tab {
@@ -498,6 +498,8 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
         // Settings → Controls & gestures → "Lock to portrait" (#190): phones stay upright; tablets keep their own layouts;
         // nothing is forced in a car (#582). A full-screen video still turns sideways (it sets its own and puts this back after).
         com.prism.music.ui.PortraitLockEffect(settings.behavior.lockPortrait)
+        // Settings → Car → "Keep the screen on in the car" (#616): for a car without Android Auto, marked by its Bluetooth.
+        com.prism.music.ui.CarScreenOnEffect(settings.behavior.carScreenOn, settings.behavior.carDeviceKey)
         // Settings → Performance → "Smoother scrolling" (#336): the screen's fastest mode while Prism is open. `settings` is
         // the effective one, so Performance mode reads it as off; battery saver does too.
         com.prism.music.ui.SmoothScrollingEffect(settings.behavior.smoothScrolling)
@@ -930,7 +932,8 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
                     if (!playerOpen) {
                         if (flyBack) com.prism.music.ui.player.CoverFlight.flyBack()
                         com.prism.music.ui.player.CoverFlight.player = null
-                    } else if (flight) com.prism.music.ui.player.CoverFlight.fly()
+                    // #562: over a canvas that is up for this song, no flight: the player fades in as it does over a video.
+                    } else if (flight) com.prism.music.ui.player.CoverFlight.open(song?.id)
                 }
                 // #354: what the player shows for this song, ready before it's opened.
                 val artAhead = song?.takeIf { !playerOpen }?.let { c.covers.art(it) }
@@ -1241,7 +1244,7 @@ internal fun navFill(fill: com.prism.music.data.prefs.NavBarFill): Color {
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun TabItem(tab: Tab, selected: Boolean, labels: NavLabels, compact: Float, modifier: Modifier, line: Boolean = false, onClick: () -> Unit) {
+internal fun TabItem(tab: Tab, selected: Boolean, labels: NavLabels, compact: Float, modifier: Modifier, line: Boolean = false, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val fg by animateColorAsState(if (selected) scheme.onSurface else scheme.ink3, label = "tabInk")
     // Aura × Spectrum: the current tab is lifted on the glass, with a short line of split light under it.
@@ -1260,7 +1263,9 @@ private fun TabItem(tab: Tab, selected: Boolean, labels: NavLabels, compact: Flo
     val icon = if (selected) tab.selectedIcon else tab.icon
     // The current tab's icon in ink, the accent or the light (1.7.7).
     val tabTint = com.prism.music.ui.theme.LocalAppSettings.current.shapes.tabTint
-    val spectrumLine = Modifier.drawWithContent {
+    // u/BigCat211221 (1.8.8.5): Tabs & mini player → "Hide the tab's line".
+    val lineHidden = com.prism.music.ui.theme.LocalAppSettings.current.shapes.tabLineHidden
+    val spectrumLine = if (lineHidden) Modifier else Modifier.drawWithContent {
         drawContent()
         if (mark > 0f) {
             // Docked: a longer line along the top; floating: a short one under the label.
@@ -1328,6 +1333,8 @@ private fun TabItem(tab: Tab, selected: Boolean, labels: NavLabels, compact: Flo
                     tab.label, color = fg, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelLarge, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     autoSize = com.prism.music.ui.components.FitAutoSize(minFontSize = androidx.compose.ui.unit.TextUnit(9f, androidx.compose.ui.unit.TextUnitType.Sp), maxFontSize = MaterialTheme.typography.labelLarge.fontSize),
+                    // I12 (1.8.8.5, Reddit): with no icon, the name takes "The tab you're on" (it stayed ink).
+                    modifier = if (selected) Modifier.tabTint(tabTint) else Modifier,
                 )
             }
         }
@@ -1335,15 +1342,23 @@ private fun TabItem(tab: Tab, selected: Boolean, labels: NavLabels, compact: Flo
 }
 
 @Composable
-private fun MinimalTab(tab: Tab, selected: Boolean, height: Dp = 44.dp, onClick: () -> Unit) {
+internal fun MinimalTab(tab: Tab, selected: Boolean, height: Dp = 44.dp, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val bg by animateColorAsState(if (selected) scheme.onSurface else Color.Transparent, label = "minTab")
+    // I12 (1.8.8.5, Reddit): "The tab you're on" here too (it stayed an ink pill): the accent fills the pill, the light
+    // paints the icon on it.
+    val tint = com.prism.music.ui.theme.LocalAppSettings.current.shapes.tabTint
+    val accent = tint == com.prism.music.data.prefs.TabTint.ACCENT
+    val bg by animateColorAsState(if (selected) (if (accent) scheme.primary else scheme.onSurface) else Color.Transparent, label = "minTab")
     Box(
         Modifier.size(54.dp, height).clip(CircleShape).background(bg).then(tabMark(tab.route))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = tab.label, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(if (selected) tab.selectedIcon else tab.icon, tab.label, tint = if (selected) scheme.surface else scheme.onSurfaceVariant, modifier = Modifier.size(23.dp))
+        Icon(
+            if (selected) tab.selectedIcon else tab.icon, tab.label,
+            tint = if (!selected) scheme.onSurfaceVariant else if (accent) scheme.onPrimary else scheme.surface,
+            modifier = Modifier.size(23.dp).then(if (selected && tint == com.prism.music.data.prefs.TabTint.LIGHT) Modifier.tabTint(tint) else Modifier),
+        )
     }
 }
 
@@ -1388,6 +1403,10 @@ private fun handleDeepLink(uri: Uri, nav: Navigator, c: AppContainer) {
         uri.scheme == "prism" && uri.host == "search" -> nav.go(Routes.SEARCH)
         uri.scheme == "prism" && uri.host == "liked" -> nav.go(Routes.liked())
         uri.scheme == "prism" && uri.host == "downloads" -> nav.go(Routes.DOWNLOADS)
+        // A playlist pinned to the Home screen (#407; Samsung Routines and launchers run it too): it starts playing.
+        uri.scheme == "prism" && uri.host == AppShortcuts.PLAY_HOST -> AppShortcuts.startFrom(uri) { target, title ->
+            com.prism.music.ui.components.playPlayable(c, c.app, target, title, shuffle = false)
+        }
         // The 1 December notification: that year's Rewind.
         uri.scheme == "prism" && uri.host == "rewind" -> {
             path.firstOrNull()?.toIntOrNull()?.let { c.rewindRequest.value = it }

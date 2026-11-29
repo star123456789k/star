@@ -348,8 +348,9 @@ fun HomeScreen(bottomPadding: androidx.compose.ui.unit.Dp) {
     // YouTube (signed out, offline), yours stand in either way.
     val youtubeDialOnly = settings.speedDialYouTubeOnly && (dial?.items?.size ?: 0) >= 3
     val yoursFirst = settings.behavior.speedDialYoursFirst
-    val dialItems = remember(dial, dialMine, youtubeDialOnly, recent, liked, yoursFirst) {
-        speedDialTiles(dial?.items.orEmpty(), dialMine, (recent + liked).filter { !it.isEpisode && !it.isLive }.map(::SongItem), youtubeDialOnly, yoursFirst)
+    val dialRemoved by c.library.speedDialRemoved.collectAsState()
+    val dialItems = remember(dial, dialMine, youtubeDialOnly, recent, liked, yoursFirst, dialRemoved) {
+        speedDialTiles(dial?.items.orEmpty(), dialMine, (recent + liked).filter { !it.isEpisode && !it.isLive }.map(::SongItem), youtubeDialOnly, yoursFirst, dialRemoved)
     }
     // Quick picks made around the artists the listener plays (their favourites, new songs from radios of their top
     // artists, YouTube's own that fit): worked out once a session, again on pull to refresh.
@@ -1004,7 +1005,7 @@ internal fun SongSection(
     val songs = com.prism.music.data.ExplicitFilter.shown(com.prism.music.ui.theme.LocalAppSettings.current.behavior.explicitContent, listed)
     if (songs.isEmpty()) return
     val current by c.player.currentSong.collectAsState()
-    val start: (Int) -> Unit = { i -> play?.invoke(songs, i) ?: c.player.playQueue(songs, i, QueueSource(QueueKind.OTHER, title)) }
+    val start: (Int) -> Unit = { i -> play?.invoke(songs, i) ?: c.player.playTapped(songs, i, QueueSource(QueueKind.OTHER, title)) }
     val indexOf: (BrowseItem) -> Int = { item -> songs.indexOfFirst { it.id == item.id }.coerceAtLeast(0) }
     SectionHeader(title, strapline = strapline, onMore = onMore)
     when (cfg.style) {
@@ -1066,12 +1067,14 @@ private fun ShelfSection(cfg: HomeSectionConfig, shelf: Shelf, open: (BrowseItem
 @Composable
 private fun SpeedDialSection(cfg: HomeSectionConfig, items: List<BrowseItem>, youtubeOnly: Boolean, open: (BrowseItem) -> Unit) {
     if (items.size < 3) return
+    val c = LocalContainer.current
+    val remove: (BrowseItem) -> Unit = { c.library.removeFromSpeedDial(it.id) }
     SectionHeader(cfg.title, strapline = tr(R.string.your_go_to_music))
     when (cfg.style) {
         SectionStyle.CAROUSEL -> ItemCarousel(items, open)
         SectionStyle.HERO -> HeroRow(items, open)
         SectionStyle.LIST -> StyledItems(SectionStyle.LIST, items, open)
-        SectionStyle.GRID, SectionStyle.DIAL -> SpeedDialPages(items, open, keepShortPage = youtubeOnly)
+        SectionStyle.GRID, SectionStyle.DIAL -> SpeedDialPages(items, open, keepShortPage = youtubeOnly, onRemove = remove)
     }
 }
 
@@ -1084,7 +1087,12 @@ private const val SPEED_DIAL_SIZE = 27
  * YouTube's own tiles show, all of them ([speedDialPages]). With [yoursFirst] (#372: YouTube's answer to Prism isn't
  * what its app shows, and doesn't follow what you play), your own lead, and YouTube's fill in after them.
  */
-internal fun speedDialTiles(youtube: List<BrowseItem>, mine: List<BrowseItem>, more: List<BrowseItem>, youtubeOnly: Boolean, yoursFirst: Boolean = false): List<BrowseItem> {
+internal fun speedDialTiles(
+    youtube: List<BrowseItem>, mine: List<BrowseItem>, more: List<BrowseItem>, youtubeOnly: Boolean, yoursFirst: Boolean = false,
+    removed: Set<String> = emptySet(),
+): List<BrowseItem> {
+    // #521: tiles the listener removed stay away, wherever they'd come from.
+    if (removed.isNotEmpty()) return speedDialTiles(youtube.filter { it.id !in removed }, mine.filter { it.id !in removed }, more.filter { it.id !in removed }, youtubeOnly, yoursFirst)
     val theirs = youtube.filter { it !is MoodItem }
     if (youtubeOnly) return theirs.distinctBy { it.id }.take(SPEED_DIAL_SIZE)
     val first = (if (yoursFirst) mine + theirs else theirs + mine).distinctBy { it.id }.take(SPEED_DIAL_SIZE)
@@ -1127,11 +1135,19 @@ internal suspend fun speedDialFromHistory(c: com.prism.music.AppContainer): List
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-internal fun SpeedDialPages(items: List<BrowseItem>, open: (BrowseItem) -> Unit, keepShortPage: Boolean = false) {
+internal fun SpeedDialPages(items: List<BrowseItem>, open: (BrowseItem) -> Unit, keepShortPage: Boolean = false, onRemove: ((BrowseItem) -> Unit)? = null) {
     val pages = remember(items, keepShortPage) { speedDialPages(items, keepShortPage) }
     val pager = androidx.compose.foundation.pager.rememberPagerState { pages.size }
     val ui = com.prism.music.ui.theme.LocalUi.current
-    val menu = rememberPlayMenu()
+    val plainMenu = rememberPlayMenu()
+    // #521: Home's own Speed dial offers "Remove from Speed dial" under the tile's usual actions.
+    var held by remember { mutableStateOf<Pair<BrowseItem, com.prism.music.ui.components.Playable>?>(null) }
+    held?.let { (item, pl) ->
+        com.prism.music.ui.components.PlayActionsSheet(
+            pl, extra = listOf(com.prism.music.ui.components.SheetItem(PrismIcons.Hidden, tr(R.string.remove_from_speed_dial)) { onRemove?.invoke(item) }),
+        ) { held = null }
+    }
+    val menuFor: (BrowseItem, com.prism.music.ui.components.Playable) -> Unit = { item, pl -> if (onRemove != null) held = item to pl else plainMenu(pl) }
     Column(Modifier.testTag("dialPages")) {
         androidx.compose.foundation.pager.HorizontalPager(
             pager,
@@ -1146,7 +1162,7 @@ internal fun SpeedDialPages(items: List<BrowseItem>, open: (BrowseItem) -> Unit,
                 pages[p].chunked(3).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { item ->
-                            SpeedDialTile(item, Modifier.weight(1f), ui.shape(14.dp), { open(item) }, item.playable()?.let { pl -> { menu(pl) } })
+                            SpeedDialTile(item, Modifier.weight(1f), ui.shape(14.dp), { open(item) }, item.playable()?.let { pl -> { menuFor(item, pl) } })
                         }
                         repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }

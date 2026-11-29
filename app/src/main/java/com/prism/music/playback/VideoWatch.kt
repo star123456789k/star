@@ -12,15 +12,20 @@ const val VIDEO_WAIT_MAX_MS = 80_000L
 /** A video's streams are asked for afresh after an error at most this often (more errors sooner: back to the song). */
 const val VIDEO_RETRY_WINDOW_MS = 60_000L
 
-enum class VideoWatch { FINE, WAIT, GIVE_UP }
+enum class VideoWatch { FINE, WAIT, GIVE_UP, UNSEEN }
 
 /**
  * The watchdog's verdict [waitedMs] after the video was switched on: it has a picture (fine); it's still loading and
  * hasn't been waited for too long (wait); or the song plays on without a picture, or loading never ends (give up).
+ * [canShow] false (the screen is off or no video view is attached): a playing video has nowhere to draw, so having no
+ * picture says nothing about it (unseen: the wait starts again once it can show). 1.8.8.5 night hunt: with music videos
+ * on and the phone locked, every song went back to its sound ~20 s in, with a ~1 s gap and "didn't load". Loading that
+ * never ends still gives up.
  */
-fun videoWatchVerdict(hasPicture: Boolean, buffering: Boolean, waitedMs: Long): VideoWatch = when {
+fun videoWatchVerdict(hasPicture: Boolean, buffering: Boolean, waitedMs: Long, canShow: Boolean = true): VideoWatch = when {
     hasPicture -> VideoWatch.FINE
     buffering && waitedMs < VIDEO_WAIT_MAX_MS -> VideoWatch.WAIT
+    !canShow && !buffering -> VideoWatch.UNSEEN
     else -> VideoWatch.GIVE_UP
 }
 

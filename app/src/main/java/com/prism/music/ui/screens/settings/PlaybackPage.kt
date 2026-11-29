@@ -2,6 +2,7 @@ package com.prism.music.ui.screens.settings
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
@@ -15,10 +16,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.prism.music.R
 import com.prism.music.data.AutoplayLength
+import com.prism.music.data.prefs.AddToQueue
+import com.prism.music.data.prefs.TapSong
 import com.prism.music.data.prefs.AppSettings
 import com.prism.music.data.prefs.CrossfadeCurve
 import com.prism.music.data.prefs.ExplicitContent
 import com.prism.music.data.prefs.MAX_CROSSFADE_SECONDS
+import com.prism.music.data.prefs.OwnInMix
 import com.prism.music.data.prefs.ShuffleButton
 import com.prism.music.playback.MixRefusal
 import com.prism.music.playback.MixWhy
@@ -71,11 +75,14 @@ fun PlaybackPage(bottomPadding: Dp, find: String? = null, showBack: Boolean = tr
 
     // What differs from how Prism comes, for the rows' dots and for Reset this page (top to bottom, as the page).
     val queueEndChanged = reset.add(tr(R.string.when_the_queue_ends), queueEnd, SoundChoices.queueEnd(d), { it.label }) { SoundChoices.setQueueEnd(prefs, it) }
+    val ownInMixChanged = reset.add(tr(R.string.own_in_mix), s.behavior.ownInMix, d.behavior.ownInMix, { it.label }) { prefs.setOwnInMix(it) }
     val noRepeatsChanged = reset.add(tr(R.string.no_repeats_title), s.behavior.autoplayNoRepeats, d.behavior.autoplayNoRepeats, onOff) { prefs.setAutoplayNoRepeats(it) }
     val longestChanged = reset.add(tr(R.string.longest_song_for_autoplay), s.behavior.autoplayMaxMinutes, d.behavior.autoplayMaxMinutes, minutes) { prefs.setAutoplayMaxMinutes(it) }
     val videosChanged = reset.add(tr(R.string.music_videos_label), videos, SoundChoices.videoPolicy(d), { it.label }) { SoundChoices.setVideoPolicy(prefs, it) }
     val keepVideosChanged = reset.add(tr(R.string.keep_playing_videos), s.videoContinues, d.videoContinues, onOff) { prefs.setVideoContinues(it) }
     val explicitChanged = reset.add(tr(R.string.explicit_songs), s.behavior.explicitContent, d.behavior.explicitContent, { it.label }) { prefs.setExplicitContent(it) }
+    val addToQueueChanged = reset.add(tr(R.string.add_to_queue_puts), s.behavior.addToQueue, d.behavior.addToQueue, { it.label }) { prefs.setAddToQueue(it) }
+    val tapSongChanged = reset.add(tr(R.string.tap_song_title), s.behavior.tapSong, d.behavior.tapSong, { it.label }) { prefs.setTapSong(it) }
     val shuffleButtonChanged = reset.add(tr(R.string.playback_shuffle_button), s.behavior.shuffleButton, d.behavior.shuffleButton, { it.label }) { prefs.setShuffleButton(it) }
     val keepShuffleChanged = reset.add(tr(R.string.playback_keep_shuffle), s.behavior.keepShuffle, d.behavior.keepShuffle, onOff) { prefs.setKeepShuffle(it) }
     val crossfadeChanged = reset.add(tr(R.string.crossfade), crossfade, SoundChoices.crossfade(d), { it.label }) {
@@ -116,6 +123,11 @@ fun PlaybackPage(bottomPadding: Dp, find: String? = null, showBack: Boolean = tr
                 tr(R.string.when_the_queue_ends), QueueEnd.entries, queueEnd, { it.label },
                 info = tr(R.string.when_the_queue_ends_info), changed = queueEndChanged,
             ) { SoundChoices.setQueueEnd(prefs, it) }
+            // #461 (1.8.8.5): with Both, fewer of your own songs if you like. Some as Prism comes.
+            if (queueEnd == QueueEnd.MIXED) ChoiceRow(
+                tr(R.string.own_in_mix), OwnInMix.entries, s.behavior.ownInMix, { it.label },
+                info = tr(R.string.own_in_mix_info), changed = ownInMixChanged,
+            ) { prefs.setOwnInMix(it) }
             // #159: off, what's left out is what's in the queue and what was heard in the last hours.
             SwitchRow(tr(R.string.no_repeats_title), s.behavior.autoplayNoRepeats, info = tr(R.string.no_repeats_info), changed = noRepeatsChanged) { prefs.setAutoplayNoRepeats(it) }
             // #299: long mixes and compilations stay out of Autoplay.
@@ -135,8 +147,20 @@ fun PlaybackPage(bottomPadding: Dp, find: String? = null, showBack: Boolean = tr
                 info = tr(R.string.explicit_songs_info), changed = explicitChanged,
             ) { prefs.setExplicitContent(it) }
         }
-        // D57, #416 (1.8.4).
-        group(tr(R.string.shuffle)) {
+        // D57, #416 (1.8.4); Q1, Q2 (1.8.8.5): what the listener's own taps and adds do to the queue.
+        group(tr(R.string.playback_queue_and_shuffle)) {
+            // Q1 (1.8.8.5): two example cards, each a small queue: the playing song, then yours and the list's in order.
+            PickCardsRow(
+                tr(R.string.add_to_queue_puts), AddToQueue.entries, s.behavior.addToQueue, { it.label },
+                modifier = com.prism.music.ui.tour.TourAnchor.ADD_TO_QUEUE.mark,
+                info = tr(R.string.add_to_queue_puts_info), changed = addToQueueChanged, exampleScale = 1f,
+                onPick = { prefs.setAddToQueue(it) },
+            ) { AddToQueueSample(it) }
+            // Q2 (1.8.8.5, #453): a song tapped in a list plays the list from it, or plays now with the queue kept.
+            PickListRow(
+                tr(R.string.tap_song_title), TapSong.entries, s.behavior.tapSong, { it.label },
+                info = tr(R.string.tap_song_info), changed = tapSongChanged,
+            ) { prefs.setTapSong(it) }
             ChoiceRow(
                 tr(R.string.playback_shuffle_button), ShuffleButton.entries, s.behavior.shuffleButton, { it.label },
                 info = tr(R.string.playback_shuffle_button_info), changed = shuffleButtonChanged,
@@ -316,7 +340,7 @@ val playbackOldGroups: Map<String, String> by lazy {
 /** The page's lines in Settings' search (each names the group it is drawn in). */
 val playbackIndex: List<SettingEntry> by lazy {
     val next = tr(R.string.what_plays_next)
-    val shuffle = tr(R.string.shuffle)
+    val shuffle = tr(R.string.playback_queue_and_shuffle)
     val between = tr(R.string.playback_song_to_song)
     val speed = tr(R.string.playback_speed_and_pitch)
     val stopping = tr(R.string.stopping_and_pausing)
@@ -325,11 +349,17 @@ val playbackIndex: List<SettingEntry> by lazy {
             // 1.8.0 (#210): merged choices; the old titles stay as search words.
             SettingEntry(page, next, next),
             SettingEntry(page, next, tr(R.string.when_the_queue_ends), tr(R.string.radio_continue_similar) + " " + tr(R.string.autoplay) + " " + tr(R.string.autoplay_from) + " " + tr(R.string.radio_your_music_prism_radio_youtube)),
+            // #461 (1.8.8.5).
+            SettingEntry(page, next, tr(R.string.own_in_mix), tr(R.string.own_in_mix_keywords) + " " + tr(R.string.own_in_mix_little),
+                needs = com.prism.music.ui.screens.Needs(tr(R.string.own_in_mix_needs)) { com.prism.music.ui.screens.SoundChoices.queueEnd(it) == QueueEnd.MIXED }),
             SettingEntry(page, next, tr(R.string.no_repeats_title), tr(R.string.no_repeats_detail)),
             SettingEntry(page, next, tr(R.string.longest_song_for_autoplay), tr(R.string.longest_song_for_autoplay_keywords), needs = turnOn(tr(R.string.autoplay)) { it.autoplay }),
             SettingEntry(page, next, tr(R.string.music_videos_label), tr(R.string.music_videos_audio) + " " + tr(R.string.songs_not_videos) + " " + tr(R.string.songs_not_videos_everywhere)),
             SettingEntry(page, next, tr(R.string.keep_playing_videos), tr(R.string.music_video_2)),
             SettingEntry(page, next, tr(R.string.explicit_songs), tr(R.string.explicit_songs_keywords)),
+            // 1.8.8.5: Q1, Q2.
+            SettingEntry(page, shuffle, tr(R.string.add_to_queue_puts), tr(R.string.add_to_queue_keywords) + " " + tr(R.string.add_to_queue_at_the_end) + " " + tr(R.string.add_to_queue_next_in_order)),
+            SettingEntry(page, shuffle, tr(R.string.tap_song_title), tr(R.string.tap_song_keywords) + " " + tr(R.string.tap_song_plays_the_list) + " " + tr(R.string.tap_song_keeps_the_queue)),
             // 1.8.4: D57, #416.
             SettingEntry(page, shuffle, tr(R.string.playback_shuffle_button), tr(R.string.playback_shuffle_keywords) + " " + tr(R.string.shuffle_button_both) + " " + tr(R.string.shuffle_button_only)),
             SettingEntry(page, shuffle, tr(R.string.playback_keep_shuffle), tr(R.string.playback_shuffle_keywords)),
@@ -350,5 +380,29 @@ val playbackIndex: List<SettingEntry> by lazy {
             SettingEntry(page, stopping, tr(R.string.pause_when_muted), tr(R.string.volume_zero_mute_pause_resume)),
             SettingEntry(page, stopping, tr(R.string.playback_face_down_pause), tr(R.string.playback_face_down_keywords)),
         )
+    }
+}
+
+/** Which rows a small queue shows for [choice], top to bottom after the playing song: true is a song you added. */
+internal fun addToQueueRows(choice: AddToQueue): List<Boolean> = when (choice) {
+    AddToQueue.AT_THE_END -> listOf(false, false, false, true, true)
+    AddToQueue.NEXT_IN_ORDER -> listOf(true, true, false, false, false)
+}
+
+/** Q1 (1.8.8.5): an example card's drawing: the playing song, then the songs you added (accent) among the list's. */
+@Composable
+internal fun AddToQueueSample(choice: AddToQueue) {
+    val now = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+    val yours = MaterialTheme.colorScheme.primary
+    val list = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(44.dp).testTag("addToQueueSample")) {
+        val rows = listOf<Boolean?>(null) + addToQueueRows(choice)
+        val gap = 2.dp.toPx()
+        val h = (size.height - gap * (rows.size - 1)) / rows.size
+        rows.forEachIndexed { i, mine ->
+            val color = when (mine) { null -> now; true -> yours; false -> list }
+            val w = if (mine == null) size.width * 0.55f else size.width * (if (i % 2 == 0) 0.8f else 0.68f)
+            drawRoundRect(color, androidx.compose.ui.geometry.Offset(0f, i * (h + gap)), androidx.compose.ui.geometry.Size(w, h), androidx.compose.ui.geometry.CornerRadius(h / 2))
+        }
     }
 }

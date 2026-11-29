@@ -917,6 +917,27 @@ abstract class PrismDatabase : RoomDatabase() {
                 .addMigrations(*MIGRATIONS)
                 // Only a downgrade (installing an older Prism over a newer one) may start the database over.
                 .fallbackToDestructiveMigrationOnDowngrade(true)
+                .apply { if (builtInTests != null) setQueryCoroutineContext(kotlinx.coroutines.Dispatchers.IO + LeftBehindInTests) }
                 .build()
+                .also { db -> builtInTests?.let { synchronized(it) { it += db } } }
+
+        /**
+         * Unit tests only: Room refreshes its change tracking in the background after a write, and a refresh that ran
+         * after its test had ended met Robolectric's SQLite already reset ("Illegal connection pointer"). The error then
+         * failed whichever test came next (GuidePageTest, 1.8.8.5 C1). Only that error is let go; any other goes on to
+         * the thread's own handler.
+         */
+        private val LeftBehindInTests = kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
+            if (e is IllegalStateException && e.message.orEmpty().startsWith("Illegal connection pointer")) return@CoroutineExceptionHandler
+            Thread.currentThread().let { t -> t.uncaughtExceptionHandler?.uncaughtException(t, e) }
+        }
+
+        /**
+         * The databases opened in unit tests (Robolectric), closed before the next test starts
+         * (`ClosePreviousDatabases` in the tests). Left open, Java's finalizer tidied their SQLite connections away after
+         * Robolectric had let go of them, which crashed the whole test run (1.8.8.5, C1). Null on a phone.
+         */
+        internal val builtInTests: MutableList<PrismDatabase>? =
+            if (android.os.Build.FINGERPRINT == "robolectric") ArrayList() else null
     }
 }

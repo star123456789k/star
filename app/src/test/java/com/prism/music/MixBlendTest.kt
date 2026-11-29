@@ -287,6 +287,59 @@ class MixBlendTest {
         assertEquals(1, settled)
     }
 
+    /**
+     * #610 (1.8.8.1): "the play button shows a short loading spinner". At the hand-over the main player loads the next song
+     * while the second player carries the sound on: the engine says so (the player shows it as playing) until the next song
+     * plays. Fails on the old code: nothing said it, and the button showed the main player's loading.
+     */
+    @Test
+    fun atTheHandOverTheEngineSaysTheSecondPlayerCarriesTheSound() {
+        assertNull(state.carrying.value)
+        runUntil("the hand-over") { handOver != null }
+        // As a real player does: loading the next song for a moment.
+        main.state = Player.STATE_BUFFERING
+        val atSeek = state.carrying.value
+        run(100)
+        assertEquals("while the next song loads", "next", atSeek)
+        assertEquals("next", state.carrying.value)
+        main.state = Player.STATE_READY
+        run(100)
+        assertNull("once the next song plays", state.carrying.value)
+        runUntil("the blend is done") { tails.single().released && !engine.blending }
+        assertAllBack()
+        assertNull(state.carrying.value)
+    }
+
+    /** Stopped while the next song still loads (a skip), nothing is left saying the second player carries the sound. */
+    @Test
+    fun skippedWhileTheNextSongLoadsNothingIsLeftCarrying() {
+        runUntil("the hand-over") { handOver != null }
+        main.state = Player.STATE_BUFFERING
+        run(50)
+        main.moveTo(2, 0)
+        main.state = Player.STATE_READY
+        run(500)
+        assertNull(state.carrying.value)
+        assertAllBack()
+    }
+
+    /**
+     * #581 (older than 1.8.8): with a speed picked with the Speed button, the second player played the ending song at 1×
+     * while the main one played it at the listener's speed: the two drifted apart in the lead-in, and at the hand-over the
+     * ending song slowed down. Fails on the old code: the second player was left at 1×.
+     */
+    @Test
+    fun theSecondPlayerPlaysTheEndingSongAtTheListenersSpeed() {
+        main.speed = 1.25f
+        runUntil("the second player plays along") { tails.singleOrNull()?.isPlaying() == true }
+        assertEquals(1.25f, tails.single().speed, 1e-4f)
+        runUntil("the hand-over") { handOver != null }
+        // Still at the listener's speed after the hand-over, as it fades out.
+        assertEquals(1.25f, tails.single().speed, 1e-4f)
+        val off = tails.single().position() - handOver!!.fromMs
+        assertTrue("the second player is $off ms from where the main one was", abs(off) < 300)
+    }
+
     @Test
     fun pausedMidBlendItWaitsAndFinishesOnceItPlaysAgain() {
         toLeadIn(); toBlend()

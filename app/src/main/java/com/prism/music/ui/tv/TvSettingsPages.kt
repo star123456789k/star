@@ -29,14 +29,70 @@ import com.prism.music.ui.theme.PrismIcons
 import kotlinx.coroutines.launch
 
 /** One setting's action on the TV: a switch flips, a choice opens its list. */
-private sealed interface TvSettingAction {
+internal sealed interface TvSettingAction {
     data class Flip(val set: (Boolean) -> Unit, val now: Boolean) : TvSettingAction
     data class Choose(val options: List<Pair<String, () -> Unit>>) : TvSettingAction
     data class Run(val run: () -> Unit) : TvSettingAction
 }
 
 /** A setting with what OK does on it. */
-private class TvSettingRow(val setting: TvSetting, val action: TvSettingAction)
+internal class TvSettingRow(val setting: TvSetting, val action: TvSettingAction)
+
+/**
+ * I10 (1.8.8.5, #611): "Translate into" on the TV, as the phone's Lyrics settings have it (Off, or a language). The TV
+ * already drew a translation under each line, but only a phone could turn it on.
+ */
+internal fun tvTranslateRow(s: com.prism.music.data.prefs.AppSettings, prefs: com.prism.music.data.prefs.SettingsRepository): TvSettingRow {
+    val off = com.prism.music.ui.screens.settings.LS_TRANSLATE_OFF
+    val now = com.prism.music.ui.screens.settings.translateToMerged(s.lyrics.translate, s.lyrics.translateTo)
+    val codes = listOf(off) + com.prism.music.ui.screens.settings.LS_TRANSLATE_LANGUAGES.map { it.first }
+    return TvSettingRow(
+        TvSetting(tr(R.string.translate_into), com.prism.music.ui.screens.settings.translateLabel(now), info = tr(R.string.for_songs_in_another_language_machine)),
+        TvSettingAction.Choose(codes.map { code ->
+            com.prism.music.ui.screens.settings.translateLabel(code) to {
+                if (code == off) prefs.setLyricsTranslate(false) else { prefs.setLyricsTranslateTo(code); prefs.setLyricsTranslate(true) }
+            }
+        }),
+    )
+}
+
+/** The crossfade lengths offered on the TV (the phone's slider goes 1 to [com.prism.music.data.prefs.MAX_CROSSFADE_SECONDS] s). */
+internal val TV_CROSSFADE_SECONDS = listOf(2, 4, 6, 8, 10, 12, 15, 20, 25, com.prism.music.data.prefs.MAX_CROSSFADE_SECONDS)
+
+/**
+ * #617 (1.8.8.5): Crossfade on the TV, under Sound. The phone's four faces (Off, Automatic, Fixed length, Automix) on
+ * the same stored settings ([com.prism.music.ui.screens.SoundChoices.setCrossfade]); with a fixed length, its Length row
+ * follows (a list of lengths, the TV having no slider; a length set on the phone that isn't listed is offered too).
+ */
+internal fun tvCrossfadeRows(s: com.prism.music.data.prefs.AppSettings, prefs: com.prism.music.data.prefs.SettingsRepository): List<TvSettingRow> {
+    val choices = com.prism.music.ui.screens.SoundChoices
+    val now = choices.crossfade(s)
+    val seconds: (Int) -> String = { com.prism.music.ui.screens.settings.ListeningResets.seconds(it) }
+    return buildList {
+        add(
+            TvSettingRow(
+                TvSetting(tr(R.string.crossfade), now.label, info = com.prism.music.ui.screens.settings.crossfadeInfo(null)),
+                TvSettingAction.Choose(com.prism.music.ui.screens.Crossfade.entries.map { x -> x.label to { choices.setCrossfade(prefs, x) } }),
+            ),
+        )
+        // As on the phone: hidden with Off, Automatic and Automix (the last two work the length out for each pair).
+        if (now == com.prism.music.ui.screens.Crossfade.FIXED) add(
+            TvSettingRow(
+                TvSetting(tr(R.string.length), seconds(s.mix.seconds)),
+                TvSettingAction.Choose((TV_CROSSFADE_SECONDS + s.mix.seconds).distinct().sorted().map { n -> seconds(n) to { prefs.setMixSeconds(n) } }),
+            ),
+        )
+    }
+}
+
+/** The TV's Sound group (its nearest to the phone's Playback): quality, same loudness, then Crossfade and its length. */
+internal fun tvSoundRows(s: com.prism.music.data.prefs.AppSettings, prefs: com.prism.music.data.prefs.SettingsRepository): List<TvSettingRow> = listOf(
+    TvSettingRow(
+        TvSetting(tr(R.string.tv_sound_quality), s.audioQuality.label),
+        TvSettingAction.Choose(AudioQuality.entries.map { q -> q.label to { prefs.setAudioQuality(q) } }),
+    ),
+    TvSettingRow(TvSetting(tr(R.string.tv_same_loudness), on = s.normalize, info = tr(R.string.tv_same_loudness_info)), TvSettingAction.Flip({ prefs.setNormalize(it) }, s.normalize)),
+) + tvCrossfadeRows(s, prefs)
 
 /** Choices offered for the lyrics' size and Prism's text size (as on the phone's Text size). */
 private val SIZES = listOf(0.85f, 1f, 1.15f, 1.3f)
@@ -99,13 +155,7 @@ fun TvSettingsPlace(nav: TvNav) {
                 TvSettingAction.Choose(listOf(tr(R.string.tv_language_tv) to { AppLanguage.pick(context, AppLanguage.PHONE) }) + AppLanguage.available.map { tag -> AppLanguage.nativeName(tag) to { AppLanguage.pick(context, tag) } }),
             ),
         ),
-        TvSettingGroup(tr(R.string.sound), PrismIcons.Equalizer, emptyList()) to listOf(
-            TvSettingRow(
-                TvSetting(tr(R.string.tv_sound_quality), settings.audioQuality.label),
-                TvSettingAction.Choose(AudioQuality.entries.map { q -> q.label to { c.settings.setAudioQuality(q) } }),
-            ),
-            TvSettingRow(TvSetting(tr(R.string.tv_same_loudness), on = settings.normalize, info = tr(R.string.tv_same_loudness_info)), TvSettingAction.Flip({ c.settings.setNormalize(it) }, settings.normalize)),
-        ),
+        TvSettingGroup(tr(R.string.sound), PrismIcons.Equalizer, emptyList()) to tvSoundRows(settings, c.settings),
         TvSettingGroup(tr(R.string.lyrics), PrismIcons.Lyrics, emptyList()) to listOf(
             TvSettingRow(
                 TvSetting(tr(R.string.tv_lyrics_size), percent(settings.tv.lyricsScale)),
@@ -122,6 +172,7 @@ fun TvSettingsPlace(nav: TvNav) {
                 TvSetting(tr(R.string.lyrics_source), settings.lyricsSources.firstOrNull()?.label),
                 TvSettingAction.Choose(settings.lyricsSources.map { s -> s.label to { c.settings.setLyricsOrder(listOf(s) + settings.lyrics.order.filter { it != s }) } }),
             ),
+            tvTranslateRow(settings, c.settings),
         ),
         TvSettingGroup(tr(R.string.sing), PrismIcons.Mic, emptyList()) to listOf(
             TvSettingRow(

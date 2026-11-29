@@ -177,6 +177,27 @@ fun BackToWhatsNew(modifier: Modifier = Modifier, onReturn: (TourPlan) -> Unit) 
 }
 
 /**
+ * #539: What's new and the coach ignore a tap on their Skip this soon after they appear. No one reads and taps that fast;
+ * the tools some phones run to tap past splash ads (any button with 跳过 in it) do, the moment a screen appears.
+ */
+const val SKIP_GUARD_MS = 800L
+
+/** #539: what the tours did, in the diagnostics (when they're on) and in the system log a diagnostics file carries. */
+internal object TourLog {
+    fun log(line: String) {
+        android.util.Log.i("PrismTour", line)
+        com.prism.music.playback.AudioDiagnostics.log("tour", line)
+    }
+}
+
+/** How What's new closed (#539: said in the diagnostics). */
+internal enum class WhatsNewClose { SKIP, DONE, BACK, SHOW_ME, GUIDE }
+
+/** How long ago [at] ([android.os.SystemClock.elapsedRealtime]) was, as "0.3 s". */
+internal fun secondsSince(at: Long): String =
+    "%.1f s".format(java.util.Locale.US, (android.os.SystemClock.elapsedRealtime() - at) / 1000f)
+
+/**
  * What's new: a page at a time over the app, swiped or stepped through with Next, skippable at any point. Finishing or
  * skipping it marks it seen for this version ([Tour.markSeen]). "Show me" opens the place (the coach's hole on the
  * control when the card names one) with a chip back to the next card; the "more things" line opens the Guide.
@@ -189,8 +210,19 @@ fun TourOverlay(plan: TourPlan, onOpen: (String) -> Unit, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     val nav = com.prism.music.ui.LocalNavigator.current
     val tv = remember { com.prism.music.ui.tv.TvDevice.isTv(context) }
-    fun finish() { Tour.markSeen(context); onDone() }
-    BackHandler { if (pager.currentPage > 0) scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } else finish() }
+    // #539: why it closed, and after how long, goes in the diagnostics; Skip does nothing in its first moment.
+    val openedAt = remember { android.os.SystemClock.elapsedRealtime() }
+    var skipReady by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(SKIP_GUARD_MS); skipReady = true }
+    fun finish(why: WhatsNewClose) {
+        TourLog.log("What's new closed: ${why.name.lowercase()}, after ${secondsSince(openedAt)}")
+        Tour.markSeen(context); onDone()
+    }
+    fun skip() {
+        if (!skipReady) { TourLog.log("What's new: a tap on Skip ${secondsSince(openedAt)} after it opened was ignored"); return }
+        finish(WhatsNewClose.SKIP)
+    }
+    BackHandler { if (pager.currentPage > 0) scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } else finish(WhatsNewClose.BACK) }
     val shown by animateFloatAsState(1f, tween(320), label = "tourIn")
 
     Box(
@@ -211,7 +243,7 @@ fun TourOverlay(plan: TourPlan, onOpen: (String) -> Unit, onDone: () -> Unit) {
                     if (pager.currentPage == 0) "" else tr(R.string.of_2, pager.currentPage, pages - 1),
                     color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f).padding(start = 12.dp),
                 )
-                PrismTextButton(onClick = ::finish) { Text(tr(R.string.skip_tour), color = Color.White.copy(alpha = 0.8f)) }
+                PrismTextButton(onClick = ::skip) { Text(tr(R.string.skip_tour), color = Color.White.copy(alpha = 0.8f)) }
             }
             HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
                 val offset = ((pager.currentPage - page) + pager.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
@@ -226,10 +258,10 @@ fun TourOverlay(plan: TourPlan, onOpen: (String) -> Unit, onDone: () -> Unit) {
                         onShowMe = {
                             val step = plan.steps[page - 1]
                             val here = nav.nav.currentBackStackEntry?.id
-                            finish()
+                            finish(WhatsNewClose.SHOW_ME)
                             whatsNewShowMe(plan, page, step, here, tv, onOpen)
                         },
-                        onMore = { finish(); onOpen(com.prism.music.ui.Routes.GUIDE) },
+                        onMore = { finish(WhatsNewClose.GUIDE); onOpen(com.prism.music.ui.Routes.GUIDE) },
                     )
                 }
             }
@@ -242,7 +274,7 @@ fun TourOverlay(plan: TourPlan, onOpen: (String) -> Unit, onDone: () -> Unit) {
                 Dots(pages, pager.currentPage)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                     val last = pager.currentPage == pages - 1
-                    PrismButton(onClick = { if (last) finish() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }) {
+                    PrismButton(onClick = { if (last) finish(WhatsNewClose.DONE) else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }) {
                         Text(if (last) tr(R.string.done) else if (pager.currentPage == 0) tr(R.string.start) else tr(R.string.widget_next))
                     }
                 }

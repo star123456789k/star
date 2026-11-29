@@ -283,6 +283,11 @@ fun CoachLayer(
     LaunchedEffect(run, i, run.touches) { delay(COACH_IDLE_MS); run.nextOffered = true }
     if (screenReader) LaunchedEffect(run, i) { run.nextOffered = true }
 
+    // #539: Skip does nothing in the coach's first moment (SKIP_GUARD_MS), counted from when this run first showed.
+    val openedAt = remember(run) { android.os.SystemClock.elapsedRealtime() }
+    var skipReady by remember(run) { mutableStateOf(false) }
+    LaunchedEffect(run) { delay(SKIP_GUARD_MS); skipReady = true }
+
     // Back is the coach's while it runs. A handler registered later wins (the player's own, once a step opens it), so
     // this one is registered again whenever the step or the place it's on changes, and so stays the last one.
     key(i, state.playerOpen, state.lyricsOpen, state.route) { BackHandler { run.back() } }
@@ -313,12 +318,19 @@ fun CoachLayer(
             Caption(run, step, i)
         }
         PrismTextButton(
-            onClick = { Coach.end(CoachEnd.SKIPPED, run) },
+            onClick = {
+                // #539: not in the coach's first moment (a tool tapping past splash ads); the tap is logged either way.
+                if (!skipReady) TourLog.log("Coach: a tap on Skip ${secondsSince(openedAt)} after it opened was ignored")
+                else {
+                    TourLog.log("Coach: skipped at step ${i + 1} of ${run.steps.size}, after ${secondsSince(openedAt)}")
+                    Coach.end(CoachEnd.SKIPPED, run)
+                }
+            },
             modifier = Modifier.align(if (skipStart) Alignment.TopStart else Alignment.TopEnd).statusBarsPadding()
                 .padding(top = 6.dp, end = if (skipStart) 0.dp else 10.dp, start = if (skipStart) 10.dp else 0.dp)
                 .clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).testTag(COACH_SKIP_TAG),
             shape = CircleShape,
-        ) { Text(tr(R.string.skip), color = Color.White, style = MaterialTheme.typography.labelLarge) }
+        ) { Text(tr(R.string.coach_exit), color = Color.White, style = MaterialTheme.typography.labelLarge) }
     }
 }
 

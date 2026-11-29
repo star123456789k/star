@@ -15,7 +15,8 @@ import com.prism.music.data.prefs.CrossfadeCurve
 /**
  * 1.8.8 "Blend when I skip" (#481, plan-mix §2): Next, Previous and a tap in the queue no longer cut. The song playing
  * carries on while a second player (the head, made like Mix's tail) loads the chosen song, then the two cross over
- * 1.5 s along the listener's curve; the main player, silent by then, moves to the chosen song (a skip, as any other:
+ * 6 s along the listener's curve (1.5 s until 1.8.8.5), the song left held full for the first third, the chosen song
+ * brought in at the level of the one it leaves; the main player, silent by then, moves to the chosen song (a skip, as any other:
  * the old song counts as skipped) and is brought in step with the head by speed alone, then takes over and the head goes.
  * The decisions are [SkipFadeRules]'; this does what they say to the two players. Driven from [MixEngine]'s loop.
  *
@@ -28,6 +29,9 @@ class SkipFade(
     private val main: ExoPlayer,
     /** A second player for [MediaItem]: the main one's sources and effects, the chosen song's own normalization, no audio focus. */
     private val buildHead: (MediaItem) -> ExoPlayer,
+    /** 1.8.8.5: how loud the main player's sound is now, and the head's (dBFS before their volume; NaN: not known). */
+    private val mainDb: () -> Float = { Float.NaN },
+    private val headDb: () -> Float = { Float.NaN },
     /** Where a song's music starts (its scan), as blends start it. */
     private val firstSoundMs: (String) -> Long,
     /** "Blend when I skip" is on. */
@@ -146,6 +150,8 @@ class SkipFade(
                 h.playWhenReady = true
                 h.prepare()
                 head = h
+                // Q0 (1.8.8.5): the player's time row follows the chosen song from here, not the one fading out.
+                state.headTime = { h.currentPosition to h.duration }
                 rules.start(clock(), target, warm(item, target == main.nextMediaItemIndex))
                 state.blend.value = BlendNow(from!!.mediaId, item.mediaId, 0f)
                 ownsBlend = true
@@ -195,6 +201,20 @@ class SkipFade(
         if (reason != Player.DISCONTINUITY_REASON_SEEK || !rules.active) return
         if (ownSeeks > 0) { ownSeeks--; return }
         apply(rules.seeked(read()))
+    }
+
+    /**
+     * 1.8.8.5 check: a seek by the listener in Prism (the player's bar, the video's scrubber, seek gestures) while the
+     * player shows the chosen song and the main player is still on the one it leaves: the run ends at once on the chosen
+     * song, at the place [to] gives from the head's place and length. False when no such run is under way (none, or the
+     * main player has already moved): the seek is then made on the main player as always.
+     */
+    fun seekChosen(to: (positionMs: Long, durationMs: Long) -> Long): Boolean {
+        val h = head ?: return false
+        if (!rules.pending) return false
+        val ms = runCatching { to(h.currentPosition, h.duration) }.getOrElse { return false }
+        apply(rules.seekedChosen(read(), ms))
+        return true
     }
 
     /** Ends a run at once on the new song (casting starts, the service goes). */
@@ -249,6 +269,8 @@ class SkipFade(
             // Prepared, a player is only idle again after an error.
             headFailed = h == null || h.playbackState == Player.STATE_IDLE,
             speed = speed().takeIf { it > 0f } ?: 1f,
+            mainDb = runCatching { mainDb() }.getOrDefault(Float.NaN),
+            headDb = if (h == null) Float.NaN else runCatching { headDb() }.getOrDefault(Float.NaN),
         )
     }
 
@@ -300,6 +322,7 @@ class SkipFade(
     private var nudged = false
 
     private fun finished(e: SkipEnd) {
+        state.headTime = null
         head?.let { runCatching { it.release() } }
         head = null
         then = null
@@ -320,6 +343,7 @@ class SkipFade(
     private fun forceNormal(why: String) {
         // How the two stand, if they can still be read (the head's place, for a move as a normal finish makes it).
         val now = runCatching { read() }.getOrNull() ?: SkipNow(clock(), false, false, -1, 0L, headFailed = true)
+        state.headTime = null
         runCatching { head?.release() }
         head = null
         // A new queue (or the cut) that waited still happens: the listener asked for it.
