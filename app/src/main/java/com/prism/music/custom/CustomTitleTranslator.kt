@@ -184,7 +184,7 @@ object CustomTitleTranslator {
 
     /** 백업 직전 메모리에 있는 자동·수동 곡명 번역 캐시를 디스크에 동기화합니다. */
     fun flushToDisk(context: Context) {
-        if (!loaded && memoryCache.isEmpty() && manualCache.isEmpty()) return
+        if (!diskLoaded && memoryCache.isEmpty() && manualCache.isEmpty()) return
         ensureLoaded(context)
         if (memoryCache.isNotEmpty()) persistAutoToDisk(context)
         if (manualCache.isNotEmpty()) persistManualToDisk(context)

@@ -125,7 +125,7 @@ object CustomSongStats {
 
     /** 백업 직전 메모리상의 좋아요·재생수 캐시(seed 포함)를 디스크에 동기화합니다. */
     fun flushToDisk(context: Context) {
-        if (!loaded && likeCache.isEmpty() && playCountCache.isEmpty()) return
+        if (!diskLoaded && likeCache.isEmpty() && playCountCache.isEmpty()) return
         ensureLoaded(context)
         if (likeCache.isNotEmpty() || playCountCache.isNotEmpty()) {
             persistToDisk(context)
