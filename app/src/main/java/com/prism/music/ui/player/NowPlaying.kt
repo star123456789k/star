@@ -1310,7 +1310,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                         if (reactiveState != null && !collapsePastHalf && !heroMode && !coverAway && !canvasBehind && !videoMode) {
                             val density = LocalDensity.current
                             val cornerPx = with(density) { if (cassette) 0f else artCorners.toPx() }
-                            val sideRoomDp = (PLAYER_GUTTER + (maxWidth - artWidth) / 2f - 4.dp).coerceAtLeast(10.dp)
+                            val sideRoomDp = (PLAYER_GUTTER + (sleeveMaxWidth - artWidth) / 2f - 4.dp).coerceAtLeast(10.dp)
                             val maxOutwardPx = with(density) { minOf(22.dp, sideRoomDp).toPx() }
                             ReactiveCoverAura(
                                 state = reactiveState,
