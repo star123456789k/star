@@ -113,6 +113,38 @@ object CustomAppIconHelper {
         initialized = true
     }
 
+    /**
+     * 백업 복원 직후 저장된 커스텀 런처 아이콘 프리셋을 PackageManager alias에 자동 재적용합니다.
+     */
+    fun applyRestoredIconIfNeeded(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedKey = prefs.getString(KEY_SELECTED_ICON, null) ?: return
+        val target = CustomAppIconPreset.fromKey(savedKey)
+        val pm = context.packageManager
+        val targetCn = component(context, target.alias)
+        val alreadyEnabled = runCatching { pm.getComponentEnabledSetting(targetCn) }
+            .getOrDefault(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        if (!alreadyEnabled) {
+            ALL_KNOWN_ALIASES.filter { it != target.alias }.forEach { otherAlias ->
+                runCatching {
+                    pm.setComponentEnabledSetting(
+                        component(context, otherAlias),
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        PackageManager.DONT_KILL_APP
+                    )
+                }
+            }
+            runCatching {
+                pm.setComponentEnabledSetting(
+                    targetCn,
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    PackageManager.DONT_KILL_APP
+                )
+            }
+        }
+        _currentPresetFlow.value = target
+    }
+
     fun getCurrentPreset(context: Context): CustomAppIconPreset {
         val pm = context.packageManager
         for (preset in CustomAppIconPreset.entries) {

@@ -13,6 +13,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import org.json.JSONObject
+import java.io.File
 
 data class CommentSummaryResult(
     val summary: String,
@@ -21,11 +23,99 @@ data class CommentSummaryResult(
 
 object CustomTranslationManager {
 
+    const val COMMENT_CACHE_DIR_NAME = "ai_comments_cache"
+    private const val TRANSLATIONS_FILE = "translations.json"
+    private const val SUMMARIES_FILE = "summaries.json"
+    private const val MAX_PERSISTED_TRANSLATIONS = 400
+    private const val MAX_PERSISTED_SUMMARIES = 150
+
     private val commentCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val commentSummaryCache = java.util.concurrent.ConcurrentHashMap<String, CommentSummaryResult>()
+    private val diskLock = Any()
+
+    @Volatile
+    private var diskLoaded = false
 
     @Volatile
     private var lastErrorToastAt = 0L
+
+    fun ensureDiskCacheLoaded(context: Context) {
+        if (diskLoaded) return
+        synchronized(diskLock) {
+            if (diskLoaded) return
+            loadDiskCacheLocked(context.applicationContext)
+            diskLoaded = true
+        }
+    }
+
+    fun reloadFromDisk(context: Context) {
+        synchronized(diskLock) {
+            commentCache.clear()
+            commentSummaryCache.clear()
+            loadDiskCacheLocked(context.applicationContext)
+            diskLoaded = true
+        }
+    }
+
+    private fun cacheDir(context: Context): File = File(context.filesDir, COMMENT_CACHE_DIR_NAME).apply { mkdirs() }
+
+    private fun loadDiskCacheLocked(context: Context) {
+        runCatching {
+            val transFile = File(cacheDir(context), TRANSLATIONS_FILE)
+            if (transFile.exists()) {
+                val obj = JSONObject(transFile.readText(Charsets.UTF_8))
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = obj.optString(k, "")
+                    if (k.isNotBlank() && v.isNotBlank()) commentCache[k] = v
+                }
+            }
+        }
+        runCatching {
+            val sumFile = File(cacheDir(context), SUMMARIES_FILE)
+            if (sumFile.exists()) {
+                val obj = JSONObject(sumFile.readText(Charsets.UTF_8))
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val item = obj.optJSONObject(k) ?: continue
+                    val summary = item.optString("summary", "")
+                    val count = item.optInt("analyzedCount", 0)
+                    if (k.isNotBlank() && summary.isNotBlank()) {
+                        commentSummaryCache[k] = CommentSummaryResult(summary, count)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun persistTranslations(context: Context) {
+        synchronized(diskLock) {
+            runCatching {
+                val entries = commentCache.entries.toList().takeLast(MAX_PERSISTED_TRANSLATIONS)
+                val obj = JSONObject()
+                entries.forEach { (k, v) -> obj.put(k, v) }
+                File(cacheDir(context.applicationContext), TRANSLATIONS_FILE).writeText(obj.toString(), Charsets.UTF_8)
+            }
+        }
+    }
+
+    private fun persistSummaries(context: Context) {
+        synchronized(diskLock) {
+            runCatching {
+                val entries = commentSummaryCache.entries.toList().takeLast(MAX_PERSISTED_SUMMARIES)
+                val obj = JSONObject()
+                entries.forEach { (k, v) ->
+                    obj.put(k, JSONObject().apply {
+                        put("summary", v.summary)
+                        put("analyzedCount", v.analyzedCount)
+                    })
+                }
+                File(cacheDir(context.applicationContext), SUMMARIES_FILE).writeText(obj.toString(), Charsets.UTF_8)
+            }
+        }
+    }
 
     fun getCachedCommentTranslation(commentId: String): String? = commentCache[commentId]
 
@@ -44,7 +134,10 @@ object CustomTranslationManager {
     @Composable
     fun rememberConfigKey(): String {
         val context = LocalContext.current
-        remember(context) { AiTranslationConfigStore.getConfig(context) }
+        remember(context) {
+            ensureDiskCacheLoaded(context)
+            AiTranslationConfigStore.getConfig(context)
+        }
         val engine by AiTranslationConfigStore.engineFlow.collectAsState()
         val config by AiTranslationConfigStore.configFlow.collectAsState()
         return "${engine.name}_${config.provider.name}_${config.model}_${config.endpoint}_${config.apiKey.hashCode()}_${config.prompt.hashCode()}"
@@ -57,6 +150,7 @@ object CustomTranslationManager {
         text: String,
         targetLang: String = "ko"
     ): String = withContext(Dispatchers.IO) {
+        ensureDiskCacheLoaded(context)
         commentCache[commentId]?.let { return@withContext it }
 
         val translated = if (isAiTranslationEnabled(context)) {
@@ -89,6 +183,7 @@ object CustomTranslationManager {
         }
 
         commentCache[commentId] = translated
+        persistTranslations(context)
         translated
     }
 
@@ -191,6 +286,7 @@ object CustomTranslationManager {
         comments: List<YouTubeComment>,
         forceRefresh: Boolean = false
     ): Result<CommentSummaryResult> = withContext(Dispatchers.IO) {
+        ensureDiskCacheLoaded(context)
         if (!forceRefresh) {
             commentSummaryCache[cacheKey]?.let { return@withContext Result.success(it) }
         }
@@ -259,6 +355,7 @@ object CustomTranslationManager {
             }
             val result = CommentSummaryResult(summary = summary, analyzedCount = sample.size)
             commentSummaryCache[cacheKey] = result
+            persistSummaries(context)
             Result.success(result)
         } catch (e: CancellationException) {
             throw e

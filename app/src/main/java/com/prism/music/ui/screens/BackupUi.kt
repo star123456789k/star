@@ -97,7 +97,9 @@ fun rememberBackupFlow(onDone: (Boolean) -> Unit = {}): () -> Unit {
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        tr(R.string.about_2, sizeText(size)) + if (com.prism.music.data.BackupPart.ACCOUNTS in parts) tr(R.string.keep_it_private_it_can_sign) else "",
+                        tr(R.string.about_2, sizeText(size)) +
+                            (if (com.prism.music.data.BackupPart.ACCOUNTS in parts) tr(R.string.keep_it_private_it_can_sign) else "") +
+                            (if (com.prism.music.data.BackupPart.CUSTOM in parts && com.prism.music.custom.AiTranslationConfigStore.getConfig(context).apiKey.isNotBlank()) " AI API 키가 포함되어 있으므로 백업 파일을 안전하게 보관하세요." else ""),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

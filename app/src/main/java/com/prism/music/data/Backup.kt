@@ -22,6 +22,7 @@ import java.util.zip.ZipOutputStream
 /** The parts a backup can hold (1.7.8, #149: settings can be shared without your listening or your sign-in). */
 enum class BackupPart(val label: String, val detail: String) {
     SETTINGS(tr(R.string.settings_looks), tr(R.string.everything_you_ve_set_your_looks)),
+    CUSTOM("커스텀 기능 및 AI 캐시", "AI 번역·가사 해석·댓글 요약 캐시, 다이나믹 아일랜드·아이콘·정렬 등 커스텀 설정"),
     LIBRARY(tr(R.string.library), tr(R.string.prism_playlists_folders_and_pins_starred)),
     HISTORY(tr(R.string.listening_history_replay), tr(R.string.what_you_ve_played_likes_replay)),
     ACCOUNTS(tr(R.string.accounts), tr(R.string.your_youtube_music_sign_in_and)),
@@ -174,7 +175,12 @@ class Backup(private val c: AppContainer) {
         if (!s.exists()) return
         runCatching {
             val r = InnerTube.json.decodeFromString(RestoredSettings.serializer(), s.readText())
-            c.settings.fromBackup(r.values, settings = BackupPart.SETTINGS.name in r.parts, accounts = BackupPart.ACCOUNTS.name in r.parts)
+            if (BackupPart.SETTINGS.name in r.parts || BackupPart.ACCOUNTS.name in r.parts) {
+                c.settings.fromBackup(r.values, settings = BackupPart.SETTINGS.name in r.parts, accounts = BackupPart.ACCOUNTS.name in r.parts)
+            }
+            if (BackupPart.CUSTOM.name in r.parts || BackupPart.SETTINGS.name in r.parts) {
+                com.prism.music.custom.CustomBackupHelper.onAfterRestore(ctx)
+            }
         }
         s.delete()
     }
@@ -370,6 +376,8 @@ class Backup(private val c: AppContainer) {
             // 1.8.7.6: which asks to support Prism were shown go with the settings (as the switch does), so a restored
             // phone doesn't ask again.
             put(com.prism.music.ui.support.SupportMarks.PREFS, BackupPart.SETTINGS)
+            // YT music 커스텀 기능 설정 (AI 번역, 플로팅 가사, 커스텀 아이콘, 플레이리스트 정렬 등)
+            com.prism.music.custom.CustomBackupHelper.CUSTOM_PREFS.forEach { put(it, BackupPart.CUSTOM) }
         }
 
         /** Folders (and files) right under files/ by part; anything else counts as Settings. */
@@ -383,8 +391,8 @@ class Backup(private val c: AppContainer) {
             listOf("downloads", "canvas_saved").forEach { put(it, BackupPart.DOWNLOADS) }
             // Downloaded data files (models/) can always be downloaded again; stems are made again; staging is a restore's.
             listOf(STAGING, "models", "stems", REDOWNLOAD, RESTORED_SETTINGS).forEach { put(it, null) }
-            // Lyric translations (1.7.8) are a cache of Google's answers, asked for again when missing.
-            put("translations", null)
+            // YT music 커스텀 캐시 (AI 가사 번역, AI 노래 해석, 댓글 번역/요약, Google 가사 번역 캐시)
+            com.prism.music.custom.CustomBackupHelper.CUSTOM_FILE_DIRS.forEach { put(it, BackupPart.CUSTOM) }
             // 1.8.7 (#498): the settings store's own file holds the sign-in; it went out with "Settings" because
             // anything not named here counts as Settings. Never in a backup: its values travel by part ([export]).
             put(STORE_DIR, null)
@@ -451,9 +459,10 @@ class Backup(private val c: AppContainer) {
                 }
                 // The settings wait for the store to open ([afterRestore]); "Settings" or "Accounts" without any values
                 // still clears what they replace.
-                if (!whole && (BackupPart.SETTINGS in parts || BackupPart.ACCOUNTS in parts)) {
-                    val values = if (settingsFile.exists()) InnerTube.json.decodeFromString(SETTINGS_MAP, settingsFile.readText()) else emptyMap()
-                    File(files, RESTORED_SETTINGS).writeText(InnerTube.json.encodeToString(RestoredSettings.serializer(), RestoredSettings(m.parts.orEmpty(), values)))
+                if (whole || BackupPart.SETTINGS in parts || BackupPart.ACCOUNTS in parts || BackupPart.CUSTOM in parts) {
+                    val values = if (!whole && settingsFile.exists()) InnerTube.json.decodeFromString(SETTINGS_MAP, settingsFile.readText()) else emptyMap()
+                    val restoredParts = if (whole) listOf(BackupPart.CUSTOM.name) else m.parts.orEmpty()
+                    File(files, RESTORED_SETTINGS).writeText(InnerTube.json.encodeToString(RestoredSettings.serializer(), RestoredSettings(restoredParts, values)))
                 }
                 if (!m.withDownloads && m.downloads.isNotEmpty()) manifestFile.copyTo(File(files, REDOWNLOAD), overwrite = true)
             }

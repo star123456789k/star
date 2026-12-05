@@ -31,6 +31,10 @@ object AiLyricsTranslator {
     private val inFlightLocks = ConcurrentHashMap<String, Mutex>()
     private val latinWordRegex = Regex("[a-zA-Z]{2,}")
 
+    fun clearMemoryCache() {
+        synchronized(memCache) { memCache.clear() }
+    }
+
     @Volatile
     private var cachedAiHttp: Pair<OkHttpClient, OkHttpClient>? = null
 

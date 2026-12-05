@@ -145,6 +145,15 @@ object CustomSettings {
         getFsVideoTranslationFlow(context).value = enabled
     }
 
+    fun reload(context: Context) {
+        _stripTranslationFlow?.value = isStripTranslationEnabled(context)
+        _stripLyricsScaleFlow?.value = getStripLyricsScale(context)
+        _stripTransScaleFlow?.value = getStripTransScale(context)
+        _stripTopGapFlow?.value = getStripTopGap(context)
+        _fsVideoLyricsFlow?.value = isFullscreenVideoLyricsEnabled(context)
+        _fsVideoTranslationFlow?.value = isFullscreenVideoTranslationEnabled(context)
+    }
+
     @Composable
     fun rememberStripTranslationEnabled(): Boolean {
         val context = LocalContext.current
