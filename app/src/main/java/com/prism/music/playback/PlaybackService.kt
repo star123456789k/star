@@ -178,6 +178,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
     private var extrasJob: Job? = null
 
     private lateinit var lockScreen: com.prism.music.ui.lockscreen.LockScreenGate
+    private lateinit var floatingLyrics: com.prism.music.custom.FloatingLyricsController
 
     /**
      * #569: another of the per-icon services ([PlaybackServices]) was already running in this process when this one was
@@ -302,6 +303,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
         mainTap?.let { OutputTap.recorder?.watch(it, player) { 0L } }
         applySkipSilence()
         lockScreen = com.prism.music.ui.lockscreen.LockScreenGate(this, c.settings.flow, player, scope).also { it.start() }
+        floatingLyrics = com.prism.music.custom.FloatingLyricsController(this, c, player, scope).also { it.start() }
 
         sessionPlayer = LyricsOverlayPlayer(player)
         carLyrics = CarLyrics(this, c, player, sessionPlayer, scope)
@@ -836,6 +838,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
         // (each session has its own id now, so the two can't collide, #569).
         if (PlaybackServices.running == this::class.java) PlaybackServices.running = null
         lockScreen.stop()
+        if (::floatingLyrics.isInitialized) floatingLyrics.stop()
         PlaybackServices.failForTest = null
         PlaybackServices.taskRemovedForTest = null
         if (PlaybackServices.playerForTest === player) PlaybackServices.playerForTest = null
@@ -990,6 +993,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
         updateButtons()
         PlayTileService.update(this)
         carLyrics.refresh()
+        if (::floatingLyrics.isInitialized) floatingLyrics.onSongChanged()
         scheduleSave()
     }
 
@@ -1142,6 +1146,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
+        if (::floatingLyrics.isInitialized) floatingLyrics.onPlaybackChanged()
         if (isPlaying) setNotificationClosed(false)
         PlayTileService.update(this)
         val now = SystemClock.elapsedRealtime()
@@ -1212,6 +1217,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
     private var stalledAt = 0L
 
     override fun onPlaybackStateChanged(playbackState: Int) {
+        if (::floatingLyrics.isInitialized) floatingLyrics.onPlaybackChanged()
         val now = SystemClock.elapsedRealtime()
         // The sitting's counts (1.8.7): a wait for data while playing, till it plays again or stops.
         if (playbackState == Player.STATE_BUFFERING && player.playWhenReady && startedLoading == null) AudioDiagnostics.session.bufferingStarted()

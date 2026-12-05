@@ -382,6 +382,7 @@ internal fun LsLanguageRows(d: AppSettings) {
     com.prism.music.custom.CustomSettingsUi.StripLyricsScaleRow()
     com.prism.music.custom.CustomSettingsUi.StripTranslationScaleRow()
     com.prism.music.custom.CustomSettingsUi.StripTopGapRow()
+    com.prism.music.custom.FloatingLyricsSettingsUi.FloatingLyricsSection()
     val romanize = romanizeToMerged(s.romanize, s.romanizeAll)
     PickListRow(
         tr(R.string.romanize_lyrics), romanizeOptions(s.romanizeAll), romanize, ::romanizeLabel,

@@ -1,0 +1,404 @@
+package com.prism.music.custom
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.prism.music.ui.components.rememberResumeCount
+import com.prism.music.ui.lockscreen.LockScreenGate
+import com.prism.music.ui.screens.settings.ChoiceRow
+import com.prism.music.ui.screens.settings.SliderRow
+import com.prism.music.ui.screens.settings.SwitchRow
+import kotlin.math.roundToInt
+
+object FloatingLyricsSettingsUi {
+
+    @Composable
+    fun FloatingLyricsSection() {
+        val context = LocalContext.current
+        val config = FloatingLyricsSettings.rememberConfig()
+        val resumed = rememberResumeCount()
+        val hasPermission = remember(resumed, config.enabled) {
+            FloatingLyricsSettings.canDrawOverlays(context)
+        }
+        LaunchedEffect(hasPermission, config.enabled) {
+            if (config.enabled && hasPermission) {
+                FloatingLyricsSettings.notifyPermissionChanged()
+            }
+        }
+
+        SwitchRow(
+            title = "다이나믹 아일랜드 플로팅 가사",
+            checked = config.enabled,
+            value = when {
+                !config.enabled -> null
+                !hasPermission -> "다른 앱 위 표시 권한 필요"
+                config.touchThrough -> "잠금(터치 통과) · ${config.style.label}"
+                else -> config.style.label
+            },
+            info = "다른 앱을 사용할 때 화면 최상단 상태바에 연결된 다이나믹 아일랜드 형태로 실시간 가사와 번역 가사를 표시합니다",
+            onChange = { enabled ->
+                FloatingLyricsSettings.update(context) { it.copy(enabled = enabled) }
+                if (enabled && !FloatingLyricsSettings.canDrawOverlays(context) && !LockScreenGate.mayBeRestricted) {
+                    LockScreenGate.openPermissionPage(context)
+                }
+            }
+        )
+
+        if (config.enabled) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
+                        RoundedCornerShape(18.dp)
+                    )
+                    .padding(vertical = 12.dp)
+            ) {
+                // 권한 안내 배너 (미허용 시)
+                if (!hasPermission) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f))
+                            .border(
+                                1.dp,
+                                MaterialTheme.colorScheme.error.copy(alpha = 0.35f),
+                                RoundedCornerShape(14.dp)
+                            )
+                            .padding(12.dp)
+                    ) {
+                        Text(
+                            text = "'다른 앱 위에 표시' 권한이 필요합니다",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = if (LockScreenGate.mayBeRestricted) {
+                                "Android 13 이상에서는 설치된 APK에 권한이 잠겨 있을 수 있습니다. [앱 정보] → 우측 상단 ⋮ → '제한된 설정 허용' 후 권한을 켜주세요."
+                            } else {
+                                "아래 버튼을 눌러 YT music의 '다른 앱 위에 표시' 권한을 허용해 주세요."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 17.sp
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { LockScreenGate.openPermissionPage(context) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("권한 허용하기", fontSize = 12.sp)
+                            }
+                            if (LockScreenGate.mayBeRestricted) {
+                                OutlinedButton(
+                                    onClick = { LockScreenGate.openAppInfo(context) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("앱 정보 열기", fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+
+                // 실시간 미리보기
+                DynamicIslandPreviewCard(
+                    config = config,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp)
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                ChoiceRow(
+                    title = "아일랜드 스타일",
+                    options = FloatingIslandStyle.entries,
+                    selected = config.style,
+                    label = { it.label },
+                    info = if (config.style == FloatingIslandStyle.NOTCH_CONNECTED) {
+                        "상단 상태바·펀치홀에 자연스럽게 이어지는 드롭다운 형태"
+                    } else {
+                        "상단 아래에 둥글게 떠 있는 캡슐 알약 형태"
+                    },
+                    onSelect = { style ->
+                        FloatingLyricsSettings.update(context) { it.copy(style = style) }
+                    }
+                )
+
+                SliderRow(
+                    title = "배경 투명도",
+                    value = config.opacity,
+                    range = FloatingLyricsConfig.OPACITY_RANGE,
+                    valueText = { "${(it * 100).roundToInt()}%" },
+                    info = "아일랜드 배경의 불투명도를 조절합니다",
+                    onSave = { v ->
+                        FloatingLyricsSettings.update(context) { it.copy(opacity = v) }
+                    }
+                )
+
+                SliderRow(
+                    title = "크기 (글자 · 높이)",
+                    value = config.scale,
+                    range = FloatingLyricsConfig.SCALE_RANGE,
+                    valueText = { "${(it * 100).roundToInt()}%" },
+                    info = "가사 글자 크기와 아일랜드 전체 비율을 조절합니다",
+                    onSave = { v ->
+                        FloatingLyricsSettings.update(context) { it.copy(scale = v) }
+                    }
+                )
+
+                SliderRow(
+                    title = "가로 너비",
+                    value = config.widthPercent,
+                    range = FloatingLyricsConfig.WIDTH_RANGE,
+                    valueText = { "${(it * 100).roundToInt()}%" },
+                    info = "화면 가로 폭 대비 아일랜드 너비를 조절합니다",
+                    onSave = { v ->
+                        FloatingLyricsSettings.update(context) { it.copy(widthPercent = v) }
+                    }
+                )
+
+                SliderRow(
+                    title = "상단 위치 미세 조절",
+                    value = config.topOffsetDp,
+                    range = FloatingLyricsConfig.TOP_OFFSET_RANGE,
+                    valueText = {
+                        val rounded = it.roundToInt()
+                        if (rounded > 0) "+${rounded}dp" else "${rounded}dp"
+                    },
+                    info = "기종의 노치·카메라 펀치홀 위치에 맞게 상하 높이를 맞춥니다",
+                    onSave = { v ->
+                        FloatingLyricsSettings.update(context) { it.copy(topOffsetDp = v) }
+                    }
+                )
+
+                SwitchRow(
+                    title = "번역 가사 함께 표시",
+                    checked = config.showTranslation,
+                    info = "원문 가사 바로 아래에 AI 또는 Google 번역 가사를 함께 표시합니다",
+                    onChange = { on ->
+                        FloatingLyricsSettings.update(context) { it.copy(showTranslation = on) }
+                    }
+                )
+
+                SwitchRow(
+                    title = "미니 앨범 커버 표시",
+                    checked = config.showAlbumArt,
+                    info = "아일랜드 좌측에 현재 곡의 원형 앨범 커버를 표시합니다",
+                    onChange = { on ->
+                        FloatingLyricsSettings.update(context) { it.copy(showAlbumArt = on) }
+                    }
+                )
+
+                SwitchRow(
+                    title = "터치 통과 모드 (위치 잠금)",
+                    checked = config.touchThrough,
+                    info = "켜면 아일랜드 영역을 눌러도 아래 앱이 그대로 터치됩니다 (끄면 탭해서 재생 컨트롤 열기 / 위로 쓸어 숨기기 가능)",
+                    onChange = { on ->
+                        FloatingLyricsSettings.update(context) { it.copy(touchThrough = on) }
+                    }
+                )
+
+                SwitchRow(
+                    title = "YT music 앱 안에서도 표시",
+                    checked = config.showInApp,
+                    info = "끄면 다른 앱을 쓸 때만 자동으로 표시됩니다. 켜면 지금 이 화면에서도 바로 확인하며 조절할 수 있습니다",
+                    onChange = { on ->
+                        FloatingLyricsSettings.update(context) { it.copy(showInApp = on) }
+                    }
+                )
+
+                SwitchRow(
+                    title = "일시정지 시 자동 숨김",
+                    checked = config.hideWhenPaused,
+                    info = "음악을 일시정지하면 3초 뒤 아일랜드를 자동으로 숨깁니다",
+                    onChange = { on ->
+                        FloatingLyricsSettings.update(context) { it.copy(hideWhenPaused = on) }
+                    }
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = { FloatingLyricsSettings.resetAppearance(context) }) {
+                        Text("모양 기본값으로 복원", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun DynamicIslandPreviewCard(
+        config: FloatingLyricsConfig,
+        modifier: Modifier = Modifier
+    ) {
+        val s = config.scale.coerceIn(FloatingLyricsConfig.SCALE_RANGE)
+        val connected = config.style == FloatingIslandStyle.NOTCH_CONNECTED
+        val islandShape = if (connected) {
+            RoundedCornerShape(bottomStart = (20 * s).dp, bottomEnd = (20 * s).dp)
+        } else {
+            RoundedCornerShape((22 * s).dp)
+        }
+        val topPreviewPad = if (connected) {
+            config.topOffsetDp.coerceAtLeast(0f).times(0.35f).dp
+        } else {
+            (18f + config.topOffsetDp.coerceAtLeast(0f) * 0.35f).dp
+        }
+
+        Column(
+            modifier = modifier
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF1F2437), Color(0xFF131622))
+                    )
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(16.dp))
+                .padding(bottom = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                // 모의 상태바 (시간 / 배터리 아이콘 느낌)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("9:41", color = Color.White.copy(alpha = 0.55f), fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.85f))
+                    )
+                    Text("5G 100%", color = Color.White.copy(alpha = 0.55f), fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                }
+
+                // 미리보기 다이나믹 아일랜드 캡슐
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = topPreviewPad)
+                        .fillMaxWidth(config.widthPercent.coerceIn(0.58f, 0.96f))
+                        .clip(islandShape)
+                        .background(Color(0xFF0A0B10).copy(alpha = config.opacity))
+                        .border(1.dp, Color.White.copy(alpha = (0.18f * config.opacity).coerceIn(0.08f, 0.22f)), islandShape)
+                        .padding(
+                            start = (11 * s).dp,
+                            end = (11 * s).dp,
+                            top = if (connected) 16.dp else (8 * s).dp,
+                            bottom = (8 * s).dp
+                        ),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (config.showAlbumArt) {
+                        Box(
+                            modifier = Modifier
+                                .size((24 * s).dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(listOf(Color(0xFF7C4DFF), Color(0xFF00B8D4)))
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("♪", color = Color.White, fontSize = (11 * s).sp, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.width((8 * s).dp))
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "Shine bright like a diamond",
+                            color = Color.White,
+                            fontSize = (12.5f * s).sp,
+                            lineHeight = (15.5f * s).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (config.showTranslation) {
+                            Text(
+                                text = "다이아몬드처럼 환하게 빛나",
+                                color = Color(0xFFCEE0FF).copy(alpha = 0.88f),
+                                fontSize = (10.5f * s).sp,
+                                lineHeight = (13.5f * s).sp,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.width((7 * s).dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.width(2.dp).height((6 * s).dp).clip(CircleShape).background(Color(0xFFB298FF)))
+                        Box(Modifier.width(2.dp).height((11 * s).dp).clip(CircleShape).background(Color(0xFFB298FF)))
+                        Box(Modifier.width(2.dp).height((8 * s).dp).clip(CircleShape).background(Color(0xFFB298FF)))
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "미리보기 · 탭: 미니 컨트롤 / 위로 쓸기: 잠시 숨김",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.5f),
+                fontSize = 10.sp
+            )
+        }
+    }
+}
