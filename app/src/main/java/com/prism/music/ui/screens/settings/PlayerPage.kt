@@ -562,8 +562,35 @@ internal fun PlayerVisualizerRows() {
         ),
         changed = ch("visualizer"), onPick = { prefs.setVisualizer(it) },
     ) { VisualizerSample(it) }
+    if (s.visualizer == VisualizerStyle.MELODY) {
+        val context = LocalContext.current
+        val melodyVariant = com.prism.music.custom.CustomSettings.rememberMelodyVariant()
+        ChoiceRow(
+            "멜로디 스타일",
+            listOf(
+                com.prism.music.custom.CustomSettings.MELODY_VARIANT_CURRENT,
+                com.prism.music.custom.CustomSettings.MELODY_VARIANT_BUILD42,
+            ),
+            melodyVariant,
+            { com.prism.music.custom.CustomSettings.MELODY_VARIANT_LABELS[it] },
+            info = "현재(넓고 풍성한 오로라·실크 웨이브)와 빌드 42(간결하고 절제된 3겹 실크 웨이브) 중 선택합니다.",
+            changed = melodyVariant != com.prism.music.custom.CustomSettings.DEFAULT_MELODY_VARIANT,
+        ) { com.prism.music.custom.CustomSettings.setMelodyVariant(context, it) }
+    }
     if (s.visualizer == VisualizerStyle.BASS) {
         val context = LocalContext.current
+        val heightScale = com.prism.music.custom.CustomSettings.rememberBassSpectrumHeight()
+        SliderRow(
+            "스펙트럼 높이",
+            heightScale,
+            com.prism.music.custom.CustomSettings.MIN_BASS_SPECTRUM_HEIGHT..com.prism.music.custom.CustomSettings.MAX_BASS_SPECTRUM_HEIGHT,
+            { "${kotlin.math.round(it * 100f).toInt()}%" },
+            info = "베이스 모드 앨범 커버 주변 스펙트럼의 높이를 슬라이더로 자유롭게 조절합니다.",
+            changed = kotlin.math.abs(heightScale - com.prism.music.custom.CustomSettings.DEFAULT_BASS_SPECTRUM_HEIGHT) > 0.02f,
+        ) { raw ->
+            val clean = (kotlin.math.round(raw * 100f) / 100f).let { if (it in 0.97f..1.03f) 1.0f else it }
+            com.prism.music.custom.CustomSettings.setBassSpectrumHeight(context, clean)
+        }
         val speedLevel = com.prism.music.custom.CustomSettings.rememberBassStarSpeedLevel()
         ChoiceRow(
             "다가오는 빛 속도",

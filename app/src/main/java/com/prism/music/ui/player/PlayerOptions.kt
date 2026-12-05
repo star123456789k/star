@@ -385,9 +385,13 @@ fun PlayerOptionsSheet(
         QuickActions(layout.tiles.mapNotNull { a -> items[a]?.firstOrNull()?.tile(a) }) { runAction(it, close) }
         val storedViz = c.settings.stored.collectAsState().value.visualizer
         val bassStarSpeedLevel = com.prism.music.custom.CustomSettings.rememberBassStarSpeedLevel()
+        val bassSpectrumHeight = com.prism.music.custom.CustomSettings.rememberBassSpectrumHeight()
+        val melodyVariant = com.prism.music.custom.CustomSettings.rememberMelodyVariant()
         VisualizerModeQuickCard(
             selected = storedViz,
             bassStarSpeedLevel = bassStarSpeedLevel,
+            bassSpectrumHeight = bassSpectrumHeight,
+            melodyVariant = melodyVariant,
             pausedNotice = when {
                 storedViz != VisualizerStyle.OFF && settings.performancePauses(PerformancePart.VISUALIZER) ->
                     "성능 모드에서 비주얼라이저가 일시 중지되어 있습니다"
@@ -397,6 +401,8 @@ fun PlayerOptionsSheet(
             },
             onSelect = { c.settings.setVisualizer(it) },
             onSelectBassStarSpeed = { com.prism.music.custom.CustomSettings.setBassStarSpeedLevel(context, it) },
+            onChangeBassSpectrumHeight = { com.prism.music.custom.CustomSettings.setBassSpectrumHeight(context, it) },
+            onSelectMelodyVariant = { com.prism.music.custom.CustomSettings.setMelodyVariant(context, it) },
         )
         layout.groups.forEach { (group, actions) -> ActionGroup(group.label, actions.flatMap { items[it].orEmpty() }) { runAction(it, close) } }
         // Hidden with Edit this menu: folded here, a tap away.
@@ -477,14 +483,18 @@ fun PlayerOptionsSheet(
     }
 }
 
-/** 재생 화면 옵션(⋯) 내 3단계 실시간 비주얼라이저 즉시 전환 카드 (끄기 / 멜로디 / 베이스 + 베이스 빛 속도 단계). */
+/** 재생 화면 옵션(⋯) 내 3단계 실시간 비주얼라이저 즉시 전환 카드 (끄기 / 멜로디 스타일 / 베이스 속도·높이 슬라이더). */
 @Composable
 private fun VisualizerModeQuickCard(
     selected: VisualizerStyle,
     bassStarSpeedLevel: Int,
+    bassSpectrumHeight: Float,
+    melodyVariant: Int,
     pausedNotice: String?,
     onSelect: (VisualizerStyle) -> Unit,
     onSelectBassStarSpeed: (Int) -> Unit,
+    onChangeBassSpectrumHeight: (Float) -> Unit,
+    onSelectMelodyVariant: (Int) -> Unit,
 ) {
     val ui = LocalUi.current
     val scheme = MaterialTheme.colorScheme
@@ -501,6 +511,12 @@ private fun VisualizerModeQuickCard(
         )
     }
     val speedLabels = com.prism.music.custom.CustomSettings.BASS_STAR_SPEED_LABELS
+    val melodyOptions = remember {
+        listOf(
+            Triple(com.prism.music.custom.CustomSettings.MELODY_VARIANT_CURRENT, "현재", "와이드 오로라"),
+            Triple(com.prism.music.custom.CustomSettings.MELODY_VARIANT_BUILD42, "빌드 42", "간결한 클래식"),
+        )
+    }
 
     val content: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().padding(10.dp)) {
@@ -552,8 +568,116 @@ private fun VisualizerModeQuickCard(
                     }
                 }
             }
-            if (selected == VisualizerStyle.BASS) {
+            if (selected == VisualizerStyle.MELODY) {
                 Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "멜로디 스타일",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = com.prism.music.custom.CustomSettings.MELODY_VARIANT_LABELS[
+                            melodyVariant.coerceIn(0, com.prism.music.custom.CustomSettings.MELODY_VARIANT_LABELS.lastIndex),
+                        ],
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accent,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    melodyOptions.forEach { (variant, title, sub) ->
+                        val active = melodyVariant == variant
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(speedPillShape)
+                                .background(
+                                    if (active) accent.copy(alpha = 0.24f)
+                                    else scheme.onSurface.copy(alpha = 0.05f),
+                                )
+                                .border(
+                                    width = if (active) 1.dp else 0.75.dp,
+                                    color = if (active) accent.copy(alpha = 0.78f)
+                                    else scheme.onSurface.copy(alpha = 0.10f),
+                                    shape = speedPillShape,
+                                )
+                                .clickable {
+                                    if (!active) {
+                                        haptics.click()
+                                        onSelectMelodyVariant(variant)
+                                    }
+                                }
+                                .padding(vertical = 8.dp, horizontal = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = title,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (active) scheme.onSurface else scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                                Spacer(Modifier.height(1.dp))
+                                Text(
+                                    text = sub,
+                                    fontSize = 10.sp,
+                                    color = if (active) accent else scheme.onSurfaceVariant.copy(alpha = 0.70f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (selected == VisualizerStyle.BASS) {
+                var heightSlider by remember { mutableStateOf(bassSpectrumHeight) }
+                androidx.compose.runtime.LaunchedEffect(bassSpectrumHeight) {
+                    if (kotlin.math.abs(heightSlider - bassSpectrumHeight) > 0.04f) heightSlider = bassSpectrumHeight
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "스펙트럼 높이",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "${kotlin.math.round(heightSlider * 100f).toInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accent,
+                    )
+                }
+                com.prism.music.ui.components.PrismSlider(
+                    value = heightSlider,
+                    onValueChange = { raw ->
+                        heightSlider = raw
+                        onChangeBassSpectrumHeight(kotlin.math.round(raw * 100f) / 100f)
+                    },
+                    onValueChangeFinished = {
+                        val clean = (kotlin.math.round(heightSlider * 100f) / 100f).let { if (it in 0.97f..1.03f) 1.0f else it }
+                        heightSlider = clean
+                        onChangeBassSpectrumHeight(clean)
+                    },
+                    valueRange = com.prism.music.custom.CustomSettings.MIN_BASS_SPECTRUM_HEIGHT..com.prism.music.custom.CustomSettings.MAX_BASS_SPECTRUM_HEIGHT,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,

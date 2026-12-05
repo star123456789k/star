@@ -131,6 +131,115 @@ internal class MelodyAuroraShader {
     }
 }
 
+/** 빌드 42(클래식) 멜로디 모드 전용 AGSL 셰이더: 간결하고 눈부심 없는 4블롭 실크 오로라. */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+internal class MelodyAuroraClassicShader {
+    private val shader = RuntimeShader(MELODY_AURORA_BUILD42_AGSL)
+    private val cachedBrush = ShaderBrush(shader)
+    private var cachedW = -1f
+    private var cachedH = -1f
+
+    fun brush(
+        width: Float,
+        height: Float,
+        timeSec: Float,
+        rms: Float,
+        bass: Float,
+        midHigh: Float,
+        c0: Color,
+        c1: Color,
+        c2: Color,
+        accent: Color,
+        alpha: Float,
+    ): ShaderBrush {
+        if (width != cachedW || height != cachedH) {
+            cachedW = width
+            cachedH = height
+            shader.setFloatUniform("uRes", width.coerceAtLeast(1f), height.coerceAtLeast(1f))
+        }
+        shader.setFloatUniform("uTime", timeSec)
+        shader.setFloatUniform("uRms", rms)
+        shader.setFloatUniform("uBass", bass)
+        shader.setFloatUniform("uMidHigh", midHigh)
+        shader.setFloatUniform("uAlpha", alpha)
+        shader.setFloatUniform("uC0", c0.red, c0.green, c0.blue)
+        shader.setFloatUniform("uC1", c1.red, c1.green, c1.blue)
+        shader.setFloatUniform("uC2", c2.red, c2.green, c2.blue)
+        shader.setFloatUniform("uAccent", accent.red, accent.green, accent.blue)
+        return cachedBrush
+    }
+
+    companion object {
+        private const val MELODY_AURORA_BUILD42_AGSL = """
+            uniform float2 uRes;
+            uniform float uTime;
+            uniform float uRms;
+            uniform float uBass;
+            uniform float uMidHigh;
+            uniform float uAlpha;
+            uniform float3 uC0;
+            uniform float3 uC1;
+            uniform float3 uC2;
+            uniform float3 uAccent;
+
+            float blob(float2 p, float2 center, float2 radii) {
+                float2 d = (p - center) / radii;
+                return exp(-dot(d, d) * 1.15);
+            }
+
+            float hash12(float2 p) {
+                float3 p3 = fract(float3(p.xyx) * 0.1031);
+                p3 += dot(p3, p3.yzx + 33.33);
+                return fract((p3.x + p3.y) * p3.z);
+            }
+
+            half4 main(float2 fragCoord) {
+                float2 uv = fragCoord / uRes;
+                float aspect = uRes.x / max(uRes.y, 1.0);
+                float2 p = float2((uv.x - 0.5) * aspect, uv.y - 0.5);
+
+                float t = uTime * 0.22;
+                float spread = 1.05 + uRms * 0.16 + uBass * 0.04;
+
+                float2 o0 = float2(sin(t * 0.78) * 0.34 - 0.12, cos(t * 0.55) * 0.22 - 0.28);
+                float2 o1 = float2(cos(t * 0.65 + 1.9) * 0.36 + 0.14, sin(t * 0.49 + 1.1) * 0.24 - 0.02);
+                float2 o2 = float2(sin(t * 0.52 + 3.8) * 0.32 - 0.06, cos(t * 0.68 + 2.4) * 0.20 + 0.30);
+                float2 o3 = float2(cos(t * 0.42 + 0.6) * 0.30 + 0.10, sin(t * 0.58 + 4.5) * 0.18 + 0.36);
+
+                float b0 = blob(p, o0, float2(0.72, 0.58) * spread);
+                float b1 = blob(p, o1, float2(0.68, 0.62) * spread);
+                float b2 = blob(p, o2, float2(0.76, 0.58) * spread);
+                float b3 = blob(p, o3, float2(0.70, 0.56) * (1.0 + uMidHigh * 0.12));
+
+                float2 edgeDist = min(uv, 1.0 - uv);
+                float edgeBand = exp(-min(edgeDist.x, edgeDist.y) * 5.2);
+                float cornerGlow = exp(-length(edgeDist) * 3.0) * 0.35;
+                float edgeWeight = clamp(edgeBand * 0.65 + cornerGlow, 0.0, 1.0);
+
+                float3 col = uC0 * b0 * 0.34
+                           + uC1 * b1 * 0.32
+                           + uC2 * b2 * 0.30
+                           + uAccent * (b3 * 0.24 + edgeWeight * (0.20 + uRms * 0.10 + uMidHigh * 0.06));
+
+                float luma = dot(col, float3(0.299, 0.587, 0.114));
+                float satBoost = 1.06 + uRms * 0.22;
+                col = mix(float3(luma), col, satBoost);
+
+                float gentleLift = 0.68 + uRms * 0.20 + uBass * 0.06;
+                col *= gentleLift;
+
+                col = col / (1.0 + col * 1.15);
+
+                float dither = (hash12(fragCoord) - 0.5) / 255.0;
+                col = clamp(col + dither, 0.0, 0.52);
+
+                float outA = clamp((0.38 + (b0 + b1 + b2 + b3) * 0.14 + edgeWeight * 0.22) * (0.86 + uRms * 0.14), 0.0, 0.62) * uAlpha;
+                return half4(half3(col * outA), half(outA));
+            }
+        """
+    }
+}
+
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 internal class BassPulseBackdropShader {
     private val shader = RuntimeShader(BASS_PULSE_AGSL)

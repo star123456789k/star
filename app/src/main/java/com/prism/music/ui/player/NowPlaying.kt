@@ -805,6 +805,9 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
     val reactiveAccent = onDark(MaterialTheme.colorScheme.primary)
     val reactiveVisible = !covered && !videoMode && (wide || (!lyricsOpen && !queueOpen && !statsOpen))
     val bassStarSpeedLevel = com.prism.music.custom.CustomSettings.rememberBassStarSpeedLevel()
+    val bassSpectrumHeight = com.prism.music.custom.CustomSettings.rememberBassSpectrumHeight()
+    val melodyVariant = com.prism.music.custom.CustomSettings.rememberMelodyVariant()
+    val melodyClassicBuild42 = melodyVariant == com.prism.music.custom.CustomSettings.MELODY_VARIANT_BUILD42
     val reactiveState = rememberReactiveVisualizer(
         style = vizStyle,
         songId = song.id,
@@ -812,6 +815,8 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         visible = reactiveVisible,
         reduceMotion = settings.reduceMotion,
         bassStarSpeedMultiplier = com.prism.music.custom.CustomSettings.bassStarSpeedMultiplier(bassStarSpeedLevel),
+        bassSpectrumHeightScale = bassSpectrumHeight,
+        melodyClassicBuild42 = melodyClassicBuild42,
     )
     val reactiveAlbumColors = if (vizStyle == com.prism.music.data.prefs.VisualizerStyle.MELODY) {
         rememberAlbumThreeColors(songArt, reactiveAccent)
@@ -1322,11 +1327,15 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                             }
                             val sideRoomDp = (PLAYER_GUTTER + (sleeveMaxWidth - artWidth) / 2f - 2.dp).coerceAtLeast(10.dp)
                             val maxOutwardPx = with(density) {
-                                if (vizStyle == com.prism.music.data.prefs.VisualizerStyle.BASS) {
-                                    minOf(28.dp, sideRoomDp).toPx()
-                                } else {
-                                    // 멜로디 모드: 사각형 한계선에 갇히지 않고 크고 시원하게 넘실거리도록 넉넉한 도달 폭 부여
-                                    maxOf(54.dp, sideRoomDp * 2.1f).coerceAtMost(72.dp).toPx()
+                                when {
+                                    vizStyle == com.prism.music.data.prefs.VisualizerStyle.BASS ->
+                                        minOf(28.dp, sideRoomDp).toPx()
+                                    melodyClassicBuild42 ->
+                                        // 빌드 42(클래식) 멜로디 모드: 간결하고 단정한 22dp 도달 폭
+                                        minOf(22.dp, sideRoomDp).toPx()
+                                    else ->
+                                        // 현재 멜로디 모드: 사각형 한계선에 갇히지 않고 크고 시원하게 넘실거리도록 넉넉한 도달 폭 부여
+                                        maxOf(54.dp, sideRoomDp * 2.1f).coerceAtMost(72.dp).toPx()
                                 }
                             }
                             ReactiveCoverAura(

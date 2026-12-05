@@ -317,6 +317,8 @@ private fun WideCover(
         } else {
             if (reactiveState != null) {
                 val density = LocalDensity.current
+                val melodyClassic = com.prism.music.custom.CustomSettings.rememberMelodyVariant() ==
+                    com.prism.music.custom.CustomSettings.MELODY_VARIANT_BUILD42
                 val isRoundCover = settings.shapes.player == com.prism.music.data.prefs.CoverShape.CIRCLE
                 val cornerPx = with(density) {
                     when (settings.shapes.player) {
@@ -326,7 +328,11 @@ private fun WideCover(
                     }
                 }
                 val maxOutwardPx = with(density) {
-                    (if (reactiveStyle == com.prism.music.data.prefs.VisualizerStyle.BASS) 24.dp else 48.dp).toPx()
+                    when {
+                        reactiveStyle == com.prism.music.data.prefs.VisualizerStyle.BASS -> 24.dp
+                        melodyClassic -> 18.dp
+                        else -> 48.dp
+                    }.toPx()
                 }
                 ReactiveCoverAura(
                     state = reactiveState,
