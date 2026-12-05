@@ -171,7 +171,7 @@ class ReleaseCheckSeed {
             "heavy", "Release check heavy",
             values = mapOf(
                 "liquid_glass" to "b:1", "backdrops" to everywhere, "backdrop_motion" to "b:1", "player_background" to "s:APPEARANCE",
-                "player_backdrop_show" to "f:1.0", "lyrics_style" to "s:GLOW", "visualizer" to "s:BARS", "canvas_fills_background" to "b:1",
+                "player_backdrop_show" to "f:1.0", "lyrics_style" to "s:GLOW", "visualizer" to "s:MELODY", "canvas_fills_background" to "b:1",
                 "full_bleed_artwork" to "b:1", "video_full_bleed" to "b:1", "home_header" to "s:NOW_PLAYING",
             ),
         )

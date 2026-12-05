@@ -21,8 +21,6 @@ import com.prism.music.data.prefs.CanvasKinds
 import com.prism.music.data.prefs.CoverShape
 import com.prism.music.data.prefs.CoverSize
 import com.prism.music.data.prefs.DeckPart
-import com.prism.music.data.prefs.ImmersiveArt
-import com.prism.music.data.prefs.ImmersiveLyrics
 import com.prism.music.data.prefs.LockLayout
 import com.prism.music.data.prefs.LockPaused
 import com.prism.music.data.prefs.LyricsBackground
@@ -498,17 +496,6 @@ internal fun PlayerModesRows() {
     PlayerVisualizerRows()
     PlayerCoverAnimationRow()
 
-    SwitchRow(
-        tr(R.string.immersive_mode), s.immersivePlayer, info = words(tr(R.string.the_cover_fills_the_screen_lyrics), tr(R.string.like_a_lyric_video_tap_the)),
-        changed = ch("immersive_player"),
-    ) { prefs.setImmersivePlayer(it) }
-    // Immersive's options (kept, plan §2.6) and its background (its one home) show only while it's on, in one sheet.
-    if (s.immersivePlayer) SheetRow(
-        tr(R.string.settings_player_immersive_options),
-        listOf(s.immersiveArt.label, s.immersiveLyrics.label, immersiveBackgroundWords(s.immersiveBackground)).joinToString(" · "),
-        changed = listOf("immersive_art", "immersive_lyrics", "immersive_controls", "immersive_video", "immersive_background", "canvas_immersive_source").any { ch(it) },
-    ) { ImmersiveOptions() }
-
     val gate = com.prism.music.ui.lockscreen.LockScreenGate
     val resumed = com.prism.music.ui.components.rememberResumeCount()
     // Read again on coming back from Android's page.
@@ -569,36 +556,12 @@ internal fun PlayerVisualizerRows() {
     val visualizerOn = s.visualizer != VisualizerStyle.OFF
     PickCardsRow(
         tr(R.string.visualizer), VisualizerStyle.entries, s.visualizer, { it.label },
-        // Why it doesn't move is a state: it's said with the explanation.
-        info = words(tr(R.string.it_listens_to_prism_s_own), if (visualizerOn && s.reduceMotion) tr(R.string.reduce_motion_is_on_so_it) else null),
+        info = words(
+            "재생 화면의 실시간 오디오 반응형 비주얼라이저(멜로디 / 베이스). 강조 색상을 사용합니다.",
+            if (visualizerOn && s.reduceMotion) tr(R.string.reduce_motion_is_on_so_it) else null,
+        ),
         changed = ch("visualizer"), onPick = { prefs.setVisualizer(it) },
-    ) { VisualizerSample(it, s.visualizerColor) }
-    if (visualizerOn) ChoiceRow(tr(R.string.visualizer_color), ScrubberColor.entries, s.visualizerColor, { it.label }, changed = ch("visualizer_color")) { prefs.setVisualizerColor(it) }
-}
-
-@Composable
-private fun ImmersiveOptions() {
-    val s = LocalAppSettings.current
-    val prefs = LocalContainer.current.settings
-    ChoiceRow(tr(R.string.artwork), ImmersiveArt.entries, s.immersiveArt, { it.label }, changed = ch("immersive_art")) { prefs.setImmersiveArt(it) }
-    ChoiceRow(tr(R.string.lyrics), ImmersiveLyrics.entries, s.immersiveLyrics, { it.label }, changed = ch("immersive_lyrics")) { prefs.setImmersiveLyrics(it) }
-    SwitchRow(
-        tr(R.string.keep_controls_on_screen), s.immersiveControls, info = tr(R.string.previous_play_and_next_stay_up), changed = ch("immersive_controls"),
-    ) { prefs.setImmersiveControls(it) }
-    SwitchRow(
-        tr(R.string.show_the_video), s.view.immersiveVideo, info = words(tr(R.string.a_playing_music_video_behind_the), tr(R.string.when_a_music_video_is_playing)),
-        changed = ch("immersive_video"),
-    ) { prefs.setImmersiveVideo(it) }
-    PickCardsRow(
-        tr(R.string.background), LyricsBackground.entries, s.immersiveBackground, ::immersiveBackgroundWords, changed = ch("immersive_background"),
-        onPick = { prefs.setImmersiveBackground(it) },
-    ) { LyricsSample(currentLook().withoutCard(s.lyricsOthersAlpha), Modifier.fillMaxWidth(), ground = backgroundSample(it, immersive = true), size = 0.7f, lines = 2) }
-    // #596 (1.8.8.5): Immersive's own canvas, the player's as Prism comes; only while something of Canvas can show.
-    val spotifySession by com.prism.music.data.spotify.SpotifySessionNow.on.collectAsState()
-    if (canvasAnyMoves(s, spotifySession)) ChoiceRow(
-        tr(R.string.immersive_canvas_source), com.prism.music.data.prefs.ImmersiveCanvasSource.entries, s.behavior.canvas.immersiveSource, { it.label },
-        info = tr(R.string.immersive_canvas_source_info), changed = ch("canvas_immersive_source"),
-    ) { prefs.setCanvasImmersiveSource(it) }
+    ) { VisualizerSample(it) }
 }
 
 /** Prism's own lock screen (1.8.2): the permission steps a phone still needs, then its layout and what it shows. */
@@ -675,9 +638,7 @@ val playerLookKeys: List<String> = listOf(
     "player_hidden_parts", "player_handle", "show_playing_from", "player_shuffle_repeat", "hide_volume_bar", "show_output_device",
     "player_nav_band", "crossfade_mark", "blend_covers", "player_deck", "player_buttons",
     "panel_player", "queue_headings", "queue_dj_chip", "queue_lengths", "queue_played_moves", "queue_tidy",
-    "visualizer", "visualizer_color", "immersive_art", "immersive_lyrics", "immersive_controls", "immersive_video",
-    // Immersive's background has its one home here (it came from Lyrics → Background).
-    "immersive_background", "lock_screen_player_look",
+    "visualizer", "lock_screen_player_look",
     // The player's cover shape came from Text & icons, which let go of it.
     "cover_shape_player",
 )
@@ -693,7 +654,6 @@ val playerOldGroups: Map<String, String> by lazy {
         tr(R.string.what_s_on_the_player) to g.onIt,
         tr(R.string.lyrics_and_the_queue) to g.onIt,
         tr(R.string.visualizer) to g.modes,
-        tr(R.string.immersive_mode) to g.modes,
         tr(R.string.lock_screen_title) to g.modes,
         tr(R.string.desk_mode) to g.modes,
     )
@@ -823,21 +783,11 @@ val playerIndex: List<SettingEntry> by lazy {
             ),
             SettingEntry(page, g.onIt, tr(R.string.the_volume_slider_changes), tr(R.string.volume_independent_app_volume_prism_s), needs = volumeShown),
             // Modes
-            SettingEntry(page, g.modes, tr(R.string.visualizer), tr(R.string.visualiser_bars_wave_ring_pulse_glow)),
-            SettingEntry(page, g.modes, tr(R.string.visualizer_color), tr(R.string.visualiser_colour_accent_white_cover), needs = turnOn(tr(R.string.visualizer)) { it.visualizer != VisualizerStyle.OFF }),
+            SettingEntry(page, g.modes, tr(R.string.visualizer), "비주얼라이저 멜로디 베이스 오디오 반응형 스펙트럼"),
             SettingEntry(
                 page, g.modes, tr(R.string.settings_player_cover_animation),
                 tr(R.string.cover_flies_into_place) + " " + tr(R.string.cover_flies_back_too) + " " + tr(R.string.animation_transition_open_player_cover_mini),
             ),
-            SettingEntry(page, g.modes, tr(R.string.immersive_mode), tr(R.string.lyric_video_full_screen)),
-            SettingEntry(page, g.modes, tr(R.string.settings_player_immersive_options), needs = immersive),
-            SettingEntry(page, g.modes, tr(R.string.artwork), tr(R.string.immersive_mode), needs = immersive),
-            SettingEntry(page, g.modes, tr(R.string.lyrics), tr(R.string.immersive_mode), needs = immersive),
-            SettingEntry(page, g.modes, tr(R.string.keep_controls_on_screen), tr(R.string.play_pause_skip_next_previous_buttons), needs = immersive),
-            SettingEntry(page, g.modes, tr(R.string.show_the_video), tr(R.string.immersive_music_video_behind_lyrics), needs = immersive),
-            SettingEntry(page, g.modes, tr(R.string.background), tr(R.string.immersive_mode), needs = immersive),
-            // 1.8.8.5 (#596).
-            SettingEntry(page, g.modes, tr(R.string.immersive_canvas_source), tr(R.string.immersive_canvas_source_keywords), needs = immersive),
             SettingEntry(page, g.modes, tr(R.string.lock_screen_title), tr(R.string.lock_screen_keywords)),
             SettingEntry(page, g.modes, tr(R.string.settings_player_lock_options), tr(R.string.lock_screen_keywords), needs = lockScreen),
             SettingEntry(page, g.modes, tr(R.string.lock_screen_allow), tr(R.string.lock_screen_keywords), needs = lockScreen),

@@ -239,13 +239,6 @@ class SettingsKitAdoptionTest {
         drawSheet(SettingsPageId.PLAYER, tr(R.string.settings_player_lock_options), "player-lock-screen-options")
     }
 
-    // The page's tall window: the row is far down the lazy list.
-    @Test fun drawnImmersiveSheet() {
-        container.settings.setImmersivePlayer(true)
-        compose.waitUntil(5_000) { stored.immersivePlayer }
-        drawSheet(SettingsPageId.PLAYER, tr(R.string.settings_player_immersive_options), "player-immersive-options")
-    }
-
     /**
      * The pick lists that stand in for chips because their words don't fit one capsule on a 360 dp phone: at normal
      * text they still don't (the kit's ChoiceRow would fall back to wrapping chips), so they stay pick lists.

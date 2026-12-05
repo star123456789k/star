@@ -153,11 +153,10 @@ data class LyricsLookPrefs(
     val extraItalic: Boolean = false,
     val extraPlace: LyricsExtraPlace = LyricsExtraPlace.BELOW,
     val background: LyricsBackground = LyricsBackground.PLAYER,
-    val immersiveBackground: LyricsBackground = LyricsBackground.PLAYER,
     /** [LyricsBackground.COLOR]'s colors; the second is a gradient's end (0: one color). */
     val bgColor: Int = 0xFF1B1530.toInt(),
     val bgColor2: Int = 0,
-    /** The current-lyric strip and immersive mode draw the lyrics as the lyrics page does (style, colors, weight…). */
+    /** The current-lyric strip draws the lyrics as the lyrics page does (style, colors, weight…). */
     val everywhere: Boolean = true,
     /** What an instrumental break shows on the lyrics page (#158): the three dots, or a music note. */
     val gapMark: LyricsGapMark = LyricsGapMark.DOTS,
@@ -519,25 +518,7 @@ data class CanvasPrefs(
      * still hold them. Off by default, not part of a Look.
      */
     val movesInSaver: Boolean = false,
-    /**
-     * #596 (1.8.8.5), Immersive mode's "Canvas source": the player's canvas (as before) or one kind of its own, where
-     * the song has it ([com.prism.music.data.canvas.immersiveCanvas]). Not part of a Look.
-     */
-    val immersiveSource: ImmersiveCanvasSource = ImmersiveCanvasSource.SAME,
 )
-
-/** #596 (1.8.8.5): what Immersive mode's canvas is ([CanvasPrefs.immersiveSource]). */
-enum class ImmersiveCanvasSource {
-    SAME, SPOTIFY, COVER, VIDEO;
-
-    val label: String
-        get() = when (this) {
-            SAME -> tr(R.string.immersive_canvas_same)
-            SPOTIFY -> tr(R.string.spotify_canvas)
-            COVER -> tr(R.string.animated_cover)
-            VIDEO -> tr(R.string.immersive_canvas_video)
-        }
-}
 
 /** Gestures on the player's cover and on the mini player (1.8.7: moved out of [AppSettings] into a group of their own). */
 data class GesturePrefs(
@@ -862,8 +843,6 @@ data class ViewLook(
     val queueDjChip: Boolean = true,
     /** The cast mark after the output's name under the player (#149, R13). */
     val castMark: Boolean = true,
-    /** Immersive mode shows the playing video behind the lyrics instead of the cover (#170). */
-    val immersiveVideo: Boolean = false,
     /** Full-bleed artwork: the cover cropped to fill the screen, or shown whole with a blurred fill around it (#175). */
     val bleedFit: BleedFit = BleedFit.FILL,
     /** Opening the player, the mini player's cover flies into place (#199); off, the player slides up as before. */
@@ -1004,7 +983,7 @@ enum class MenuAction(val group: MenuGroup, val fromPlayer: Boolean = false, val
     /** #345: "Show lyrics" can be folded away while the current lyric (or a cover gesture) opens them too. */
     OPEN_LYRICS(MenuGroup.PLAYING, true, foldable = true), OPEN_QUEUE(MenuGroup.PLAYING, true), VIDEO_SWITCH(MenuGroup.PLAYING, true),
     PREVIOUS(MenuGroup.PLAYING, true), NEXT(MenuGroup.PLAYING, true), DJ(MenuGroup.PLAYING, true), EQUALIZER(MenuGroup.PLAYING, true),
-    SLEEP(MenuGroup.PLAYING), SPEED_PITCH(MenuGroup.PLAYING), OUTPUT(MenuGroup.PLAYING), IMMERSIVE(MenuGroup.PLAYING),
+    SLEEP(MenuGroup.PLAYING), SPEED_PITCH(MenuGroup.PLAYING), OUTPUT(MenuGroup.PLAYING),
     VIDEO_DOWNLOAD(MenuGroup.PLAYING), LISTEN_TOGETHER(MenuGroup.PLAYING), BEST_PART(MenuGroup.PLAYING),
     /** 1.8.7.6: "Spotify canvas" for this song, on or off: Spotify's own loop, apart from the animated cover and Prism Canvas. */
     SPOTIFY_CANVAS(MenuGroup.PLAYING),
@@ -1276,13 +1255,9 @@ enum class PlayerBackground(val label: String) {
 enum class TransportStyle(val label: String) { GLYPHS(tr(R.string.classic)), BUTTON(tr(R.string.transport_filled_play)), OUTLINE(tr(R.string.rings)) }
 /** How wide the player's cover is: [extra] is how far it reaches into each side margin. */
 enum class CoverSize(val label: String, val extra: Float) { STANDARD(tr(R.string.standard), 0f), LARGE(tr(R.string.large), 18f), FULL(tr(R.string.full_width), 30f) }
-/** Immersive mode's cover: [zoom] 1 fills the screen (its sides cut off), 0 shows all of it across the width. */
 /** How much of the queue is loaded ahead while a song plays: the next song's first seconds, or whole songs. */
 enum class Preload(val label: String, val songs: Int) { START(tr(R.string.next_song_s_start), 0), NEXT(tr(R.string.next_song), 1), NEXT3(tr(R.string.next_3_songs), 3) }
 
-/** Where immersive mode's lyrics go: a line at a time high, in the middle or low on the screen, or all of them over it. */
-enum class ImmersiveLyrics(val label: String) { HIGH(tr(R.string.high)), MIDDLE(tr(R.string.middle)), LOW(tr(R.string.low)), FULL(tr(R.string.full_screen)) }
-enum class ImmersiveArt(val label: String, val zoom: Float) { FILL(tr(R.string.fill_the_screen), 1f), ZOOMED(tr(R.string.zoomed_out), 0.4f), WHOLE(tr(R.string.whole_cover), 0f) }
 /** [WAVE] (1.7.4): the song's own loudness, drawn from its scan, as the bar (a plain line until the song's been scanned). */
 enum class ScrubberStyle(val label: String) {
     HAIRLINE(tr(R.string.hairline)), BOLD(tr(R.string.bold)), THUMB(tr(R.string.thumb)), WAVE(tr(R.string.waveform)),
@@ -1305,14 +1280,11 @@ enum class PlayerLayout(val label: String, val note: String) {
 /** The knob at the progress bar's playhead ([AUTO]: a dot with the Thumb style, none with the others). */
 enum class ScrubberThumb(val label: String) { AUTO(tr(R.string.with_the_style)), NONE(tr(R.string.none)), DOT(tr(R.string.dot)), LINE(tr(R.string.line)), RING(tr(R.string.ring)) }
 
-/** How the visualizer moves with the music (1.7.4). */
+/** 실시간 오디오 반응형 비주얼라이저 모드 (끄기 / 멜로디 / 베이스). */
 enum class VisualizerStyle(val label: String, val note: String) {
-    OFF(tr(R.string.off), tr(R.string.nothing_moves_with_the_music)),
-    BARS(tr(R.string.bars), tr(R.string.along_the_bottom_of_the_player)),
-    WAVE(tr(R.string.wave), tr(R.string.a_soft_wave_behind_the_title)),
-    RING(tr(R.string.ring), tr(R.string.around_the_cover)),
-    PULSE(tr(R.string.pulse), tr(R.string.the_progress_bar_pulses_with_the)),
-    GLOW(tr(R.string.glow), tr(R.string.the_background_breathes_with_the_music)),
+    OFF("끄기", "오디오 반응형 비주얼라이저를 사용하지 않습니다."),
+    MELODY("멜로디", "J-Pop·J-Rock용: 절제된 표지 호흡, 실크 웨이브와 오로라 블룸"),
+    BASS("베이스", "Phonk·EDM용: 탄력 있는 킥 바운스, 대칭 캡슐 바와 쇼크웨이브 펄스"),
 }
 
 /** The parts under the player's title, in the order the listener arranged them. */
@@ -1748,12 +1720,6 @@ data class AppSettings(
     val fullBleedArtwork: Boolean = false,
     /** A music video fills the top of the player edge to edge, as YouTube Music's does (#120), instead of a box. */
     val videoFullBleed: Boolean = false,
-    /** Immersive mode (the player's ⋯ menu): the cover fills the screen, lyrics play over it, everything else hides. */
-    val immersivePlayer: Boolean = false,
-    val immersiveArt: ImmersiveArt = ImmersiveArt.ZOOMED,
-    val immersiveLyrics: ImmersiveLyrics = ImmersiveLyrics.LOW,
-    /** Immersive mode keeps previous / play / next on screen instead of only after a tap. */
-    val immersiveControls: Boolean = false,
     /** How much of what's queued is loaded ahead while a song plays ([Preload]). */
     val preload: Preload = Preload.START,
     /** Songs are loaded ahead ([preload]: a start or whole songs) on mobile data too (else only on Wi-Fi). */
@@ -2000,7 +1966,6 @@ data class AppSettings(
      * Prism plays (its own sound, so no microphone), only while the player is on screen.
      */
     val visualizer: VisualizerStyle = VisualizerStyle.OFF,
-    val visualizerColor: ScrubberColor = ScrubberColor.SPECTRUM,
     // Gestures on the player's cover and on the mini player.
     // Library & Replay
     /** Playlist pages open with their picture edge to edge, like an artist page. */
@@ -2039,7 +2004,6 @@ data class AppSettings(
     val lyricsExtraItalic: Boolean get() = lyricsLook.extraItalic
     val lyricsExtraPlace: LyricsExtraPlace get() = lyricsLook.extraPlace
     val lyricsBackground: LyricsBackground get() = lyricsLook.background
-    val immersiveBackground: LyricsBackground get() = lyricsLook.immersiveBackground
     val lyricsBgColor: Int get() = lyricsLook.bgColor
     val lyricsBgColor2: Int get() = lyricsLook.bgColor2
     val lyricsEverywhere: Boolean get() = lyricsLook.everywhere
@@ -2093,7 +2057,6 @@ data class AppSettings(
                     canvas && lyricsBackground == LyricsBackground.CANVAS -> LyricsBackground.PLAYER
                     else -> lyricsBackground
                 },
-                immersiveBackground = if (canvas && immersiveBackground == LyricsBackground.CANVAS) LyricsBackground.PLAYER else immersiveBackground,
             ),
             home = home.copy(header = if (home.header == HomeHeader.PICTURE || home.header == HomeHeader.NOW_PLAYING) HomeHeader.GREETING else home.header),
             view = view.copy(crossfadeShape = false, glass = if (glass) GlassLook() else view.glass),
@@ -2176,10 +2139,6 @@ class SettingsRepository(
         val haptics = booleanPreferencesKey("haptics")
         val fullBleedArtwork = booleanPreferencesKey("full_bleed_artwork")
         val videoFullBleed = booleanPreferencesKey("video_full_bleed")
-        val immersivePlayer = booleanPreferencesKey("immersive_player")
-        val immersiveArt = stringPreferencesKey("immersive_art")
-        val immersiveLyrics = stringPreferencesKey("immersive_lyrics")
-        val immersiveControls = booleanPreferencesKey("immersive_controls")
         val playerShuffleRepeat = booleanPreferencesKey("player_shuffle_repeat")
         val preload = stringPreferencesKey("preload")
         val preloadCellular = booleanPreferencesKey("preload_cellular")
@@ -2367,7 +2326,6 @@ class SettingsRepository(
         val hideStatusBarPlayer = booleanPreferencesKey("hide_status_bar_player")
         val playerNavBand = booleanPreferencesKey("player_nav_band")
         val visualizer = stringPreferencesKey("visualizer")
-        val visualizerColor = stringPreferencesKey("visualizer_color")
         val lyricsStyle = stringPreferencesKey("lyrics_style")
         val lyricsBlurAmount = floatPreferencesKey("lyrics_blur_amount")
         val lyricsSpacing = floatPreferencesKey("lyrics_spacing")
@@ -2387,7 +2345,6 @@ class SettingsRepository(
         val lyricsExtraItalic = booleanPreferencesKey("lyrics_extra_italic")
         val lyricsExtraPlace = stringPreferencesKey("lyrics_extra_place")
         val lyricsBackground = stringPreferencesKey("lyrics_background")
-        val immersiveBackground = stringPreferencesKey("immersive_background")
         val lyricsBgColor = intPreferencesKey("lyrics_bg_color")
         val lyricsBgColor2 = intPreferencesKey("lyrics_bg_color2")
         val lyricsEverywhere = booleanPreferencesKey("lyrics_everywhere")
@@ -2414,7 +2371,7 @@ class SettingsRepository(
                 lyricsStyle to 's', lyricsBlurAmount to 'f', lyricsSpacing to 'f', lyricsOthersAlpha to 'f', lyricsSungColor to 's',
                 lyricsSungCustom to 'i', lyricsOtherColor to 's', lyricsOtherCustom to 'i', lyricsWeight to 's', lyricsBackingSize to 'f',
                 lyricsShadow to 'b', lyricsUppercase to 'b', lyricsAhead to 's', lyricsPosition to 's', lyricsExtraSize to 'f',
-                lyricsExtraColor to 's', lyricsExtraItalic to 'b', lyricsExtraPlace to 's', lyricsBackground to 's', immersiveBackground to 's',
+                lyricsExtraColor to 's', lyricsExtraItalic to 'b', lyricsExtraPlace to 's', lyricsBackground to 's',
                 lyricsBgColor to 'i', lyricsBgColor2 to 'i', lyricsEverywhere to 'b', lyricsStripAlign to 's', lyricsStripTwoLines to 'b',
                 lyricsGapMark to 's',
             ) + lyricsParts
@@ -2443,7 +2400,6 @@ class SettingsRepository(
         val queueHeadings = booleanPreferencesKey("queue_headings")
         val queueDjChip = booleanPreferencesKey("queue_dj_chip")
         val castMark = booleanPreferencesKey("cast_mark")
-        val immersiveVideo = booleanPreferencesKey("immersive_video")
         val bleedFit = stringPreferencesKey("bleed_fit")
         /** #488, #559 (1.8.8.5): [ViewLook.listRows]. */
         val listRows = stringPreferencesKey("list_rows")
@@ -2568,8 +2524,6 @@ class SettingsRepository(
         val canvasSpotifyOffered = booleanPreferencesKey("canvas_spotify_offered")
         /** 1.8.8.5 (#550, [CanvasPrefs.movesInSaver]). */
         val canvasMovesInSaver = booleanPreferencesKey("canvas_moves_in_saver")
-        /** 1.8.8.5 (#596, [CanvasPrefs.immersiveSource]). */
-        val canvasImmersiveSource = stringPreferencesKey("canvas_immersive_source")
         val lockScreenPlayerLook = booleanPreferencesKey("lock_screen_player_look")
         val albumHeroCover = booleanPreferencesKey("album_hero_cover")
         // 1.8.0 player editor ([PlayerParts]): the hidden parts are part of a Look, the menu's choices aren't.
@@ -2599,16 +2553,16 @@ class SettingsRepository(
                 fontChoice, textScale, corners, uiDensity, titleSize, cardSize, reduceMotion, navStyle, navLabels, navHideOnScroll,
                 navTabs, startTab, miniPlayerStyle, miniSkipButtons, miniPrevButton, miniPlayButton, miniProgress, miniProgressColor, miniFillStrength, miniCoverColor, playRing, playingInPageColor, playerBackground, playerBackdropShow, playerArtCorners, transportStyle,
                 coverSize, scrubberStyle, artShrinkOnPause, showOutputDevice, lyricsAlign, libraryView, playlistHeroCover, frostedPages, replayThemeColors,
-                immersiveArt, immersiveLyrics, immersiveControls, playerShuffleRepeat, lightStyle,
+                playerShuffleRepeat, lightStyle,
                 playerLayout, vinylTonearm, vinylTonearmStyle, playerDeck, playerButtons, scrubberColor, playerTitleAlign, playerTitleSize, playerTitleScroll,
                 playerTimes, meshSpeed, meshIntensity, playerBlur, canvasFillsBackground,
-                scrubberThickness, scrubberThumb, volumeMatchesProgress, playerHandle, playerNavBand, visualizer, visualizerColor,
+                scrubberThickness, scrubberThumb, volumeMatchesProgress, playerHandle, playerNavBand, visualizer,
                 lyricsBlur, lyricsScale, lyricsProgressLine, lyricsSourceButton, hideStatusBar, hideStatusBarPlayer,
                 tabNames, navBarSize, navBarFill, miniPlayerJoined, libraryViews, libraryColumns, librarySubtitles,
                 homeHeader, homeHeaderHeight,
                 cornerScale, songShape, albumShape, artistShape, playerShape, buttonShape, playOutlined,
                 typeWeight, typeSpacing, titleFont, tabTint, tabLineHidden, playerTitleWeight, typeClassic, controlsClassic,
-                panelPlayer, queueHeadings, queueDjChip, castMark, immersiveVideo, bleedFit, coverFlight, videoControlsHide,
+                panelPlayer, queueHeadings, queueDjChip, castMark, bleedFit, coverFlight, videoControlsHide,
                 coverFlightBack, videoButtonsHide, bleedRoomy, queueLengths, queuePlayedMoves, queueTidy,
                 crossfadeMark, blendCovers, buttonsPill, playerHiddenParts, crossfadeShape,
                 downloadsAlbums, artistLinks, backdropFade,
@@ -2637,17 +2591,17 @@ class SettingsRepository(
                 miniPlayerStyle to 's', miniSkipButtons to 'b', miniPrevButton to 'b', miniPlayButton to 'b', miniProgress to 's', miniProgressColor to 's', miniFillStrength to 'f', miniCoverColor to 'b', playRing to 'b', playingInPageColor to 'b',
                 playerBackground to 's', playerBackdropShow to 'f', playerArtCorners to 'i', transportStyle to 's', coverSize to 's',
                 scrubberStyle to 's', artShrinkOnPause to 'b', showOutputDevice to 'b', fullBleedArtwork to 'b', videoFullBleed to 'b', hideVolumeBar to 'b',
-                showPlayingFrom to 'b', playerShuffleRepeat to 'b', immersiveArt to 's', immersiveLyrics to 's', immersiveControls to 'b',
+                showPlayingFrom to 'b', playerShuffleRepeat to 'b',
                 playerLayout to 's', vinylTonearm to 'b', vinylTonearmStyle to 's', playerDeck to 's', playerButtons to 's', scrubberColor to 's', playerTitleAlign to 's',
                 playerTitleSize to 's', playerTitleScroll to 'b', playerTimes to 's', meshSpeed to 'f', meshIntensity to 'f', playerBlur to 'f',
-                canvasFillsBackground to 'b', scrubberThickness to 'f', scrubberThumb to 's', visualizer to 's', visualizerColor to 's',
+                canvasFillsBackground to 'b', scrubberThickness to 'f', scrubberThumb to 's', visualizer to 's',
                 volumeMatchesProgress to 'b', playerHandle to 'b', hideStatusBarPlayer to 'b', playerNavBand to 'b',
                 lyricsAlign to 's', lyricsBlur to 'b', lyricsProgressLine to 'b', lyricsSourceButton to 'b', lyricsScale to 'f',
                 libraryView to 's', libraryViews to 's', libraryColumns to 's', librarySubtitles to 'b', playlistHeroCover to 'b',
                 homeHeader to 's', homeHeaderHeight to 's', replayThemeColors to 'b', replayCard to 's', hideStatusBar to 'b',
                 cornerScale to 'f', songShape to 's', albumShape to 's', artistShape to 's', playerShape to 's', buttonShape to 's', playOutlined to 'b',
                 typeWeight to 's', typeSpacing to 's', titleFont to 's', tabTint to 's', tabLineHidden to 'b', playerTitleWeight to 's', typeClassic to 'b', controlsClassic to 'b',
-                panelPlayer to 's', queueHeadings to 'b', queueDjChip to 'b', castMark to 'b', immersiveVideo to 'b', bleedFit to 's', coverFlight to 'b',
+                panelPlayer to 's', queueHeadings to 'b', queueDjChip to 'b', castMark to 'b', bleedFit to 's', coverFlight to 'b',
                 videoControlsHide to 'b', crossfadeMark to 'b', blendCovers to 'b', buttonsPill to 'b', playerHiddenParts to 's',
                 crossfadeShape to 'b',
                 coverFlightBack to 'b', videoButtonsHide to 'b', bleedRoomy to 'b', queueLengths to 'b', queuePlayedMoves to 'b', queueTidy to 'b',
@@ -2669,7 +2623,7 @@ class SettingsRepository(
                 "lyrics_file_words", "lyrics_file_translation",
                 "merge_liked_videos", "volume_control", "app_volume", "speed_dial_youtube_only", "swipe_tabs",
                 "onboarded", "new_install_look", "cookie", "visitor_data", "data_sync_id", "auth_user", "discord_presence", "account_name", "account_email",
-                "account_avatar", "haptics", "immersive_player", "preload", "preload_cellular", "canvas_enabled", "canvas_on_cellular",
+                "account_avatar", "haptics", "preload", "preload_cellular", "canvas_enabled", "canvas_on_cellular",
                 "soft_spatial", "soft_spatial_amount", "lyrics_on_player", "lyrics_order", "lyrics_off", "prefer_synced", "skip_censored",
                 "lyrics_translate", "lyrics_translate_to", "romanize_lyrics", "romanize_all", "sing_cellular", "sing_always_ready",
                 "sing_cache_mb", "dj_flow", "release_notifications", "rewind_notification", "web_remote", "handoff_available",
@@ -2744,8 +2698,6 @@ class SettingsRepository(
                 "canvas_moves_in_saver",
                 // 1.8.8.5 (#484): whether the player keeps the screen on is about this phone's screen, not a look.
                 "player_screen_on",
-                // 1.8.8.5 (#596): where Immersive's canvas comes from, like the rest of Canvas's sources: not a look.
-                "canvas_immersive_source",
                 // 1.8.8.5 (#422): whether a sideways video fills the screen by itself is how the player behaves, not a look.
                 "sideways_video_full",
             )
@@ -2845,10 +2797,6 @@ class SettingsRepository(
             // the cover's edge-to-edge look on and off too. Each key is its own setting, as before 1.8.0.
             fullBleedArtwork = p[K.fullBleedArtwork] ?: d.fullBleedArtwork,
             videoFullBleed = p[K.videoFullBleed] ?: d.videoFullBleed,
-            immersivePlayer = p[K.immersivePlayer] ?: d.immersivePlayer,
-            immersiveArt = p.enum(K.immersiveArt, d.immersiveArt),
-            immersiveLyrics = p.enum(K.immersiveLyrics, d.immersiveLyrics),
-            immersiveControls = p[K.immersiveControls] ?: d.immersiveControls,
             preload = p.enum(K.preload, d.preload),
             preloadCellular = p[K.preloadCellular] ?: d.preloadCellular,
             hideVolumeBar = p[K.hideVolumeBar] ?: d.hideVolumeBar,
@@ -2952,7 +2900,6 @@ class SettingsRepository(
                 queueHeadings = p[K.queueHeadings] ?: d.view.queueHeadings,
                 queueDjChip = p[K.queueDjChip] ?: d.view.queueDjChip,
                 castMark = p[K.castMark] ?: d.view.castMark,
-                immersiveVideo = p[K.immersiveVideo] ?: d.view.immersiveVideo,
                 bleedFit = p.enum(K.bleedFit, d.view.bleedFit),
                 coverFlight = p[K.coverFlight] ?: d.view.coverFlight,
                 videoControlsHide = p[K.videoControlsHide] ?: d.view.videoControlsHide,
@@ -3087,7 +3034,6 @@ class SettingsRepository(
                     spotifyFirst = p[K.canvasSpotifyFirst] ?: d.behavior.canvas.spotifyFirst,
                     spotifyOffered = p[K.canvasSpotifyOffered] ?: d.behavior.canvas.spotifyOffered,
                     movesInSaver = p[K.canvasMovesInSaver] ?: d.behavior.canvas.movesInSaver,
-                    immersiveSource = p.enum(K.canvasImmersiveSource, d.behavior.canvas.immersiveSource),
                 ),
                 newInstallLook = p[K.newInstallLook] ?: d.behavior.newInstallLook,
             ),
@@ -3231,7 +3177,6 @@ class SettingsRepository(
             volumeMatchesProgress = p[K.volumeMatchesProgress] ?: d.volumeMatchesProgress,
             hideStatusBarPlayer = p[K.hideStatusBarPlayer] ?: d.hideStatusBarPlayer,
             visualizer = p.enum(K.visualizer, d.visualizer),
-            visualizerColor = p.enum(K.visualizerColor, d.visualizerColor),
             lyricsLook = LyricsLookPrefs(
                 style = p.enum(K.lyricsStyle, d.lyricsStyle),
                 // Until it's set, the strength follows the old switch: on is 1.7's blur, off none.
@@ -3253,7 +3198,6 @@ class SettingsRepository(
                 extraItalic = p[K.lyricsExtraItalic] ?: d.lyricsExtraItalic,
                 extraPlace = p.enum(K.lyricsExtraPlace, d.lyricsExtraPlace),
                 background = p.enum(K.lyricsBackground, d.lyricsBackground),
-                immersiveBackground = p.enum(K.immersiveBackground, d.immersiveBackground),
                 bgColor = p[K.lyricsBgColor] ?: d.lyricsBgColor,
                 bgColor2 = p[K.lyricsBgColor2] ?: d.lyricsBgColor2,
                 everywhere = p[K.lyricsEverywhere] ?: d.lyricsEverywhere,
@@ -3627,10 +3571,6 @@ class SettingsRepository(
     // 1.8.0 player editor: the cover and the video are one switch (see [fullBleed]).
     fun setFullBleedArtwork(v: Boolean) = edit { it[K.fullBleedArtwork] = v }
     fun setVideoFullBleed(v: Boolean) = edit { it[K.videoFullBleed] = v }
-    fun setImmersivePlayer(v: Boolean) = edit { it[K.immersivePlayer] = v }
-    fun setImmersiveArt(v: ImmersiveArt) = edit { it[K.immersiveArt] = v.name }
-    fun setImmersiveLyrics(v: ImmersiveLyrics) = edit { it[K.immersiveLyrics] = v.name }
-    fun setImmersiveControls(v: Boolean) = edit { it[K.immersiveControls] = v }
     fun setPlayerShuffleRepeat(v: Boolean) = edit { it[K.playerShuffleRepeat] = v }
     fun setPreload(v: Preload) = edit { it[K.preload] = v.name }
     fun setPreloadCellular(v: Boolean) = edit { it[K.preloadCellular] = v }
@@ -3827,7 +3767,6 @@ class SettingsRepository(
     fun setHideStatusBarPlayer(v: Boolean) = edit { it[K.hideStatusBarPlayer] = v }
     fun setPlayerNavBand(v: Boolean) = edit { it[K.playerNavBand] = v }
     fun setVisualizer(v: VisualizerStyle) = edit { it[K.visualizer] = v.name }
-    fun setVisualizerColor(v: ScrubberColor) = edit { it[K.visualizerColor] = v.name }
     fun setLyricsStyle(v: LyricsStyle) = edit { it[K.lyricsStyle] = v.name }
     /** The blur's strength; the old switch follows (on above none), so older code paths and Looks agree. */
     fun setLyricsBlurAmount(v: Float) = edit { it[K.lyricsBlurAmount] = v; it[K.lyricsBlur] = v > 0f }
@@ -3849,7 +3788,6 @@ class SettingsRepository(
     fun setLyricsExtraItalic(v: Boolean) = edit { it[K.lyricsExtraItalic] = v }
     fun setLyricsExtraPlace(v: LyricsExtraPlace) = edit { it[K.lyricsExtraPlace] = v.name }
     fun setLyricsBackground(v: LyricsBackground) = edit { it[K.lyricsBackground] = v.name }
-    fun setImmersiveBackground(v: LyricsBackground) = edit { it[K.immersiveBackground] = v.name }
     fun setLyricsBgColors(first: Int, second: Int) = edit { it[K.lyricsBgColor] = first; it[K.lyricsBgColor2] = second }
     fun setLyricsEverywhere(v: Boolean) = edit { it[K.lyricsEverywhere] = v }
     fun setLyricsGapMark(v: LyricsGapMark) = edit { it[K.lyricsGapMark] = v.name }
@@ -3870,7 +3808,6 @@ class SettingsRepository(
     fun setQueueHeadings(v: Boolean) = edit { it[K.queueHeadings] = v }
     fun setQueueDjChip(v: Boolean) = edit { it[K.queueDjChip] = v }
     fun setCastMark(v: Boolean) = edit { it[K.castMark] = v }
-    fun setImmersiveVideo(v: Boolean) = edit { it[K.immersiveVideo] = v }
     fun setBleedFit(v: BleedFit) = edit { it[K.bleedFit] = v.name }
     fun setListRows(v: ListRows) = edit { it[K.listRows] = v.name }
     fun setCoverFlight(v: Boolean) = edit { it[K.coverFlight] = v }
@@ -3998,7 +3935,6 @@ class SettingsRepository(
     fun setCanvasLyrics(v: Boolean) = edit { it[K.canvasLyrics] = v }
     fun setCanvasLighter(v: Boolean) = edit { it[K.canvasLighter] = v }
     fun setCanvasMovesInSaver(v: Boolean) = edit { it[K.canvasMovesInSaver] = v }
-    fun setCanvasImmersiveSource(v: ImmersiveCanvasSource) = edit { it[K.canvasImmersiveSource] = v.name }
     fun setCanvasVideosOnCellular(v: Boolean) = edit { it[K.canvasVideosCellular] = v }
     /** 1.8.7.6, the switch in Canvas's sheet: set by hand, the one-time offer is never shown again. */
     fun setCanvasSpotifyFirst(v: Boolean) = edit { it[K.canvasSpotifyFirst] = v; it[K.canvasSpotifyOffered] = true }

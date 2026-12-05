@@ -4,14 +4,21 @@ import com.prism.music.R
 import com.prism.music.data.prefs.CanvasPrefs
 import com.prism.music.tr
 import com.prism.music.ui.theme.PrismIcons
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -24,18 +31,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.prism.music.custom.CustomLiquidGlass.extendedGlassRim
 import com.prism.music.data.model.Song
 import com.prism.music.data.prefs.MenuAction
 import com.prism.music.data.prefs.MenuGroup
+import com.prism.music.data.prefs.PerformancePart
 import com.prism.music.data.prefs.PlayerButton
+import com.prism.music.data.prefs.VisualizerStyle
 import com.prism.music.data.prefs.episodeMenuFromPlayer
 import com.prism.music.data.prefs.menuFolds
 import com.prism.music.data.prefs.menuFromPlayer
@@ -277,9 +291,6 @@ fun PlayerOptionsSheet(
         ),
     )
     put(MenuAction.OUTPUT, ActionItem(PrismIcons.Cast, tr(R.string.play_on_a_speaker_or_tv), keepOpen = true) { outputs = true })
-    // The cover fills the screen with the lyrics over it; a tap there brings this back.
-    val immersive = settings.immersivePlayer
-    put(MenuAction.IMMERSIVE, ActionItem(PrismIcons.Fullscreen, tr(R.string.immersive_mode), value = if (immersive) tr(R.string.on_2) else null, active = immersive) { c.settings.setImmersivePlayer(!immersive) })
     if (!local) put(MenuAction.VIDEO_DOWNLOAD, com.prism.music.ui.components.videoDownloadAction(song, videos[song.id]))
     if (!local) put(MenuAction.LISTEN_TOGETHER, ActionItem(PrismIcons.Groups, tr(R.string.listen_together), value = if (inSession) tr(R.string.on_2) else null, active = inSession) { onCollapse(); nav.go(Routes.TOGETHER) })
     // Highlight (BestPart) option removed.
@@ -372,6 +383,18 @@ fun PlayerOptionsSheet(
             if (!local) SheetIconButton(PrismIcons.Share, tr(R.string.share)) { sharing = true }
         }
         QuickActions(layout.tiles.mapNotNull { a -> items[a]?.firstOrNull()?.tile(a) }) { runAction(it, close) }
+        val storedViz = c.settings.stored.collectAsState().value.visualizer
+        VisualizerModeQuickCard(
+            selected = storedViz,
+            pausedNotice = when {
+                storedViz != VisualizerStyle.OFF && settings.performancePauses(PerformancePart.VISUALIZER) ->
+                    "성능 모드에서 비주얼라이저가 일시 중지되어 있습니다"
+                storedViz != VisualizerStyle.OFF && settings.reduceMotion ->
+                    "동작 줄이기가 켜져 있어 비주얼라이저가 일시 중지되어 있습니다"
+                else -> null
+            },
+            onSelect = { c.settings.setVisualizer(it) },
+        )
         layout.groups.forEach { (group, actions) -> ActionGroup(group.label, actions.flatMap { items[it].orEmpty() }) { runAction(it, close) } }
         // Hidden with Edit this menu: folded here, a tap away.
         if (layout.more.isNotEmpty()) {
@@ -451,6 +474,105 @@ fun PlayerOptionsSheet(
     }
 }
 
+/** 재생 화면 옵션(⋯) 내 3단계 실시간 비주얼라이저 즉시 전환 카드 (끄기 / 멜로디 / 베이스). */
+@Composable
+private fun VisualizerModeQuickCard(
+    selected: VisualizerStyle,
+    pausedNotice: String?,
+    onSelect: (VisualizerStyle) -> Unit,
+) {
+    val ui = LocalUi.current
+    val scheme = MaterialTheme.colorScheme
+    val accent = onDark(scheme.primary)
+    val haptics = com.prism.music.ui.theme.rememberHaptics()
+    val pillShape = RoundedCornerShape(14.dp)
+
+    val options = remember {
+        listOf(
+            Triple(VisualizerStyle.OFF, "끄기", "Off"),
+            Triple(VisualizerStyle.MELODY, "멜로디", "Bloom"),
+            Triple(VisualizerStyle.BASS, "베이스", "Pulse"),
+        )
+    }
+
+    val content: @Composable () -> Unit = {
+        Column(Modifier.fillMaxWidth().padding(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                options.forEach { (mode, title, sub) ->
+                    val isSelected = selected == mode
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(pillShape)
+                            .background(
+                                if (isSelected) accent.copy(alpha = 0.24f)
+                                else scheme.onSurface.copy(alpha = 0.05f),
+                            )
+                            .border(
+                                width = if (isSelected) 1.25.dp else 0.75.dp,
+                                color = if (isSelected) accent.copy(alpha = 0.80f)
+                                else scheme.onSurface.copy(alpha = 0.10f),
+                                shape = pillShape,
+                            )
+                            .clickable {
+                                if (!isSelected) {
+                                    haptics.click()
+                                    onSelect(mode)
+                                }
+                            }
+                            .padding(vertical = 10.dp, horizontal = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isSelected) scheme.onSurface else scheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = sub,
+                                fontSize = 11.sp,
+                                color = if (isSelected) accent else scheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+            if (pausedNotice != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = pausedNotice,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp)) {
+        Eyebrow("비주얼라이저", Modifier.padding(start = 8.dp, bottom = 8.dp))
+        if (com.prism.music.custom.CustomLiquidGlass.isHazeReady()) {
+            val cardShape = ui.card as? RoundedCornerShape ?: RoundedCornerShape(22.dp)
+            com.prism.music.custom.CustomLiquidGlass.SurfaceGlassBox(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape,
+                elevation = 4.dp,
+                contentAlignment = Alignment.TopStart,
+            ) { content() }
+        } else {
+            Box(Modifier.fillMaxWidth().pane(ui.card).extendedGlassRim(ui.card)) { content() }
+        }
+    }
+}
+
 /** A tile's own short word where the row's would be long (the menu's first four, as they always read). */
 private fun ActionItem.tile(a: MenuAction): ActionItem {
     val short = when (a) {
@@ -492,7 +614,6 @@ internal fun menuIcon(a: MenuAction): ImageVector = when (a) {
     MenuAction.SLEEP -> PrismIcons.Moon
     MenuAction.SPEED_PITCH -> PrismIcons.Speed
     MenuAction.OUTPUT -> PrismIcons.Cast
-    MenuAction.IMMERSIVE -> PrismIcons.Fullscreen
     MenuAction.VIDEO_DOWNLOAD -> PrismIcons.Video
     MenuAction.LISTEN_TOGETHER -> PrismIcons.Groups
     MenuAction.BEST_PART -> PrismIcons.Flame
@@ -537,7 +658,6 @@ internal fun menuLabel(a: MenuAction): String = when (a) {
     MenuAction.SLEEP -> tr(R.string.sleep_timer)
     MenuAction.SPEED_PITCH -> tr(R.string.speed_pitch_2)
     MenuAction.OUTPUT -> tr(R.string.play_on_a_speaker_or_tv)
-    MenuAction.IMMERSIVE -> tr(R.string.immersive_mode)
     MenuAction.VIDEO_DOWNLOAD -> tr(R.string.download_video)
     MenuAction.LISTEN_TOGETHER -> tr(R.string.listen_together)
     MenuAction.BEST_PART -> tr(R.string.your_best_part)

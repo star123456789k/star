@@ -107,7 +107,7 @@ val lyricsSingOldGroups: Map<String, String> by lazy {
 
 /** Word by word on every line shows with an animation picked; Your colors with that background. */
 private val needsAnimation = Needs(tr(R.string.ls_pick_an_animation_first)) { it.lyricsLook.motionNow != LyricsMotion.NONE }
-private val needsYourColors = Needs(tr(R.string.ls_pick_your_colors_first)) { it.lyricsBackground == LyricsBackground.COLOR || it.immersiveBackground == LyricsBackground.COLOR }
+private val needsYourColors = Needs(tr(R.string.ls_pick_your_colors_first)) { it.lyricsBackground == LyricsBackground.COLOR }
 
 /** The page's lines in Settings' search: one per row, in the page's order, each naming its group. */
 val lyricsSingIndex: List<SettingEntry> by lazy {

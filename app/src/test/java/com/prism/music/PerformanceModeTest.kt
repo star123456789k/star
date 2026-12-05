@@ -17,7 +17,7 @@ import org.junit.Test
 class PerformanceModeTest {
     private val heavy = AppSettings(
         frostedGlass = true, liquidGlass = true, frostedPages = true, backdrops = mapOf("HOME" to "CONSTELLATION"),
-        visualizer = VisualizerStyle.GLOW, meshSpeed = 0.8f,
+        visualizer = VisualizerStyle.MELODY, meshSpeed = 0.8f,
         lyricsLook = com.prism.music.data.prefs.LyricsLookPrefs(
             style = LyricsStyle.GLOW, blurAmount = 1.5f, background = LyricsBackground.CANVAS, spacing = 1.4f,
         ),

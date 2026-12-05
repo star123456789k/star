@@ -59,7 +59,7 @@ class CanvasLoopLiveTest {
                 it[androidx.datastore.preferences.core.booleanPreferencesKey(name)] = true
             }
         }
-        c.settings.setPerformanceMode(false); c.settings.setReduceMotion(false); c.settings.setImmersivePlayer(false); c.settings.setFullBleedArtwork(false)
+        c.settings.setPerformanceMode(false); c.settings.setReduceMotion(false); c.settings.setFullBleedArtwork(false)
         c.settings.setCanvasEnabled(loop); c.settings.setCanvasFillsBackground(loop && !framed); c.settings.setCanvasUseVideos(loop)
         c.settings.setCanvasVideoFirst(true); c.settings.setCanvasKeepControls(false)
         // strip=false: without the lyric line over the progress bar (what the open player costs on its own).
@@ -110,7 +110,7 @@ class CanvasLoopLiveTest {
         assumeTrue("give songs=A+B", !list.isNullOrEmpty())
         Fixture.ready()
         val c = Fixture.container
-        c.settings.setPerformanceMode(false); c.settings.setReduceMotion(false); c.settings.setImmersivePlayer(false); c.settings.setFullBleedArtwork(false)
+        c.settings.setPerformanceMode(false); c.settings.setReduceMotion(false); c.settings.setFullBleedArtwork(false)
         c.settings.setCanvasEnabled(true); c.settings.setCanvasFillsBackground(true); c.settings.setCanvasUseVideos(true)
         // cover=true: animated covers first, as a new install has it (what shows is in the screenshot and the log).
         val coverFirst = args.getString("cover") == "true"
@@ -158,7 +158,7 @@ class CanvasLoopLiveTest {
         val rounds = args.getString("rounds")?.toIntOrNull() ?: 10
         Fixture.ready()
         val c = Fixture.container
-        c.settings.setPerformanceMode(false); c.settings.setReduceMotion(false); c.settings.setImmersivePlayer(false); c.settings.setFullBleedArtwork(false)
+        c.settings.setPerformanceMode(false); c.settings.setReduceMotion(false); c.settings.setFullBleedArtwork(false)
         c.settings.setCanvasEnabled(true); c.settings.setCanvasFillsBackground(true); c.settings.setCanvasUseVideos(true)
         c.settings.setCanvasVideoFirst(!cover); c.settings.setCanvasKeepControls(false)
         Fixture.launch()
@@ -205,7 +205,6 @@ class CanvasLoopLiveTest {
         val c = Fixture.container
         c.settings.setPerformanceMode(false)
         c.settings.setReduceMotion(false)
-        c.settings.setImmersivePlayer(false)
         c.settings.setFullBleedArtwork(args.getString("bleed") == "true")
         c.settings.setCanvasEnabled(true)
         c.settings.setCanvasFillsBackground(true)
@@ -275,7 +274,7 @@ class CanvasLoopLiveTest {
         assumeTrue("live test: run with record=true", args.getString("record") == "true")
         Fixture.ready()
         val c = Fixture.container
-        c.settings.setPerformanceMode(false); c.settings.setReduceMotion(false); c.settings.setImmersivePlayer(false); c.settings.setFullBleedArtwork(false)
+        c.settings.setPerformanceMode(false); c.settings.setReduceMotion(false); c.settings.setFullBleedArtwork(false)
         c.settings.setCanvasEnabled(true); c.settings.setCanvasFillsBackground(true); c.settings.setCanvasUseVideos(true)
         c.settings.setCanvasVideoFirst(true); c.settings.setCanvasKeepControls(false)
         c.settings.setLyricsOnPlayer(true)

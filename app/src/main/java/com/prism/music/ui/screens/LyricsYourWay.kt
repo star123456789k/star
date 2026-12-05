@@ -243,7 +243,7 @@ internal fun PositionSample(fraction: Float, ahead: Int) {
 
 /** What each background looks like, drawn small (the cover's colors from the song playing, or Prism's own). */
 @Composable
-internal fun backgroundSample(kind: LyricsBackground, immersive: Boolean = false): Brush {
+internal fun backgroundSample(kind: LyricsBackground): Brush {
     val s = LocalAppSettings.current
     val cover = LocalContainer.current.player.currentSong.value?.thumbnail
     val palette = com.prism.music.ui.components.rememberArtPalette(cover)
@@ -251,7 +251,7 @@ internal fun backgroundSample(kind: LyricsBackground, immersive: Boolean = false
     val b = palette?.dominant ?: Color(0xFFFF7A59)
     val dim = { c: Color -> androidx.compose.ui.graphics.lerp(c, Color.Black, 0.55f) }
     return when (kind) {
-        LyricsBackground.PLAYER -> if (immersive) Brush.linearGradient(listOf(a, b)) else Brush.verticalGradient(listOf(dim(a), Color(0xFF15141B)))
+        LyricsBackground.PLAYER -> Brush.verticalGradient(listOf(dim(a), Color(0xFF15141B)))
         LyricsBackground.DARK -> SolidColor(Color(0xFF0C0C10))
         LyricsBackground.BLUR -> Brush.radialGradient(listOf(dim(a), dim(b), Color(0xFF101014)))
         LyricsBackground.CANVAS -> Brush.linearGradient(listOf(dim(b), dim(a), dim(b)))

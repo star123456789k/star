@@ -66,7 +66,6 @@ class LyricsLookTest {
         assertEquals(300, s.lyricsWeight.weight)
         assertEquals(0.6f, s.lyricsBackingSize)
         assertEquals(LyricsBackground.PLAYER, s.lyricsPageBackground())
-        assertEquals(LyricsBackground.PLAYER, s.immersiveBackground)
         // The classic look: white, Light growing to Medium, 1.7's dimming.
         val c = LyricsLook.Classic
         assertEquals(com.prism.music.data.prefs.LyricsMotion.GROW, c.motion)

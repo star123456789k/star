@@ -46,8 +46,6 @@ import com.prism.music.data.prefs.CanvasKinds
 import com.prism.music.data.prefs.CoverShape
 import com.prism.music.data.prefs.CoverSize
 import com.prism.music.data.prefs.DeckPart
-import com.prism.music.data.prefs.ImmersiveArt
-import com.prism.music.data.prefs.ImmersiveLyrics
 import com.prism.music.data.prefs.LockLayout
 import com.prism.music.data.prefs.LockPaused
 import com.prism.music.data.prefs.LyricsAlign
@@ -337,7 +335,6 @@ internal fun setTonearm(prefs: SettingsRepository, choice: TonearmChoice) {
 /** Every setting of the page, in the page's order. */
 internal val playerSettings: List<PlayerSetting<*>> by lazy {
     val g = PlayerGroups
-    val immersive = tr(R.string.settings_player_immersive_options)
     val lock = tr(R.string.settings_player_lock_options)
     val canvasSheet = tr(R.string.canvas)
     val screenSheet = tr(R.string.screen)
@@ -434,20 +431,11 @@ internal val playerSettings: List<PlayerSetting<*>> by lazy {
         ) { p, v -> p.setQueueHeadings(v[0]); p.setQueueDjChip(v[1]); p.setQueueLengths(v[2]); p.setQueuePlayedMoves(v[3]); p.setQueueTidy(v[4]) },
         // Modes
         ps(listOf("visualizer"), g.modes, R.string.visualizer, { it.visualizer }, { it.label }) { p, v -> p.setVisualizer(v) },
-        ps(listOf("visualizer_color"), g.modes, R.string.visualizer_color, { it.visualizerColor }, { it.label }) { p, v -> p.setVisualizerColor(v) },
         // 1.8.6: from Cover, which keeps to seven rows with Animated covers and Canvas apart.
         ps(
             listOf("cover_flight", "cover_flight_back"), g.modes, R.string.settings_player_cover_animation,
             { it.view.coverFlight to it.view.coverFlightBack }, { CoverAnimation.toMerged(it).label },
         ) { p, v -> p.setCoverFlight(v.first); p.setCoverFlightBack(v.second) },
-        flag(listOf("immersive_player"), g.modes, R.string.immersive_mode, { it.immersivePlayer }) { p, v -> p.setImmersivePlayer(v) },
-        ps(listOf("immersive_art"), g.modes, R.string.artwork, { it.immersiveArt }, { it.label }, immersive) { p, v -> p.setImmersiveArt(v) },
-        ps(listOf("immersive_lyrics"), g.modes, R.string.lyrics, { it.immersiveLyrics }, { it.label }, immersive) { p, v -> p.setImmersiveLyrics(v) },
-        flag(listOf("immersive_controls"), g.modes, R.string.keep_controls_on_screen, { it.immersiveControls }, immersive) { p, v -> p.setImmersiveControls(v) },
-        flag(listOf("immersive_video"), g.modes, R.string.show_the_video, { it.view.immersiveVideo }, immersive) { p, v -> p.setImmersiveVideo(v) },
-        ps(listOf("immersive_background"), g.modes, R.string.background, { it.immersiveBackground }, ::immersiveBackgroundWords, immersive) { p, v -> p.setImmersiveBackground(v) },
-        // 1.8.8.5 (#596).
-        ps(listOf("canvas_immersive_source"), g.modes, R.string.immersive_canvas_source, { it.behavior.canvas.immersiveSource }, { it.label }, immersive) { p, v -> p.setCanvasImmersiveSource(v) },
         flag(listOf("lock_screen_player"), g.modes, R.string.lock_screen_title, { it.behavior.lockScreen }) { p, v -> p.setLockScreen(v) },
         ps(listOf("lock_screen_layout"), g.modes, R.string.lock_screen_layout_label, { it.behavior.lockScreenLayout }, { it.label }, lock) { p, v -> p.setLockScreenLayout(v) },
         flag(listOf("lock_screen_player_look"), g.modes, R.string.settings_player_same_look, { it.view.lockScreenPlayerLook }, lock) { p, v -> p.setLockScreenPlayerLook(v) },
@@ -468,8 +456,6 @@ internal val playerSettings: List<PlayerSetting<*>> by lazy {
 internal fun playerSetting(key: String): PlayerSetting<*> = playerSettings.first { key in it.keys }
 
 internal fun artistLinksWords(separate: Boolean) = if (separate) tr(R.string.each_name_opens_its_artist) else tr(R.string.one_tap_asks_which)
-
-internal fun immersiveBackgroundWords(b: LyricsBackground) = if (b == LyricsBackground.PLAYER) tr(R.string.the_cover) else b.label
 
 internal fun lockShowLabels() = listOf(tr(R.string.volume), tr(R.string.lock_screen_show_like), tr(R.string.lock_screen_show_output), tr(R.string.repeat), tr(R.string.up_next))
 

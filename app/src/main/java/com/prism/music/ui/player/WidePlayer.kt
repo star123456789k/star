@@ -120,6 +120,10 @@ internal fun WidePlayerContent(
     onLyricsSize: () -> Unit = {},
     /** The bottom row's buttons that open something over the player. */
     onButton: (com.prism.music.data.prefs.PlayerButton) -> Unit = {},
+    reactiveState: ReactiveVisualizerState? = null,
+    reactiveStyle: com.prism.music.data.prefs.VisualizerStyle = com.prism.music.data.prefs.VisualizerStyle.OFF,
+    reactiveAccent: Color = Color.White,
+    reactiveAlbumTint: Color = reactiveAccent,
 ) {
     val c = LocalContainer.current
     val pc = c.player
@@ -174,7 +178,7 @@ internal fun WidePlayerContent(
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().height(foldTop).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.fillMaxHeight().then(dismissGesture), contentAlignment = Alignment.Center) {
-                    WideCover(song, videoMode, isPlaying, covered, canvas, canvasSaved, artRequest)
+                    WideCover(song, videoMode, isPlaying, covered, canvas, canvasSaved, artRequest, reactiveState = reactiveState, reactiveStyle = reactiveStyle, reactiveAccent = reactiveAccent, reactiveAlbumTint = reactiveAlbumTint)
                 }
             }
             Spacer(Modifier.height(foldBottom - foldTop))
@@ -203,14 +207,14 @@ internal fun WidePlayerContent(
                     // A phone on its side: a small cover beside the title, so the controls still fit underneath.
                     Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         BoxWithConstraints(Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true), contentAlignment = Alignment.Center) {
-                            WideCover(song, videoMode, isPlaying, covered, canvas, canvasSaved, artRequest, maxSide = minOf(maxWidth, maxHeight))
+                            WideCover(song, videoMode, isPlaying, covered, canvas, canvasSaved, artRequest, maxSide = minOf(maxWidth, maxHeight), reactiveState = reactiveState, reactiveStyle = reactiveStyle, reactiveAccent = reactiveAccent, reactiveAlbumTint = reactiveAlbumTint)
                         }
                         Spacer(Modifier.width(16.dp))
                         Box(Modifier.weight(1f)) { PlayerCredits(song, onMore, onCollapse, onComments) }
                     }
                 } else {
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        WideCover(song, videoMode, isPlaying, covered, canvas, canvasSaved, artRequest, maxSide = minOf(maxWidth, maxHeight))
+                        WideCover(song, videoMode, isPlaying, covered, canvas, canvasSaved, artRequest, maxSide = minOf(maxWidth, maxHeight), reactiveState = reactiveState, reactiveStyle = reactiveStyle, reactiveAccent = reactiveAccent, reactiveAlbumTint = reactiveAlbumTint)
                     }
                     Spacer(Modifier.height(16.dp))
                     PlayerCredits(song, onMore, onCollapse, onComments)
@@ -250,6 +254,10 @@ private fun WideCover(
     canvasSaved: Boolean,
     artRequest: ImageRequest,
     maxSide: Dp = Dp.Unspecified,
+    reactiveState: ReactiveVisualizerState? = null,
+    reactiveStyle: com.prism.music.data.prefs.VisualizerStyle = com.prism.music.data.prefs.VisualizerStyle.OFF,
+    reactiveAccent: Color = Color.White,
+    reactiveAlbumTint: Color = reactiveAccent,
 ) {
     val c = LocalContainer.current
     val pc = c.player
@@ -263,9 +271,17 @@ private fun WideCover(
     val seekStep = settings.doubleTapSeekSeconds
     val shape = RoundedCornerShape(settings.player.artCorners.dp)
     val sized = if (maxSide != Dp.Unspecified) Modifier.size(maxSide) else Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true)
+    val wideVis: () -> Float = { if (videoMode) 0f else 1f }
     Box(
         sized
-            .offset { IntOffset(swipe.value.roundToInt(), 0) }
+            .reactiveCoverLayer(
+                state = if (videoMode) null else reactiveState,
+                style = reactiveStyle,
+                baseScale = { 1f },
+                baseTranslationX = { swipe.value },
+                baseAlpha = { 1f },
+                visibility = wideVis,
+            )
             .pointerInput(seekStep) {
                 if (seekStep <= 0) return@pointerInput
                 detectTapGestures(onDoubleTap = { at ->
@@ -299,7 +315,31 @@ private fun WideCover(
                 MusicVideoSurface(Modifier.fillMaxSize(), fill = false)
             }
         } else {
-            Box(Modifier.fillMaxSize().shadow(10.dp, shape).clip(shape).background(Color.Black.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+            if (reactiveState != null) {
+                val density = LocalDensity.current
+                val cornerPx = with(density) { settings.player.artCorners.dp.toPx() }
+                val maxOutwardPx = with(density) { 18.dp.toPx() }
+                ReactiveCoverAura(
+                    state = reactiveState,
+                    style = reactiveStyle,
+                    accent = reactiveAccent,
+                    albumTint = reactiveAlbumTint,
+                    round = false,
+                    cornerPx = cornerPx,
+                    maxOutwardPx = maxOutwardPx,
+                    visibility = wideVis,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .reactiveCoverChroma(reactiveState, reactiveStyle, wideVis)
+                    .shadow(10.dp, shape)
+                    .clip(shape)
+                    .background(Color.Black.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+            ) {
                 if (song.isLocal) com.prism.music.ui.components.LocalCoverFill(song)
                 else Icon(PrismIcons.Song, null, tint = Color.White.copy(alpha = 0.35f), modifier = Modifier.size(40.dp))
                 AsyncImage(artRequest, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 1f - canvasCover })

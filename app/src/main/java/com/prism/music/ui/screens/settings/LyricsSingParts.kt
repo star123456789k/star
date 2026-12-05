@@ -158,8 +158,7 @@ internal fun LsStyleRows(d: AppSettings) {
         val look = lookFor(p.copy(background = b.ground, card = b.card))
         LyricsSample(look, Modifier.fillMaxWidth(), ground = if (b.card) null else backgroundSample(b.ground), size = 0.7f, lines = 2)
     }
-    // Your colors: with that background picked here, or for Immersive (its row is on Player; the colors are these).
-    if (s.lyricsBackground == LyricsBackground.COLOR || s.immersiveBackground == LyricsBackground.COLOR) LsYourColorsRow(d)
+    if (s.lyricsBackground == LyricsBackground.COLOR) LsYourColorsRow(d)
 
     PickCardsRow(
         tr(R.string.the_line_on_the_player), STRIP_LINES, stripLineToMerged(s.lyrics.stripAlign, s.lyrics.stripTwoLines), ::stripLineLabel,

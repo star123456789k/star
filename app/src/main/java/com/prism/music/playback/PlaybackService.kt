@@ -140,6 +140,8 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
     private val normalizer = NormalizerProcessor()
     /** 1.8.8.5: how loud the main player's sound is now, and the skip-blend head's ([SkipFade]'s level match). */
     private val mainLevel = LevelMeter()
+    /** 실시간 오디오 반응형 비주얼라이저용 Media3 PCM 분석 프로세서(타임스탬프 링 버퍼 동기화). */
+    private val reactiveAudio = ReactiveAudioProcessor(skippedFrames = { edges.skippedFrames })
     @Volatile private var headLevel: LevelMeter? = null
     private var songLoudness: Float? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -245,7 +247,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
                     // was left out (#210).
                     .setAudioProcessorChain(
                         EdgeSilenceProcessor.Chain(
-                            edges, listOfNotNull(vocals, edges, transitionFx, headphoneEq, spatial, normalizer, mainLevel, mainTap, androidx.media3.exoplayer.audio.TeeAudioProcessor(VisualizerTap)).toTypedArray(),
+                            edges, listOfNotNull(vocals, edges, transitionFx, headphoneEq, spatial, normalizer, mainLevel, mainTap, reactiveAudio, androidx.media3.exoplayer.audio.TeeAudioProcessor(VisualizerTap)).toTypedArray(),
                         )
                     )
                     .build()
@@ -1191,6 +1193,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
         // doesn't flush them), and learn a song's length once it's known.
         edges.timelineChanged(timeline)
         vocals.timelineChanged(timeline)
+        reactiveAudio.timelineChanged(timeline)
         if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
         // A spoken request's songs are in: they play (the phone's VoicePlayActivity leaves that to here, so a request
         // that found nothing doesn't resume the old queue).
@@ -1264,6 +1267,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
         }
         vocals.shuffle = shuffleModeEnabled
         edges.shuffle = shuffleModeEnabled
+        reactiveAudio.shuffle = shuffleModeEnabled
         // Shuffle off (from anywhere: the notification, the car) is Smart Shuffle off too.
         if (!shuffleModeEnabled && c.queue.smartShuffle.value) c.queue.smartShuffle.value = false
         updateButtons()
@@ -1275,6 +1279,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
     override fun onRepeatModeChanged(repeatMode: Int) {
         vocals.repeatMode = repeatMode
         edges.repeatMode = repeatMode
+        reactiveAudio.repeatMode = repeatMode
         updateButtons()
         scheduleSave()
     }

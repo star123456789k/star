@@ -391,7 +391,7 @@ fun scrubberFill(color: com.prism.music.data.prefs.ScrubberColor, cover: String?
 }
 
 /** [c] lightened until it reads on the player's dark background. */
-private fun onDark(c: Color): Color {
+fun onDark(c: Color): Color {
     var out = c.copy(alpha = 1f)
     var n = 0
     while (out.luminance() < 0.28f && n++ < 6) out = androidx.compose.ui.graphics.lerp(out, Color.White, 0.18f)
@@ -459,7 +459,7 @@ fun PlayerScrubber(positionMs: Long, durationMs: Long, centerLabel: @Composable 
         com.prism.music.data.prefs.ScrubberThumb.AUTO -> if (style == ScrubberStyle.THUMB || style == ScrubberStyle.RIBBONS) com.prism.music.data.prefs.ScrubberThumb.DOT else com.prism.music.data.prefs.ScrubberThumb.NONE
         else -> settings.scrubberThumb
     }
-    val pulse = if (settings.visualizer == com.prism.music.data.prefs.VisualizerStyle.PULSE) rememberVisualizerLevel() else null
+    val pulse: androidx.compose.runtime.FloatState? = null
     // Ribbons drift only while the song plays and Prism is on screen; with Reduce motion (and Performance mode) they hold still.
     val ribbonPhase = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val playing by pc.isPlaying.collectAsState()

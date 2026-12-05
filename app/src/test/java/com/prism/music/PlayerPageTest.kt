@@ -217,7 +217,7 @@ class PlayerPageTest {
         "show_output_device", "player_nav_band", "crossfade_mark", "blend_covers", "player_deck", "player_buttons", "show_video_switch", "volume_control",
         "player_menu_hidden", "player_menu_tiles", "panel_player", "scroll_shows_controls", "player_remembers_page", "lyrics_steady",
         "queue_headings", "queue_dj_chip", "queue_lengths", "queue_played_moves", "queue_tidy",
-        "visualizer", "visualizer_color", "immersive_player", "immersive_art", "immersive_lyrics", "immersive_controls", "immersive_video", "immersive_background",
+        "visualizer",
         "lock_screen_player", "lock_screen_layout", "lock_screen_volume", "lock_screen_like", "lock_screen_output", "lock_screen_repeat", "lock_screen_up_next",
         "lock_screen_paused", "lock_screen_hide_song", "desk_mode",
         // 1.8.4 (D53): new with this release, on the lock screen's sheet.
@@ -232,8 +232,6 @@ class PlayerPageTest {
         "canvas_moves_in_saver",
         // 1.8.8.5 (#484): the screen kept on in the player, in Modes.
         "player_screen_on",
-        // 1.8.8.5 (#596): Immersive's canvas source, in its sheet.
-        "canvas_immersive_source",
         // 1.8.8.5 (#422): whether a sideways video fills the screen by itself, in Modes.
         "sideways_video_full",
     )
@@ -257,7 +255,6 @@ class PlayerPageTest {
         assertTrue(held.all { it in prefs.allKeyNames })
         val look = held.filter { it in prefs.lookKinds.keys }.toSet()
         assertEquals(look, playerLookKeys.toSet())
-        assertTrue("immersive_background" in playerLookKeys)
     }
 
     /** Another value of the same kind, to see a setter store it. */
@@ -273,16 +270,16 @@ class PlayerPageTest {
     }
 
     @Test fun everySettingsRowIsOnThePage() {
-        // Everything that shows rows only under a condition, on: Crossfade, the lock screen, Immersive, the visualizer,
+        // Everything that shows rows only under a condition, on: Crossfade, the lock screen, the visualizer,
         // an edge-to-edge cover, the volume bar, Vinyl.
-        prefs.setMix(true); prefs.setLockScreen(true); prefs.setImmersivePlayer(true); prefs.setVisualizer(VisualizerStyle.BARS)
+        prefs.setMix(true); prefs.setLockScreen(true); prefs.setVisualizer(VisualizerStyle.MELODY)
         prefs.setFullBleedArtwork(true); prefs.setPartShown(PlayerPart.VOLUME, true); prefs.setPlayerLayout(PlayerLayout.VINYL)
         // Canvas (its loops) on and Full screen, with Animated covers: every row of its sheet. Signed in to Spotify with
         // the session sign-in: "Spotify's canvas first" too.
         prefs.setCanvasFillsBackground(true); prefs.setCanvasKinds(covers = true, videos = true)
         spotifySession(true)
         until("the conditions are stored") {
-            it.mix.on && it.behavior.lockScreen && it.immersivePlayer && it.fullBleedArtwork && it.shows(PlayerPart.VOLUME) && it.player.layout == PlayerLayout.VINYL &&
+            it.mix.on && it.behavior.lockScreen && it.fullBleedArtwork && it.shows(PlayerPart.VOLUME) && it.player.layout == PlayerLayout.VINYL &&
                 it.behavior.canvas.fillsBackground && it.behavior.canvas.useVideos
         }
         showPage()
@@ -301,7 +298,7 @@ class PlayerPageTest {
             inSheet[sheet] = rowsIn(compose.onNodeWithTag(SettingsTags.SHEET, useUnmergedTree = true).fetchSemanticsNode()).mapNotNull { firstText(it) }.toSet()
             closeSheet()
         }
-        assertEquals(setOf("Immersive options", "Lock screen options", "Canvas", "Screen"), inSheet.keys)
+        assertEquals(setOf("Lock screen options", "Canvas", "Screen"), inSheet.keys)
         val missing = playerSettings.filter { p -> if (p.sheet == null) p.row !in onPage else p.row !in inSheet.getValue(p.sheet!!) }
         assertTrue("no row for: ${missing.map { it.keys to it.row }}", missing.isEmpty())
         assertTrue("the sheet's rows open from a row of the page", inSheet.keys.all { it in onPage })

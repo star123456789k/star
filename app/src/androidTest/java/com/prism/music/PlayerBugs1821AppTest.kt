@@ -13,7 +13,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.prism.music.data.db.LyricsEntity
 import com.prism.music.data.model.Song
 import com.prism.music.data.prefs.DeckPart
-import com.prism.music.data.prefs.ImmersiveLyrics
 import com.prism.music.data.prefs.LyricsAlign
 import com.prism.music.data.prefs.PlayerPart
 import com.prism.music.playback.HistoryShuffleOrder
@@ -273,96 +272,5 @@ class PlayerBugs1821AppTest {
         val above = (text.top - play.bottom) / density
         val below = (buttons.top - text.bottom) / density
         assertTrue("the line sits between them: $above dp above it, $below dp below it", kotlin.math.abs(above - below) < 22f && below > 14f)
-    }
-
-    // ------------------------------------------------------------------ #358 translations in Immersive mode
-
-    /** What the translator keeps on the phone for [lines], so no request is made. */
-    private fun translationKept(lines: List<String>, to: String, from: String, translated: List<String?>) {
-        val digest = MessageDigest.getInstance("SHA-1").digest((to + "\n" + lines.joinToString("\n")).toByteArray())
-        val key = digest.joinToString("") { "%02x".format(it) }
-        val dir = File(Fixture.context.filesDir, "translations").apply { mkdirs() }
-        val json = com.prism.music.data.innertube.InnerTube.json.encodeToString(
-            com.prism.music.data.lyrics.LyricsTranslator.Translation.serializer(),
-            com.prism.music.data.lyrics.LyricsTranslator.Translation(from, to, translated),
-        )
-        File(dir, "$key.json").writeText(json)
-    }
-
-    private fun immersiveSong(title: String, sung: List<String>, to: String = "es", from: String = "en", translated: List<String?>): Song {
-        val lrc = sung.mapIndexed { i, l -> "[00:%02d.00]%s".format(i * 20, l) }.joinToString("\n")
-        val s = songs(title, seconds = 120)[0]
-        runBlocking {
-            Fixture.container.db.lyrics().put(LyricsEntity(s.id, "LRCLIB", true, lrc, System.currentTimeMillis()))
-            settings.setLyricsTranslate(true)
-            settings.setLyricsTranslateTo(to)
-            settings.setImmersivePlayer(true)
-        }
-        translationKept(sung, to, from, translated)
-        return s
-    }
-
-    /** #358: the listener's translation under the sung line, each way Immersive mode shows its lyrics; none when off. */
-    @Test fun immersiveModeShowsTheTranslation() {
-        val sung = listOf("The first made up line", "The second made up line", "The third made up line")
-        val s = immersiveSong("Prism immersive tone", sung, translated = listOf("La primera linea inventada", "La segunda linea inventada", "La tercera linea inventada"))
-        start(listOf(s))
-        openPlayerImmersive()
-        val translated = hasText("La primera linea inventada")
-        compose.waitUntil(15_000) { compose.onAllNodes(translated, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        Fixture.screenshot("immersive-translation-low")
-        runBlocking { settings.setImmersiveLyrics(ImmersiveLyrics.FULL) }
-        compose.waitUntil(10_000) { compose.onAllNodes(hasText("La segunda linea inventada"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        Fixture.screenshot("immersive-translation-full")
-        runBlocking { settings.setImmersiveLyrics(ImmersiveLyrics.MIDDLE); settings.setLyricsTranslate(false) }
-        compose.waitUntil(10_000) { compose.onAllNodes(translated, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
-    }
-
-    /** #358: long lines and right-to-left ones stay on screen and the translation with them; a song in the same language adds nothing. */
-    @Test fun immersiveTranslationCopesWithLongAndRightToLeftLines() {
-        val long = "A very long made up line that goes on and on past the edge of any phone and then a good deal further still, so that it wraps a few times over"
-        val arabic = "هذا سطر مختلق طويل بعض الشيء للتجربة"
-        val sung = listOf(arabic, long, "A short line after it")
-        val s = immersiveSong(
-            "Prism rtl tone", sung, from = "ar",
-            translated = listOf("Esta es una linea inventada para probar", "$long (traducida, igual de larga y con unas cuantas palabras de mas)", "Una linea corta"),
-        )
-        start(listOf(s))
-        openPlayerImmersive()
-        val first = hasText("Esta es una linea inventada para probar")
-        compose.waitUntil(15_000) { compose.onAllNodes(first, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        val height = Fixture.context.resources.displayMetrics.heightPixels.toFloat()
-        fun onScreen(m: androidx.compose.ui.test.SemanticsMatcher) = compose.onAllNodes(m, useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot.let { it.top >= 0f && it.bottom <= height }
-        assertTrue("the translation of a right-to-left line is on screen", onScreen(first))
-        Fixture.screenshot("immersive-translation-rtl")
-        // The long line, Low on the screen, over the controls' room: all of it on screen.
-        main { player.seekTo(21_000) }
-        val second = hasText("(traducida", substring = true)
-        compose.waitUntil(10_000) { compose.onAllNodes(second, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        Thread.sleep(800)
-        assertTrue("the long line's translation is on screen", onScreen(second))
-        Fixture.screenshot("immersive-translation-long")
-    }
-
-    /** #358: a song already in the listener's language shows nothing extra. */
-    @Test fun immersiveShowsNoTranslationForASongInThatLanguage() {
-        val sung = listOf("Una linea en espanol", "Otra linea en espanol")
-        val s = immersiveSong("Prism same tone", sung, to = "es", from = "es", translated = listOf("Linea traducida de mas", "Otra traducida de mas"))
-        start(listOf(s))
-        openPlayerImmersive()
-        compose.waitUntil(15_000) { compose.onAllNodes(hasText("Una linea en espanol"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        Thread.sleep(1_000)
-        assertTrue(compose.onAllNodes(hasText("Linea traducida de mas"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
-    }
-
-    private fun openPlayerImmersive() {
-        Fixture.context.startActivity(
-            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("prism://player"))
-                .setClass(Fixture.context, PrismActivity::class.java)
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP),
-        )
-        Thread.sleep(2_000)
-        main { player.setPlaying(false) }
-        Thread.sleep(500)
     }
 }

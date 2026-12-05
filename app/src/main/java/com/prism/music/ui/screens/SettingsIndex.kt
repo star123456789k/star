@@ -49,7 +49,6 @@ class Needs(val hint: String, val on: (com.prism.music.data.prefs.AppSettings) -
 /** The [Needs] more than one line (or more than one page) uses. A page's own go in its own file. */
 object SettingNeeds {
     fun turnOn(name: String, on: (com.prism.music.data.prefs.AppSettings) -> Boolean) = Needs(tr(R.string.turn_on_first, name), on)
-    val immersive = turnOn(tr(R.string.immersive_mode)) { it.immersivePlayer }
     // 1.8.6: the setting is called Canvas now.
     val canvas = turnOn(tr(R.string.canvas)) { it.behavior.canvas.enabled }
     val canvasSave = turnOn(tr(R.string.animated_covers_and_save_with_downloads)) { it.behavior.canvas.enabled && it.behavior.canvas.withDownloads }

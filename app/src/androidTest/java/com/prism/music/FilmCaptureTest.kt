@@ -539,7 +539,7 @@ class FilmCaptureTest {
 
     private fun canvasLook() = runBlocking {
         val s = c.settings
-        s.setImmersivePlayer(false); s.setFullBleedArtwork(false)
+        s.setFullBleedArtwork(false)
         s.setCanvasEnabled(true); s.setCanvasKinds(covers = true, videos = true)
         s.setCanvasFillsBackground(true); s.setCanvasUseVideos(true)
         s.setCanvasVideoFirst(true); s.setCanvasKeepControls(false)

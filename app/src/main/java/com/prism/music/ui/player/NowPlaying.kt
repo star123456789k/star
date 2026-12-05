@@ -401,7 +401,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
     // song fading out under the chosen one's cover; the time they follow is the shown song's too ([rememberPositionState]).
     val lyricsState = rememberLyricsState(
         song,
-        opened = lyricsOpen || settings.immersivePlayer || showProviders || layout == com.prism.music.data.prefs.PlayerLayout.LYRICS || (videoMode && (fullscreenVideo || sidewaysFull) && !inPip)
+        opened = lyricsOpen || showProviders || layout == com.prism.music.data.prefs.PlayerLayout.LYRICS || (videoMode && (fullscreenVideo || sidewaysFull) && !inPip)
     )
     // With the lyrics in, the best part can start where a line does (or come from the chorus, without a heat curve).
     // Highlight (BestPart) feature removed.
@@ -763,9 +763,9 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
     val blurImage = rememberFullArtworkBlur(songArt, settings.player.blur)
     val fullBlur by animateFloatAsState(if (lyricsOpen || queueOpen || statsOpen) 1f else 0f, tween(360, easing = FastOutSlowInEasing), label = "fullBlur")
     // #320: over the White background the type and controls are dark ([PlayerInk]); over the lyrics and the queue (their
-    // dark blurred cover), a canvas or a video behind, a wide player or immersive mode they're white as ever.
+    // dark blurred cover), a canvas or a video behind, or a wide player they're white as ever.
     val inkLight = settings.player.background == com.prism.music.data.prefs.PlayerBackground.WHITE && !wide && !canvasBehind && !videoBehind &&
-        fullBlur < 0.5f && !(settings.immersivePlayer && (!videoMode || settings.view.immersiveVideo))
+        fullBlur < 0.5f
     PlayerInk.light = inkLight
     DisposableEffect(Unit) { onDispose { PlayerInk.light = false } }
     // The status bar's and the navigation bar's icons dark over it too.
@@ -799,18 +799,23 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
     }
     val roomyCover = settings.coverSize != com.prism.music.data.prefs.CoverSize.STANDARD
 
-    // ---------------------------------------------------------------- Visualizer (1.7.4, off by default)
-    // Runs only while it's picked, the song plays and the player is in view (not under a sheet, not a video, not with
-    // Reduce motion): otherwise nothing listens and nothing redraws.
+    // ---------------------------------------------------------------- Reactive Visualizer (Off / 멜로디 / 베이스)
+    // Off, 시트 덮임, 가사/대기열/통계 열림(세로), 비디오 모드, 일시정지, Reduce motion, 백그라운드/화면 꺼짐 시 즉시 중단.
     val vizStyle = settings.visualizer
-    val viz = rememberVisualizer(
-        vizStyle != com.prism.music.data.prefs.VisualizerStyle.OFF && !settings.reduceMotion && !covered && !videoMode && isPlaying,
+    val reactiveAccent = onDark(MaterialTheme.colorScheme.primary)
+    val reactiveVisible = !covered && !videoMode && (wide || (!lyricsOpen && !queueOpen && !statsOpen))
+    val reactiveState = rememberReactiveVisualizer(
+        style = vizStyle,
+        songId = song.id,
+        isPlaying = isPlaying,
+        visible = reactiveVisible,
+        reduceMotion = settings.reduceMotion,
     )
-    val vizBrush: Brush = if (viz == null) androidx.compose.ui.graphics.SolidColor(Color.White) else
-        scrubberFill(settings.visualizerColor, songArt)
-            ?: Brush.horizontalGradient(*com.prism.music.ui.theme.PrismTokens.spectrumColors(true).toTypedArray())
-    val vizColor: Color = (vizBrush as? androidx.compose.ui.graphics.SolidColor)?.value
-        ?: com.prism.music.ui.theme.PrismTokens.spectrumColors(true).let { it[it.size / 2].second }
+    val reactiveAlbumColors = if (vizStyle == com.prism.music.data.prefs.VisualizerStyle.MELODY) {
+        rememberAlbumThreeColors(songArt, reactiveAccent)
+    } else {
+        remember(reactiveAccent) { AlbumThreeColors(reactiveAccent, reactiveAccent, reactiveAccent) }
+    }
 
     // Only ever the song's album (tapping it opens the album); nothing for songs without one.
     val originAlbum = song.album?.takeIf { it.id != null && it.title.isNotBlank() }
@@ -829,7 +834,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         }
     }
 
-    // The sheets that open over the player (in immersive mode too).
+    // The sheets that open over the player.
     val playerSheets = @Composable {
         if (showProviders) LyricsProviderSheet(lyricsState) { showProviders = false }
         if (showActions) PlayerOptionsSheet(
@@ -872,50 +877,6 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         if (showLyricsSize) com.prism.music.custom.LyricsQuickSizeSheet { showLyricsSize = false }
     }
 
-    // ------------------------------------------------ Immersive mode (⋯ menu): the cover fills the screen, lyrics over it
-    // #596 (1.8.8.5): its "Canvas source". Nothing is looked up unless Immersive is on with a choice of its own that the
-    // player's canvas isn't, and only a kind whose own switch is on ([immersiveKindOn]); else the player's.
-    val immersiveChoice = canvasPrefs.immersiveSource
-    val immersiveLooks = settings.immersivePlayer && !videoMode && com.prism.music.data.canvas.immersiveLooksUp(immersiveChoice, canvas) &&
-        com.prism.music.data.canvas.immersiveKindOn(immersiveChoice, settings, spotifyCanvas)
-    val immersiveOwn by produceState<CanvasArtwork?>(null, song.id, immersiveChoice, immersiveLooks, spotifyHidden, coverHidden, loopHidden, spotifyNet, metered) {
-        value = null
-        if (!immersiveLooks) return@produceState
-        value = runCatching {
-            when (immersiveChoice) {
-                com.prism.music.data.prefs.ImmersiveCanvasSource.SPOTIFY ->
-                    if (spotifyNet && !spotifyHidden) c.canvas.canvasFor(song, spotifyOk = true, prismOk = false)?.takeIf { it.spotify } else null
-                com.prism.music.data.prefs.ImmersiveCanvasSource.COVER -> {
-                    val coverAllowed = !(metered && (!settings.behavior.canvas.onCellular || settings.dataSaver)) || c.canvas.isSaved(song)
-                    if (coverAllowed && !coverHidden) c.canvas.prismCoverFor(song) else null
-                }
-                com.prism.music.data.prefs.ImmersiveCanvasSource.VIDEO ->
-                    if (!loopHidden && com.prism.music.data.canvas.ClipGate.isSong(song)) c.canvasClips.artworkFor(
-                        song, com.prism.music.data.canvas.canvasHeight(settings), saved = c.canvas.isSaved(song),
-                        allowed = { com.prism.music.data.canvas.canvasNetworkAllowed(settings, context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == true) },
-                    ) else null
-                com.prism.music.data.prefs.ImmersiveCanvasSource.SAME -> null
-            }
-        }.getOrNull()
-    }
-    val immersiveCanvas = com.prism.music.data.canvas.immersiveCanvas(immersiveChoice, canvas, immersiveOwn)
-    // A music video playing leaves it for the normal player, unless immersive's "Show the video" is on (#170).
-    if (settings.immersivePlayer && (!videoMode || settings.view.immersiveVideo)) {
-        // Back leaves immersive mode for the normal player, as it leaves a full-screen video; Back again closes it.
-        BackHandler { c.settings.setImmersivePlayer(false) }
-        ImmersivePlayer(
-            song, immersiveCanvas, canvasSaved, isPlaying, lyricsState, covered, video = videoMode,
-            onExit = { c.settings.setImmersivePlayer(false) },
-            onLyricsTiming = { showTiming = true },
-            onLyricsSource = { showProviders = true },
-            onSongOptions = { showActions = true },
-            onCollapse = onCollapse,
-        )
-        playerSheets()
-        return
-    }
-
-    androidx.compose.runtime.CompositionLocalProvider(LocalVisualizer provides viz) {
     Box(
         Modifier
             .fillMaxSize()
@@ -982,14 +943,16 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
             lyricsGround, settings, songArt, blurImage, canvas, canvasSaved, isPlaying,
             Modifier.fillMaxSize().graphicsLayer { alpha = lyricsGroundT }, hold = covered,
         )
-        // The visualizer's Glow behind everything, and its Bars along the bottom, under the controls.
-        if (viz != null) when (vizStyle) {
-            com.prism.music.data.prefs.VisualizerStyle.GLOW -> VisualizerGlow(viz, vizColor, Modifier.fillMaxSize())
-            com.prism.music.data.prefs.VisualizerStyle.BARS -> VisualizerBars(
-                viz, vizBrush,
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.2f).padding(horizontal = 12.dp).navigationBarsPadding().inked(),
+        // 실시간 오디오 반응형 배경 블러 (멜로디: 3색 오로라 블룸+보케 / 베이스: 고대비 딥 톤 강조색 펄스)
+        if (reactiveState != null && !inkLight && !canvasBehind && !videoBehind) {
+            ReactiveBackdropLayer(
+                state = reactiveState,
+                style = vizStyle,
+                albumColors = reactiveAlbumColors,
+                accent = reactiveAccent,
+                visibility = { if (wide) 1f else (1f - fullBlur).coerceIn(0f, 1f) * (1f - 2f * p()).coerceIn(0f, 1f) },
+                coverCenterYFraction = if (wide) 0.42f else 0.35f,
             )
-            else -> {}
         }
         // Settings → Player → Background → "Animated cover fills the player" (1.7.4): the clip plays behind everything,
         // darkened under the type, and the cover itself shows the still picture (one clip playing, not two).
@@ -1065,6 +1028,12 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         }
         // Status-bar scrim (none on the White background, whose status bar has dark icons)
         if (!inkLight) Box(Modifier.fillMaxWidth().height(statusTop + DISMISS_STRIP).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.32f), Color.Transparent))))
+        // 밝은 앨범 커버나 강한 비주얼라이저 블룸에서도 하단 제목·시크바·컨트롤 가독성 유지
+        ReactiveControlLegibilityScrim(
+            enabled = reactiveState != null,
+            inkLight = inkLight,
+            visibility = { if (wide) 1f else (1f - fullBlur).coerceIn(0f, 1f) * (1f - 2f * p()).coerceIn(0f, 1f) },
+        )
         }
 
         val dismissGesture = Modifier.pointerInput(Unit) {
@@ -1193,6 +1162,10 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
             onComments = { showComments = true },
             onAnalyze = { showAnalysis = true },
             onLyricsSize = { showLyricsSize = true },
+            reactiveState = reactiveState,
+            reactiveStyle = vizStyle,
+            reactiveAccent = reactiveAccent,
+            reactiveAlbumTint = reactiveAlbumColors.c0,
         ) else
         Column(Modifier.fillMaxSize().windowInsetsPadding(statusBarRoom()).navigationBarsPadding().then(skipGesture), horizontalAlignment = Alignment.CenterHorizontally) {
             // ------------------------------------------------ Handle + caption
@@ -1308,18 +1281,21 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                     // ---- The sleeve (collapses to a header thumbnail)
                     // #464: a play / pause tapped on the small cover over the lyrics shows its sign on it for a moment.
                     var playFlash by remember { mutableStateOf<PlayFlash?>(null) }
+                    val coverReactiveVis: () -> Float = { if (heroMode || videoMode || canvasBehind) 0f else (1f - 2f * p()).coerceIn(0f, 1f) }
                     Box(
                         Modifier
                             .offset { IntOffset(artStart().roundToPx(), artTop().roundToPx()) }
                             .measuredBox(::artWidthNow, ::artSize)
                             .then(if (!videoMode) sleeveGesture.then(doubleTapSeek) else Modifier)
-                            .graphicsLayer {
-                                val idle = artScale + (1f - artScale) * p()
-                                scaleX = idle; scaleY = idle
-                                translationX = swipe.value * (1f - p())
+                            .reactiveCoverLayer(
+                                state = if (heroMode || videoMode || canvasBehind) null else reactiveState,
+                                style = vizStyle,
+                                baseScale = { artScale + (1f - artScale) * p() },
+                                baseTranslationX = { swipe.value * (1f - p()) },
                                 // Over a full-screen canvas the cover isn't seen: the picture has its place.
-                                alpha = ctl() * coverOverCanvas(canvasBehind, canvasBehindShown, p())
-                            }
+                                baseAlpha = { ctl() * coverOverCanvas(canvasBehind, canvasBehindShown, p()) },
+                                visibility = coverReactiveVis,
+                            )
                             .smallCoverTaps(
                                 lyricsOpen, queueOpen || statsOpen, settings.behavior.lyricsCoverPlays, isPlaying,
                                 onPlayPause = { playFlash = playFlashAfterTap(isPlaying); pc.togglePlay() },
@@ -1330,13 +1306,22 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                         // A hidden cover (What's on the player, 1.8.0) isn't drawn at all until it shrinks into the header:
                         // no animated cover decoding, no record or tape turning, no blend or ring around nothing.
                         val coverAway = !settings.drawsCover(collapsePastHalf)
-                        // The visualizer's Ring, behind the cover (it reaches out past the edge).
-                        if (viz != null && vizStyle == com.prism.music.data.prefs.VisualizerStyle.RING && !collapsePastHalf && !heroMode && !coverAway) {
-                            // A tape is wider than tall, with its own corners (Cassette.kt).
-                            val cornerPx = with(LocalDensity.current) { if (cassette) 0f else artCorners.toPx() }
-                            VisualizerRing(
-                                viz, vizBrush, round = vinyl, cornerPx = cornerPx, modifier = Modifier.matchParentSize(),
-                                aspect = if (cassette) CASSETTE_ASPECT else 1f,
+                        // 표지 뒤쪽 외곽 오디오 반응형 스펙트럼 (멜로디: 후광+실크 웨이브 / 베이스: 대칭 캡슐 바+쇼크웨이브)
+                        if (reactiveState != null && !collapsePastHalf && !heroMode && !coverAway && !canvasBehind && !videoMode) {
+                            val density = LocalDensity.current
+                            val cornerPx = with(density) { if (cassette) 0f else artCorners.toPx() }
+                            val sideRoomDp = (PLAYER_GUTTER + (maxWidth - artWidth) / 2f - 4.dp).coerceAtLeast(10.dp)
+                            val maxOutwardPx = with(density) { minOf(22.dp, sideRoomDp).toPx() }
+                            ReactiveCoverAura(
+                                state = reactiveState,
+                                style = vizStyle,
+                                accent = reactiveAccent,
+                                albumTint = reactiveAlbumColors.c0,
+                                round = vinyl,
+                                cornerPx = cornerPx,
+                                maxOutwardPx = maxOutwardPx,
+                                visibility = coverReactiveVis,
+                                modifier = Modifier.matchParentSize(),
                             )
                         }
                         // The cover flying in from the mini player lands here (#199): where it is, and unseen until then.
@@ -1358,6 +1343,11 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                         else -> 1f
                                     }
                                 }
+                                .reactiveCoverChroma(
+                                    state = if (heroMode || videoMode || canvasBehind || vinyl || cassette) null else reactiveState,
+                                    style = vizStyle,
+                                    visibility = coverReactiveVis,
+                                )
                                 // A record keeps its own round shadow and clip (the tonearm reaches past its edge); a
                                 // tape draws its own shell.
                                 .then(if (vinyl || cassette) Modifier else Modifier.shadow(if (artLoaded) 10.dp else 0.dp, com.prism.music.ui.theme.CoverShapes.shadowOf(artShape)).clip(artShape).background(Color.Black.copy(alpha = 0.18f))),
@@ -1397,11 +1387,6 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                         }
                     }
 
-                    // The visualizer's Wave, behind the title.
-                    if (viz != null && vizStyle == com.prism.music.data.prefs.VisualizerStyle.WAVE && !collapsePastHalf) VisualizerWave(
-                        viz, vizBrush,
-                        Modifier.fillMaxWidth().height(headerHeight).offset { IntOffset(0, titleTop().roundToPx()) }.graphicsLayer { alpha = 1f - 2f * p() }.inked(),
-                    )
                     // ---- Credits: title, artist, like, menu
                     Row(
                         Modifier
@@ -1771,7 +1756,6 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         // #250 on Android 15 and later, where a window's navigation bar color isn't drawn: the band is the player's own.
         if (drawsNavBand(android.os.Build.VERSION.SDK_INT, navBand)) PlayerNavBand(inkLight, Modifier.align(Alignment.BottomCenter))
         }
-    }
     }
 
     playerSheets()

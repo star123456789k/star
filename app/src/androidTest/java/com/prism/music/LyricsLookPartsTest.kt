@@ -35,13 +35,13 @@ class LyricsLookPartsTest {
     /** Everything about the look as it's drawn: the four parts and the details around them. */
     private data class Look(
         val motion: LyricsMotion, val wordByWord: Boolean, val weight: Int, val size: Float, val align: String, val spacing: Float,
-        val sung: String, val others: Float, val page: LyricsBackground, val card: Boolean, val immersive: LyricsBackground,
+        val sung: String, val others: Float, val page: LyricsBackground, val card: Boolean,
         val halo: Boolean, val shadow: Boolean, val progress: Boolean, val backing: Float, val breaks: String,
     )
     private fun AppSettings.look() = lyricsLook.let { p ->
         Look(
             p.motionNow, p.wordByWordNow, p.weightNow.weight, p.sizeScale * lyrics.scale, lyrics.align.name, p.spacing, p.sungColor.name,
-            p.othersAlpha, p.pageBackground, p.onCard, p.immersiveBackground, p.haloNow, p.shadow, lyrics.progressLine, p.backingSize, p.gapMark.name,
+            p.othersAlpha, p.pageBackground, p.onCard, p.haloNow, p.shadow, lyrics.progressLine, p.backingSize, p.gapMark.name,
         )
     }
     private fun now() = settings.stored.value
