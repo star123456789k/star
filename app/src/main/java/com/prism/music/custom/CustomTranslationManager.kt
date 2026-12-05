@@ -11,6 +11,8 @@ import androidx.compose.ui.platform.LocalContext
 import com.prism.music.data.lyrics.LyricsTranslator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.json.JSONObject
@@ -31,7 +33,20 @@ object CustomTranslationManager {
 
     private val commentCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val commentSummaryCache = java.util.concurrent.ConcurrentHashMap<String, CommentSummaryResult>()
+    private val _lyricsRetranslateFlow = MutableStateFlow(0)
+    val lyricsRetranslateFlow: StateFlow<Int> get() = _lyricsRetranslateFlow
     private val diskLock = Any()
+
+    @Composable
+    fun rememberLyricsRetranslateVersion(): Int = _lyricsRetranslateFlow.collectAsState().value
+
+    /** 특정 곡의 AI 번역 가사 캐시를 삭제하고 가사 화면·스트립·전체화면·플로팅 가사를 즉시 다시 번역합니다. */
+    fun retranslateSongLyrics(context: Context, songId: String) {
+        val appCtx = context.applicationContext
+        AiLyricsTranslator.clearCacheForSong(appCtx, songId)
+        _lyricsRetranslateFlow.value += 1
+        Toast.makeText(appCtx, "AI 가사를 다시 번역하는 중...", Toast.LENGTH_SHORT).show()
+    }
 
     @Volatile
     private var diskLoaded = false

@@ -177,6 +177,7 @@ fun SongRow(
     showAlbum: Boolean = true,
     /** #488, #559: the row's place in its list, for "Rows in lists" (null: drawn plain whatever it says). */
     position: Int? = null,
+    rightOverride: String? = null,
     onClick: () -> Unit,
 ) {
     // The likes, downloads and saved videos, collected once for the whole app (PrismRoot) rather than by each row: a
@@ -215,6 +216,7 @@ fun SongRow(
         pick = pick, position = position,
         translatedTitle = translatedTitle,
         titleTransScale = titleTransScale,
+        rightOverride = rightOverride,
     )
     if (menu) SongActionsSheet(song, extraActions) { menu = false }
 }
@@ -275,6 +277,7 @@ fun SongRowLayout(
     position: Int? = null,
     translatedTitle: String? = null,
     titleTransScale: Float = 1f,
+    rightOverride: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val ui = com.prism.music.ui.theme.LocalUi.current
@@ -345,7 +348,7 @@ fun SongRowLayout(
                         color = scheme.onSurface.copy(alpha = 0.78f),
                         modifier = Modifier.weight(1f),
                     )
-                    val rightLabel = listOfNotNull(
+                    val rightLabel = rightOverride?.takeIf { it.isNotBlank() } ?: listOfNotNull(
                         song.artistText.takeIf { it.isNotBlank() },
                         trailingInfo,
                     ).joinToString(" · ")
@@ -361,6 +364,32 @@ fun SongRowLayout(
                             modifier = Modifier.widthIn(max = 128.dp),
                         )
                     }
+                }
+            } else if (!rightOverride.isNullOrBlank()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 1.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val mark = Modifier.size(13.dp).padding(end = 3.dp)
+                    if (song.explicit) Icon(PrismIcons.Explicit, tr(R.string.explicit), mark, tint = scheme.ink3)
+                    if (liked) Icon(PrismIcons.HeartFilled, tr(R.string.liked), mark, tint = scheme.ink3)
+                    if (videoSaved) Icon(PrismIcons.Video, tr(R.string.video_saved), mark, tint = scheme.ink3)
+                    Text(
+                        song.album?.title?.takeIf { showAlbum } ?: song.artistText,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        rightOverride,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.widthIn(max = 128.dp),
+                    )
                 }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {

@@ -149,10 +149,11 @@ class FloatingLyricsController(
                 c.settings.flow.map { it.lyrics.translateTo }.distinctUntilChanged(),
                 AiTranslationConfigStore.engineFlow,
                 AiTranslationConfigStore.configFlow,
-            ) { targetLang, engine, aiCfg ->
-                Triple(targetLang, engine, aiCfg)
+                CustomTranslationManager.lyricsRetranslateFlow,
+            ) { targetLang, engine, aiCfg, retranslateVer ->
+                arrayOf<Any>(targetLang, engine, aiCfg, retranslateVer).contentHashCode()
             }.distinctUntilChanged().drop(1).collectLatest {
-                delay(500L)
+                delay(250L)
                 val song = currentSong
                 val lyrics = currentLyrics
                 if (config.enabled && config.showTranslation && song != null && lyrics != null) {

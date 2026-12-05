@@ -1693,6 +1693,7 @@ fun qualityText(stats: com.prism.music.playback.NerdStats): String {
 @Composable
 fun QualityLabel(modifier: Modifier = Modifier, selected: Boolean = false, onClick: () -> Unit) {
     val stats by LocalContainer.current.nerdStats.collectAsState()
+    if (stats.source == "Downloaded") return
     val text = qualityText(stats)
     if (text.isBlank()) return
     Text(

@@ -416,8 +416,19 @@ fun PlayerOptionsSheet(
         ) {
             com.prism.music.custom.CustomTitleTranslator.launchSongRetranslate(context, c.http, c.translator, song, titleTargetLang)
         }
+        val aiLyricsEnabled = com.prism.music.custom.CustomTranslationManager.isAiTranslationEnabled(context)
+        val retranslateLyricsRow = if (song.isEpisode || !aiLyricsEnabled) null else ActionItem(
+            PrismIcons.Translate,
+            "AI 가사 다시 번역",
+        ) {
+            if (!settings.lyrics.translate) c.settings.setLyricsTranslate(true)
+            if (!com.prism.music.custom.CustomSettings.isStripTranslationEnabled(context)) {
+                com.prism.music.custom.CustomSettings.setStripTranslationEnabled(context, true)
+            }
+            com.prism.music.custom.CustomTranslationManager.retranslateSongLyrics(context, song.id)
+        }
         val editRow = ActionItem(PrismIcons.Edit, tr(R.string.edit_this_menu), keepOpen = true) { editing = true }
-        ActionGroup(null, listOfNotNull(editTranslatedTitleRow, retranslateTitleRow, sortArtistRow, settingsRow, editRow)) { runAction(it, close) }
+        ActionGroup(null, listOfNotNull(retranslateLyricsRow, editTranslatedTitleRow, retranslateTitleRow, sortArtistRow, settingsRow, editRow)) { runAction(it, close) }
     }
 }
 

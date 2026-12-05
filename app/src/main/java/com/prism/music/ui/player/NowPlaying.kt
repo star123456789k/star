@@ -1663,9 +1663,8 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                             onNeedsDownload = { showSing = true },
                             modifier = Modifier.padding(bottom = 6.dp),
                             onAnalyze = { showAnalysis = true },
-                            onLyricsSize = { showLyricsSize = true },
                         )
-                        // YT Music 스타일 하단 빠른 액션 알약 바 (하트 · 댓글 · 가사 · 더보기)
+                        // YT Music 스타일 하단 빠른 액션 알약 바 (좋아요+갯수 · 댓글 · 저장 · 옵션)
                         val deckSmartPicks by c.queue.smartPicks.collectAsState()
                         if (pillBarShown) {
                             PlayerQuickPillRow(
@@ -1673,12 +1672,12 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                 isLiked = song.id in liked,
                                 showLike = inHeader(PlayerPart.LIKE) && !song.isRss,
                                 showComments = !song.isLocal && !song.isRss,
-                                showLyrics = !song.isEpisode,
+                                showPlaylist = !song.isRss,
                                 showMore = settings.showsMenuButton(),
                                 isSmartPick = song.id in deckSmartPicks,
                                 onToggleLike = { c.library.toggleLike(song) },
                                 onComments = { showComments = true },
-                                onLyrics = openLyrics,
+                                onAddToPlaylist = { showPlaylists = true },
                                 onMore = { showActions = true },
                             )
                             val hasStripNext = settings.lyrics.onPlayer && com.prism.music.data.prefs.DeckPart.STRIP in settings.player.deck
@@ -2275,21 +2274,24 @@ internal fun playerHeaderHeight(
     return maxOf(HEADER_HEIGHT, needed)
 }
 
-/** YT Music 스타일 재생화면 제목 아래 빠른 액션 알약 바 (좋아요 · 댓글 · 가사 · 더보기). */
+/** YT Music 스타일 재생화면 제목 아래 빠른 액션 알약 바 (좋아요+갯수 · 댓글 · 저장 · 옵션). */
 @Composable
 private fun PlayerQuickPillRow(
     song: Song,
     isLiked: Boolean,
     showLike: Boolean,
     showComments: Boolean,
-    showLyrics: Boolean,
+    showPlaylist: Boolean,
     showMore: Boolean,
     isSmartPick: Boolean,
     onToggleLike: () -> Unit,
     onComments: () -> Unit,
-    onLyrics: () -> Unit,
+    onAddToPlaylist: () -> Unit,
     onMore: () -> Unit,
 ) {
+    val likeCountText = if (showLike) {
+        com.prism.music.custom.CustomSongStats.rememberLikeCountText(song, isLiked)
+    } else null
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2299,7 +2301,7 @@ private fun PlayerQuickPillRow(
         if (showLike) {
             PlayerQuickPill(
                 icon = if (isLiked) PrismIcons.HeartFilled else PrismIcons.Heart,
-                label = tr(R.string.widget_like),
+                label = likeCountText ?: tr(R.string.widget_like),
                 contentDescription = if (isLiked) tr(R.string.remove_from_liked) else tr(R.string.widget_like),
                 active = isLiked,
                 modifier = Modifier.weight(1f).then(com.prism.music.ui.tour.TourAnchor.PLAYER_LIKE.mark),
@@ -2315,13 +2317,13 @@ private fun PlayerQuickPillRow(
                 onClick = onComments,
             )
         }
-        if (showLyrics) {
+        if (showPlaylist) {
             PlayerQuickPill(
-                icon = PrismIcons.Lyrics,
-                label = tr(R.string.lyrics),
-                contentDescription = tr(R.string.lyrics),
+                icon = PrismIcons.PlaylistAdd,
+                label = "저장",
+                contentDescription = tr(R.string.add_to_playlist),
                 modifier = Modifier.weight(1f),
-                onClick = onLyrics,
+                onClick = onAddToPlaylist,
             )
         }
         if (showMore) {

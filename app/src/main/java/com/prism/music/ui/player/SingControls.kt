@@ -125,11 +125,17 @@ fun LyricsButtonsRow(
     onAnalyze: (() -> Unit)? = null,
     onLyricsSize: (() -> Unit)? = null,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val settings = LocalAppSettings.current
     val source = settings.lyrics.sourceButton
-    val canAnalyze = !song.isEpisode && state.lines.any { !it.isGap && it.text.isNotBlank() }
+    val hasLyrics = !song.isEpisode && state.lines.any { !it.isGap && it.text.isNotBlank() }
+    val canAnalyze = hasLyrics
+    val aiConfigKey = com.prism.music.custom.CustomTranslationManager.rememberConfigKey()
+    val canRetranslateAi = hasLyrics && settings.lyrics.translate && remember(aiConfigKey) {
+        com.prism.music.custom.CustomTranslationManager.isAiTranslationEnabled(context)
+    }
     var localShowAnalysis by remember(song.id) { mutableStateOf(false) }
-    if (!source && !canAnalyze && onLyricsSize == null) return
+    if (!source && !canAnalyze && !canRetranslateAi) return
     Row(
         modifier.fillMaxWidth().padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -138,7 +144,9 @@ fun LyricsButtonsRow(
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (source) LyricsSourceButton(state, onChangeSource)
         }
-        if (onLyricsSize != null) LyricsSizeQuickButton(onLyricsSize)
+        if (canRetranslateAi) LyricsRetranslateButton {
+            com.prism.music.custom.CustomTranslationManager.retranslateSongLyrics(context, song.id)
+        }
         if (canAnalyze) LyricsAnalyzeButton {
             if (onAnalyze != null) onAnalyze() else localShowAnalysis = true
         }
@@ -153,7 +161,7 @@ fun LyricsButtonsRow(
 }
 
 @Composable
-private fun LyricsSizeQuickButton(onClick: () -> Unit) {
+private fun LyricsRetranslateButton(onClick: () -> Unit) {
     val shape = LocalUi.current.button
     val haptics = rememberHaptics()
     Row(
@@ -162,15 +170,21 @@ private fun LyricsSizeQuickButton(onClick: () -> Unit) {
             .clip(shape)
             .background(Color.White.copy(alpha = 0.12f))
             .border(1.dp, Color.White.copy(alpha = 0.20f), shape)
-            .clickable(onClickLabel = "가사 크기 조절") { haptics.tick(); onClick() }
-            .padding(horizontal = 11.dp),
+            .clickable(onClickLabel = "AI 가사 다시 번역") { haptics.tick(); onClick() }
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
+        Icon(
+            imageVector = PrismIcons.Refresh,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.92f),
+            modifier = Modifier.size(16.dp),
+        )
         Text(
-            "가/A",
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-            color = Color.White,
+            text = "다시 번역",
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.White.copy(alpha = 0.92f),
             maxLines = 1,
         )
     }

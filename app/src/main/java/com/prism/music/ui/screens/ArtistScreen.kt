@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -70,6 +71,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.prism.music.data.ArtistOpened
 import com.prism.music.data.FavoriteArtist
@@ -238,7 +240,15 @@ private fun ArtistContent(opened: ArtistOpened, bottomPadding: Dp) {
         }
     }
     // The page itself only carries five top songs; the list behind "See all" has the rest.
-    val quickTop = remember(sections) { sections.topSongs?.items?.filterIsInstance<SongItem>()?.map { it.song }.orEmpty() }
+    val quickTopItems = remember(sections) {
+        sections.topSongs?.items?.filterIsInstance<SongItem>().orEmpty().also {
+            com.prism.music.custom.CustomSongStats.seedPlayCounts(it)
+        }
+    }
+    val quickTop = remember(quickTopItems) { quickTopItems.map { it.song } }
+    val topPlaysById = remember(quickTopItems) {
+        quickTopItems.mapNotNull { item -> item.plays?.let { item.song.id to it } }.toMap()
+    }
     val fullTop by produceState<List<Song>?>(null, page.id, offline) {
         val id = sections.topSongs?.moreBrowseId?.takeIf { it.startsWith("VL") } ?: return@produceState
         if (offline) return@produceState
@@ -378,7 +388,7 @@ private fun ArtistContent(opened: ArtistOpened, bottomPadding: Dp) {
                             when { opened.fromPhone -> tr(R.string.your_songs_by_artist); uploads -> tr(R.string.songs); else -> tr(R.string.top_songs_2) },
                             more(shelf),
                         )
-                        TopSongsGrid(topSongs, tr(R.string.top_songs, page.name), ready)
+                        TopSongsGrid(topSongs, tr(R.string.top_songs, page.name), ready, playsBySongId = topPlaysById)
                     }
                 }
                 if (essentials.isNotEmpty()) item("essentials") {
@@ -402,7 +412,7 @@ private fun ArtistContent(opened: ArtistOpened, bottomPadding: Dp) {
                 // The other shelves leave out what wouldn't open (they're drawn by what Search and Browse share).
                 sections.others.forEachIndexed { place, shelf ->
                     val shown = if (!offline) shelf else shelf.copy(items = shelf.items.filter { it.id in reachable }, moreBrowseId = null)
-                    if (shown.items.isNotEmpty()) shelfItems(shown, place = place, open = open)
+                    if (shown.items.isNotEmpty()) shelfItems(shown, place = place, preferPlayCount = true, open = open)
                 }
                 sections.similar?.let { s -> item("similar") { AppleHeader(tr(R.string.similar_artists), more(s)); CardRow(s.items, 128.dp, round = true, open = open, dim = dimmed) } }
                 bio?.let { b -> item("bio") { ArtistBioPanel(b) } }
@@ -671,7 +681,12 @@ private fun Spotlight(item: AlbumItem, offline: Boolean, onOpen: () -> Unit) {
 
 /** Apple's Top Songs: columns of four that page sideways, the next column peeking in. */
 @Composable
-private fun TopSongsGrid(songs: List<Song>, title: String, ready: Set<String>? = null) {
+private fun TopSongsGrid(
+    songs: List<Song>,
+    title: String,
+    ready: Set<String>? = null,
+    playsBySongId: Map<String, Long> = emptyMap(),
+) {
     val c = LocalContainer.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val current by c.player.currentSong.collectAsState()
@@ -709,15 +724,56 @@ private fun TopSongsGrid(songs: List<Song>, title: String, ready: Set<String>? =
                     ) {
                         Artwork(s.thumbnail, Modifier.size(48.dp), LocalUi.current.songArt, size = 226)
                         Spacer(Modifier.width(12.dp))
+                        val shown = com.prism.music.data.SongVersions.shownOf(s)
+                        val translatedTitle = com.prism.music.custom.CustomTitleTranslator.rememberListTranslatedTitle(shown)
+                        val titleTransScale = com.prism.music.custom.CustomSettings.rememberTitleTranslationScale()
+                        val playCountText = com.prism.music.custom.CustomSongStats.rememberPlayCountText(shown, knownPlays = playsBySongId[s.id])
                         Column(Modifier.weight(1f)) {
                             Text(
-                                s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge,
+                                shown.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge,
                                 color = if (current?.id == s.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             )
-                            Text(
-                                s.album?.title ?: s.artistText, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Row(
+                                Modifier.fillMaxWidth().padding(top = 1.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (!translatedTitle.isNullOrBlank()) {
+                                    val listTransSize = (12.5f * titleTransScale.coerceIn(0.75f, 1.35f)).sp
+                                    Text(
+                                        translatedTitle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = listTransSize,
+                                            lineHeight = listTransSize * 1.25f,
+                                            fontWeight = FontWeight.Medium,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                } else {
+                                    Text(
+                                        shown.album?.title ?: shown.artistText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                if (!playCountText.isNullOrBlank()) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        playCountText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.End,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.widthIn(max = 124.dp),
+                                    )
+                                }
+                            }
                         }
                         IconButton(onClick = { menuFor = s }, Modifier.size(36.dp)) {
                             Icon(PrismIcons.More, tr(R.string.more), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -950,8 +1006,15 @@ private fun SignatureOption(name: String, label: String, type: com.prism.music.u
  * page), so every song is listed and the page's own title stands for the heading (#69: it showed the first six under
  * an empty heading).
  */
-fun androidx.compose.foundation.lazy.LazyListScope.shelfItems(shelf: Shelf, whole: Boolean = false, place: Int = 0, open: (BrowseItem) -> Unit) {
-    val songs = shelf.items.filterIsInstance<SongItem>().map { it.song }
+fun androidx.compose.foundation.lazy.LazyListScope.shelfItems(
+    shelf: Shelf,
+    whole: Boolean = false,
+    place: Int = 0,
+    preferPlayCount: Boolean = false,
+    open: (BrowseItem) -> Unit,
+) {
+    val songItems = shelf.items.filterIsInstance<SongItem>()
+    val songs = songItems.map { it.song }
     // Keys carry the shelf's [place] on the page and each row's own: two shelves can share a title, and a shelf can list
     // a song twice (#346's "Key was already used" crash).
     if (songs.size == shelf.items.size && songs.none { it.isVideo }) {
@@ -961,10 +1024,14 @@ fun androidx.compose.foundation.lazy.LazyListScope.shelfItems(shelf: Shelf, whol
                 { if (id.startsWith("VL")) nav.go(Routes.playlist(id)) else nav.go(Routes.browse(id, shelf.moreParams, shelf.title)) }
             })
         }
-        val shown = if (whole) songs else songs.take(6)
-        items(shown.size, key = { i -> "s:$place:$i:" + shown[i].id }) { i ->
+        val shownItems = if (whole) songItems else songItems.take(6)
+        items(shownItems.size, key = { i -> "s:$place:$i:" + shownItems[i].song.id }) { i ->
             val c = LocalContainer.current
-            SongRow(shown[i]) { c.player.playTapped(songs, i, QueueSource(QueueKind.OTHER, shelf.title)) }
+            val item = shownItems[i]
+            val playCountText = if (preferPlayCount) {
+                com.prism.music.custom.CustomSongStats.rememberPlayCountText(item.song, knownPlays = item.plays)
+            } else null
+            SongRow(item.song, rightOverride = playCountText) { c.player.playTapped(songs, i, QueueSource(QueueKind.OTHER, shelf.title)) }
         }
     } else {
         item(key = "c:$place:" + shelf.title) {

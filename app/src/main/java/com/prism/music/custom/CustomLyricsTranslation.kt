@@ -33,12 +33,13 @@ object CustomLyricsTranslation {
         val lines = state.lines
         val translateTo = settings.lyrics.translateTo.ifBlank { defaultTranslateTarget() }
         val configKey = CustomTranslationManager.rememberConfigKey()
+        val retranslateVer = CustomTranslationManager.rememberLyricsRetranslateVersion()
         var lastConfigKey by remember { mutableStateOf(configKey) }
-        var translation by remember(state.song.id, lines, translateTo, enabled, configKey) {
+        var translation by remember(state.song.id, lines, translateTo, enabled, configKey, retranslateVer) {
             mutableStateOf<LyricsTranslator.Translation?>(null)
         }
 
-        LaunchedEffect(state.song.id, lines, translateTo, enabled, configKey) {
+        LaunchedEffect(state.song.id, lines, translateTo, enabled, configKey, retranslateVer) {
             if (!enabled || lines.isEmpty() || state.song.isEpisode) return@LaunchedEffect
 
             val texts = lines.map { l ->

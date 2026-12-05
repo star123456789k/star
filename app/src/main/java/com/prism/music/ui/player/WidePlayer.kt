@@ -228,7 +228,7 @@ internal fun WidePlayerContent(
                 when (p) {
                     PlayerPane.LYRICS -> Column(Modifier.fillMaxSize()) {
                         LyricsPanel(lyricsState, isPlaying && !covered, controlsOpen = true, onRevealControls = {}, onHideControls = {}, modifier = Modifier.weight(1f).fillMaxWidth(), lyricsGround = false, onChangeSource = onLyricsSource)
-                        LyricsButtonsRow(song, lyricsState, onChangeSource = onLyricsSource, onNeedsDownload = onSingNeedsDownload, onAnalyze = onAnalyze, onLyricsSize = onLyricsSize)
+                        LyricsButtonsRow(song, lyricsState, onChangeSource = onLyricsSource, onNeedsDownload = onSingNeedsDownload, onAnalyze = onAnalyze)
                         Spacer(Modifier.height(10.dp))
                     }
                     PlayerPane.QUEUE -> InlineQueue(onRevealPlayer = {}, onHidePlayer = {}, modifier = Modifier.fillMaxSize())
@@ -419,6 +419,10 @@ internal fun PlayerCredits(song: Song, onMore: () -> Unit, onCollapse: () -> Uni
         }
         Spacer(Modifier.height(10.dp))
         val isLiked = song.id in liked
+        val likeCountText = if (heart && !song.isRss) {
+            com.prism.music.custom.CustomSongStats.rememberLikeCountText(song, isLiked)
+        } else null
+        var pickPlaylist by remember(song.id) { mutableStateOf(false) }
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -427,7 +431,7 @@ internal fun PlayerCredits(song: Song, onMore: () -> Unit, onCollapse: () -> Uni
             if (heart && !song.isRss) {
                 PlayerQuickPill(
                     icon = if (isLiked) PrismIcons.HeartFilled else PrismIcons.Heart,
-                    label = tr(R.string.widget_like),
+                    label = likeCountText ?: tr(R.string.widget_like),
                     contentDescription = if (isLiked) tr(R.string.remove_from_liked) else tr(R.string.widget_like),
                     active = isLiked,
                     modifier = Modifier.weight(1f),
@@ -443,6 +447,15 @@ internal fun PlayerCredits(song: Song, onMore: () -> Unit, onCollapse: () -> Uni
                     onClick = onComments,
                 )
             }
+            if (!song.isRss) {
+                PlayerQuickPill(
+                    icon = PrismIcons.PlaylistAdd,
+                    label = "저장",
+                    contentDescription = tr(R.string.add_to_playlist),
+                    modifier = Modifier.weight(1f),
+                    onClick = { pickPlaylist = true },
+                )
+            }
             if (settings.showsMenuButton(wide = true)) {
                 PlayerQuickPill(
                     icon = PrismIcons.More,
@@ -453,5 +466,6 @@ internal fun PlayerCredits(song: Song, onMore: () -> Unit, onCollapse: () -> Uni
                 )
             }
         }
+        if (pickPlaylist) com.prism.music.ui.components.PlaylistPicker(song) { pickPlaylist = false }
     }
 }

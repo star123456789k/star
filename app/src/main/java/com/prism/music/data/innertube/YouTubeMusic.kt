@@ -101,8 +101,11 @@ class YouTubeMusic(
          * episodes, because only song rows were read).
          */
         internal fun playlistRows(node: JsonElement?): List<Song> = (node.arr("contents") ?: emptyList()).mapNotNull { row ->
-            row.obj("musicResponsiveListItemRenderer")?.let { r -> (Parser.responsive(r) as? SongItem)?.song }
-                ?: row.obj("musicMultiRowListItemRenderer")?.let { r -> Parser.episode(r)?.song }
+            row.obj("musicResponsiveListItemRenderer")?.let { r ->
+                (Parser.responsive(r) as? SongItem)?.also { item ->
+                    com.prism.music.custom.CustomSongStats.seedPlayCount(item.song.id, item.plays)
+                }?.song
+            } ?: row.obj("musicMultiRowListItemRenderer")?.let { r -> Parser.episode(r)?.song }
         }
 
         /** An album page's track title and its playlist's are the same title (case, punctuation and spacing aside). */

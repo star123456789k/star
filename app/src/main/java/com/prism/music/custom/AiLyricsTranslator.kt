@@ -35,6 +35,24 @@ object AiLyricsTranslator {
         synchronized(memCache) { memCache.clear() }
     }
 
+    /** 특정 곡의 AI 가사 번역 메모리·디스크 캐시를 삭제해 강제 재번역을 유도합니다. */
+    fun clearCacheForSong(context: Context, songId: String) {
+        val safeSongId = md5(songId)
+        val marker = "_${safeSongId}_"
+        synchronized(memCache) {
+            val keysToRemove = memCache.keys.filter { it.contains(marker) }
+            keysToRemove.forEach { memCache.remove(it) }
+        }
+        runCatching {
+            val dir = cacheDir(context.applicationContext)
+            dir.listFiles()?.forEach { file ->
+                if (file.isFile && file.name.contains(marker)) {
+                    file.delete()
+                }
+            }
+        }
+    }
+
     @Volatile
     private var cachedAiHttp: Pair<OkHttpClient, OkHttpClient>? = null
 

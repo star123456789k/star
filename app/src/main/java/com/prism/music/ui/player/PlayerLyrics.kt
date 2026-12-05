@@ -32,6 +32,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -522,10 +523,8 @@ fun CurrentLyricStrip(state: LyricsState, isPlaying: Boolean, overScrubber: Bool
         (if (instead && roman != null) state.lines.mapIndexed { i, l -> roman.getOrNull(i) ?: l } else state.lines).map(look::shown)
     }
     val synced = lines.any { it.timeMs >= 0 }
-    // Centered and up to two lines (#121), as the listener picks. Two lines keep their room all the time, so the
-    // player doesn't move up and down as lines change length; the line sits at the bottom of it, over the scrubber.
+    // Centered and single-line auto-fit: fixed strip height prevents album cover jumping during intro/empty/long lines.
     val centered = settings.lyrics.stripAlign == com.prism.music.data.prefs.LyricsAlign.CENTER
-    val rows = if (settings.lyrics.stripTwoLines) 2 else 1
     val stripScale = com.prism.music.custom.CustomSettings.rememberStripLyricsScale().coerceIn(0.65f, 1.60f)
     val transScale = com.prism.music.custom.CustomSettings.rememberStripTransScale().coerceIn(0.55f, 1.50f)
     val baseFontSize = 16.sp * stripScale
@@ -536,32 +535,24 @@ fun CurrentLyricStrip(state: LyricsState, isPlaying: Boolean, overScrubber: Bool
         fontSize = baseFontSize,
         lineHeight = baseLineHeight
     ).let { if (centered) it.copy(textAlign = TextAlign.Center) else it }
-    val compactMulti = rows > 1 || stripTranslationEnabled
-    val room = if (compactMulti) {
-        val density = androidx.compose.ui.platform.LocalDensity.current
-        val line = baseStyle.lineHeight.takeIf { it.isSp } ?: (baseFontSize * 1.35f)
-        val origHeight = with(density) { line.toDp() } * rows
-        val transHeight = if (stripTranslationEnabled) with(density) { transLineHeight.toDp() } else 0.dp
-        Modifier.heightIn(min = origHeight + transHeight + 4.dp).animateContentSize(tween(150))
-    } else Modifier
-    val place = when {
-        !overScrubber || compactMulti -> if (centered) Alignment.Center else Alignment.CenterStart
-        centered -> Alignment.BottomCenter
-        else -> Alignment.BottomStart
-    }
-    Box(
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val origHeight = with(density) { baseLineHeight.toDp() }
+    val transHeight = if (stripTranslationEnabled) with(density) { transLineHeight.toDp() } + 2.dp else 0.dp
+    val fixedStripHeight = origHeight + transHeight + 10.dp
+    val place = if (centered) Alignment.Center else Alignment.CenterStart
+    BoxWithConstraints(
         Modifier
             .fillMaxWidth()
-            .then(room)
-            .padding(bottom = if (compactMulti) 4.dp else 0.dp)
-            .offset(y = if (overScrubber && !compactMulti) 6.dp else 0.dp),
+            .height(fixedStripHeight)
+            .padding(bottom = 4.dp),
         contentAlignment = place,
     ) {
+        val stripWidth = maxWidth
         when {
-            // A podcast episode has no lyrics to look for: the line keeps its room, empty.
-            state.song.isEpisode -> Text(" ", style = baseStyle, modifier = Modifier.padding(vertical = 4.dp))
+            // A podcast episode has no lyrics to look for: keeps the exact fixed room, empty.
+            state.song.isEpisode -> Spacer(Modifier.fillMaxWidth())
             lines.isNotEmpty() && !synced -> StripRow(onClick, note = true, centered = centered) {
-                Text(tr(R.string.open_lyrics), style = baseStyle, color = Color.White, maxLines = 1)
+                Text(tr(R.string.open_lyrics), style = baseStyle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             lines.isNotEmpty() -> {
                 val clock = rememberLyricClock(isPlaying, CALM_LYRIC_MS)
@@ -577,13 +568,15 @@ fun CurrentLyricStrip(state: LyricsState, isPlaying: Boolean, overScrubber: Bool
                 // A right-to-left line (Arabic, Hebrew…) runs from the right of the strip, its arrow at its end on the left.
                 val rtl = !instrumental && isRtl(text)
                 val stripStyle = baseStyle.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content).withLyricsFont()
+                val sideIconsDp = if (centered) (if (instrumental) 44.dp else 40.dp) else (if (instrumental) 42.dp else 20.dp)
+                val textMaxWidthPx = with(density) { (stripWidth - sideIconsDp - 8.dp).coerceAtLeast(80.dp).toPx().toInt() }
                 StripRow(onClick, note = instrumental, rtl = rtl, centered = centered) {
                     AnimatedContent(
                         index to text,
                         transitionSpec = {
                             (fadeIn(tween(340, easing = FastOutSlowInEasing)) + slideInVertically(tween(340, easing = FastOutSlowInEasing)) { (it * 0.35f).toInt() }) togetherWith
                                 (fadeOut(tween(340, easing = FastOutSlowInEasing)) + slideOutVertically(tween(340, easing = FastOutSlowInEasing)) { -(it * 0.35f).toInt() }) using
-                                SizeTransform(clip = false)
+                                SizeTransform(clip = true)
                         },
                         label = "strip",
                     ) { (i, t) ->
@@ -591,27 +584,51 @@ fun CurrentLyricStrip(state: LyricsState, isPlaying: Boolean, overScrubber: Bool
                         val trans = if (stripTranslationEnabled && !instrumental) {
                             translatedLine(customTranslation, i, t)
                         } else null
-                        Column(horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start) {
+                        val measureWeight = FontWeight(maxOf(stripStyle.fontWeight?.weight ?: 500, look.sungWeight))
+                        val fittedOrigStyle = rememberFittedSingleLineStyle(
+                            text = t,
+                            style = stripStyle,
+                            maxWidthPx = textMaxWidthPx,
+                            minFontSp = 9.5f,
+                            measureWeight = if (line != null && !line.isGap) measureWeight else stripStyle.fontWeight,
+                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+                        ) {
                             if (line != null && !line.isGap && (line.isWordSynced || !look.plainWhenLineTimed)) {
-                                SungLine(line, clock, stripStyle.copy(shadow = look.shadow), look, null, maxLines = rows, strip = true)
+                                SungLine(line, clock, fittedOrigStyle.copy(shadow = look.shadow), look, null, maxLines = 1, strip = true)
                             } else {
                                 Text(
-                                    t, style = stripStyle, color = if (instrumental) Color.White.copy(alpha = 0.5f) else Color.White, maxLines = rows, overflow = TextOverflow.Ellipsis,
+                                    t,
+                                    style = fittedOrigStyle,
+                                    color = if (instrumental) Color.White.copy(alpha = 0.5f) else Color.White,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             if (trans != null) {
+                                val rawTransStyle = stripStyle.copy(
+                                    fontSize = transFontSize,
+                                    lineHeight = transLineHeight,
+                                    shadow = look.shadow,
+                                )
+                                val fittedTransStyle = rememberFittedSingleLineStyle(
+                                    text = trans,
+                                    style = rawTransStyle,
+                                    maxWidthPx = textMaxWidthPx,
+                                    minFontSp = 8.5f,
+                                )
                                 Text(
                                     trans,
-                                    style = stripStyle.copy(
-                                        fontSize = transFontSize,
-                                        lineHeight = transLineHeight,
-                                        shadow = look.shadow
-                                    ),
+                                    style = fittedTransStyle,
                                     textAlign = if (centered) TextAlign.Center else null,
                                     color = Color.White.copy(alpha = 0.75f),
-                                    maxLines = rows,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(top = 1.dp)
+                                    modifier = Modifier.padding(top = 1.dp),
                                 )
                             }
                         }
@@ -620,20 +637,50 @@ fun CurrentLyricStrip(state: LyricsState, isPlaying: Boolean, overScrubber: Bool
             }
             // On mobile data with "Lyrics on mobile data" off (#95): opening them looks them up.
             state.waiting -> StripRow(onClick, note = false, centered = centered) {
-                Text(tr(R.string.tap_to_load_lyrics), style = baseStyle, color = Color.White.copy(alpha = 0.55f), maxLines = 1)
+                Text(tr(R.string.tap_to_load_lyrics), style = baseStyle, color = Color.White.copy(alpha = 0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             state.unavailable -> {
                 var visible by remember(state.song.id) { mutableStateOf(true) }
                 LaunchedEffect(state.song.id) { delay(4000); visible = false }
                 val a by animateFloatAsState(if (visible) 0.55f else 0f, tween(900), label = "na")
                 Text(tr(R.string.lyrics_not_available), style = baseStyle, color = Color.White, maxLines = 1, textAlign = if (centered) TextAlign.Center else null,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).graphicsLayer { alpha = a })
+                    modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = a })
             }
             else -> Text(
                 tr(R.string.looking_for_lyrics), style = baseStyle, color = Color.White.copy(alpha = 0.55f), maxLines = 1, textAlign = if (centered) TextAlign.Center else null,
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+}
+
+/** 한 줄에 들어오지 않는 긴 가사는 2줄로 감싸지 않고 글자 크기를 자동 축소해 1줄로 맞춥니다. */
+@Composable
+private fun rememberFittedSingleLineStyle(
+    text: String,
+    style: androidx.compose.ui.text.TextStyle,
+    maxWidthPx: Int,
+    minFontSp: Float = 9.5f,
+    measureWeight: FontWeight? = style.fontWeight,
+): androidx.compose.ui.text.TextStyle {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 24)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    return remember(text, style, maxWidthPx, minFontSp, measureWeight, density, measurer) {
+        if (text.isBlank() || maxWidthPx <= 0 || !style.fontSize.isSp) return@remember style
+        val baseSp = style.fontSize.value
+        val measureBase = if (measureWeight != null && measureWeight != style.fontWeight) style.copy(fontWeight = measureWeight) else style
+        val fullWidth = measurer.measure(text, measureBase, maxLines = 1, softWrap = false).size.width
+        if (fullWidth <= maxWidthPx) return@remember style
+        var candidateSp = (baseSp * (maxWidthPx.toFloat() / fullWidth.toFloat()) * 0.96f)
+            .coerceIn(minFontSp, baseSp)
+        for (step in 0 until 3) {
+            val probe = measureBase.copy(fontSize = candidateSp.sp, lineHeight = (candidateSp * 1.32f).sp)
+            val w = measurer.measure(text, probe, maxLines = 1, softWrap = false).size.width
+            if (w <= maxWidthPx || candidateSp <= minFontSp) break
+            candidateSp = (candidateSp * (maxWidthPx.toFloat() / w.toFloat()) * 0.96f)
+                .coerceIn(minFontSp, baseSp)
+        }
+        style.copy(fontSize = candidateSp.sp, lineHeight = (candidateSp * 1.32f).sp)
     }
 }
 
@@ -1312,9 +1359,10 @@ internal fun rememberLyricTranslation(state: LyricsState): com.prism.music.data.
     val lines = state.lines
     val translateTo = settings.lyrics.translateTo.ifBlank { defaultTranslateTarget() }
     val aiConfigKey = com.prism.music.custom.CustomTranslationManager.rememberConfigKey()
-    var translation by remember(state.song.id, lines, settings.lyrics.translate, translateTo, aiConfigKey) { mutableStateOf<com.prism.music.data.lyrics.LyricsTranslator.Translation?>(null) }
+    val retranslateVer = com.prism.music.custom.CustomTranslationManager.rememberLyricsRetranslateVersion()
+    var translation by remember(state.song.id, lines, settings.lyrics.translate, translateTo, aiConfigKey, retranslateVer) { mutableStateOf<com.prism.music.data.lyrics.LyricsTranslator.Translation?>(null) }
     val translateContext = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(state.song.id, lines, settings.lyrics.translate, translateTo, aiConfigKey) {
+    LaunchedEffect(state.song.id, lines, settings.lyrics.translate, translateTo, aiConfigKey, retranslateVer) {
         if (!settings.lyrics.translate || lines.isEmpty()) return@LaunchedEffect
         val texts = lines.map { l -> if (l.isGap || (l.text.startsWith("[") && l.text.endsWith("]"))) "" else l.text }
         // Asked again while the lyrics stay open when Google isn't answering (#198), instead of showing nothing for good.
