@@ -237,9 +237,9 @@ object PlaylistLyricsRefineManager {
                     _state.value = _state.value.copy(
                         running = false,
                         finished = true,
-                        currentStep = "완료되었습니다 (개선 $refinedCount곡 · 건너뜀 $skippedCount곡 · 실패 $failedCount곡)",
+                        currentStep = "완료되었습니다 (개선 ${refinedCount}곡 · 건너뜀 ${skippedCount}곡 · 실패 ${failedCount}곡)",
                     )
-                    toast(appCtx, "'$playlistTitle' 가사 번역 개선 완료! (개선 $refinedCount곡)")
+                    toast(appCtx, "'$playlistTitle' 가사 번역 개선 완료! (개선 ${refinedCount}곡)")
                 }
             } catch (_: CancellationException) {
                 // 사용자 중단
