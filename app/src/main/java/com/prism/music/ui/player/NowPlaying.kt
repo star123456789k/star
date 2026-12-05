@@ -2291,9 +2291,7 @@ private fun PlayerQuickPillRow(
     onMore: () -> Unit,
 ) {
     Row(
-        Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+        Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2304,7 +2302,7 @@ private fun PlayerQuickPillRow(
                 label = tr(R.string.widget_like),
                 contentDescription = if (isLiked) tr(R.string.remove_from_liked) else tr(R.string.widget_like),
                 active = isLiked,
-                modifier = com.prism.music.ui.tour.TourAnchor.PLAYER_LIKE.mark,
+                modifier = Modifier.weight(1f).then(com.prism.music.ui.tour.TourAnchor.PLAYER_LIKE.mark),
                 onClick = onToggleLike,
             )
         }
@@ -2313,6 +2311,7 @@ private fun PlayerQuickPillRow(
                 icon = com.prism.music.custom.CustomCommentIcons.Comment,
                 label = "댓글",
                 contentDescription = "유튜브 댓글",
+                modifier = Modifier.weight(1f),
                 onClick = onComments,
             )
         }
@@ -2321,14 +2320,16 @@ private fun PlayerQuickPillRow(
                 icon = PrismIcons.Lyrics,
                 label = tr(R.string.lyrics),
                 contentDescription = tr(R.string.lyrics),
+                modifier = Modifier.weight(1f),
                 onClick = onLyrics,
             )
         }
         if (showMore) {
             PlayerQuickPill(
                 icon = PrismIcons.More,
-                label = null,
+                label = "옵션",
                 contentDescription = tr(R.string.song_options),
+                modifier = Modifier.weight(1f),
                 onClick = onMore,
             )
         }
@@ -2349,7 +2350,7 @@ internal fun PlayerQuickPill(
     val inkAlpha by animateFloatAsState(if (active) 1f else 0.90f, label = "pillInk")
     Row(
         modifier
-            .height(34.dp)
+            .height(36.dp)
             .clip(CircleShape)
             .background(Color.White.copy(alpha = bgAlpha))
             .border(1.dp, Color.White.copy(alpha = if (active) 0.24f else 0.14f), CircleShape)
@@ -2357,18 +2358,19 @@ internal fun PlayerQuickPill(
                 haptics.click()
                 onClick()
             }
-            .padding(horizontal = if (label != null) 13.dp else 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription, tint = Color.White.copy(alpha = inkAlpha), modifier = Modifier.size(17.dp))
+        Icon(icon, contentDescription, tint = Color.White.copy(alpha = inkAlpha), modifier = Modifier.size(16.dp))
         if (label != null) {
             Text(
                 label,
                 color = Color.White.copy(alpha = inkAlpha),
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
                 maxLines = 1,
                 softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

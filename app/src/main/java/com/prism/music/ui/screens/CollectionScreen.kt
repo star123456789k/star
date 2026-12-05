@@ -1122,6 +1122,12 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                     add(SheetItem(PrismIcons.Edit, tr(R.string.rename_tag)) { editing = true })
                     add(SheetItem(PrismIcons.Delete, tr(R.string.delete_tag), danger = true) { deleting = true })
                 }
+                if (songs.isNotEmpty()) add(
+                    SheetItem(PrismIcons.Translate, "전체 곡 제목 다시 번역") {
+                        val targetLang = c.settings.current.lyrics.translateTo.ifBlank { com.prism.music.ui.player.defaultTranslateTarget() }
+                        com.prism.music.custom.CustomTitleTranslator.launchPlaylistRetranslate(context, c.http, c.translator, songs, targetLang)
+                    },
+                )
                 // 1.8.3: the same song twice (a video and its song, two uploads), from a list one can take songs out of.
                 if (selectRemover != null && type != CollectionType.TAG) add(SheetItem(PrismIcons.Copy, tr(R.string.find_duplicates)) {
                     val found = com.prism.music.data.Duplicates.find(songs)

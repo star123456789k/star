@@ -132,6 +132,9 @@ fun PlayerOptionsSheet(
     if (editSortArtist) { com.prism.music.custom.SortArtistEditSheet(song) { editSortArtist = false; onDismiss() }; return }
     val sortArtistVersion = com.prism.music.custom.CustomArtistSortStore.rememberVersion()
     val customSortArtist = remember(song.id, sortArtistVersion) { com.prism.music.custom.CustomArtistSortStore.getOverrideDisplay(context, song) }
+    var editTranslatedTitle by remember { mutableStateOf(false) }
+    if (editTranslatedTitle) { com.prism.music.custom.TranslatedTitleEditSheet(song) { editTranslatedTitle = false; onDismiss() }; return }
+    val titleCacheVersion = com.prism.music.custom.CustomTitleTranslator.rememberCacheVersion()
     if (pickPlaylist) { PlaylistPicker(song) { pickPlaylist = false; onDismiss() }; return }
     var tagging by remember { mutableStateOf(false) }
     if (tagging) { com.prism.music.ui.components.TagPicker(listOf(song), song.title) { tagging = false; onDismiss() }; return }
@@ -393,8 +396,28 @@ fun PlayerOptionsSheet(
             active = customSortArtist != null,
             keepOpen = true,
         ) { editSortArtist = true }
+        val titleTargetLang = settings.lyrics.translateTo.ifBlank { defaultTranslateTarget() }
+        val currentTranslatedTitle = remember(song.shown.id, titleCacheVersion, titleTargetLang) {
+            com.prism.music.custom.CustomTitleTranslator.getBestCached(context, song.shown, titleTargetLang)
+        }
+        val hasManualTranslatedTitle = remember(song.shown.id, titleCacheVersion) {
+            com.prism.music.custom.CustomTitleTranslator.getManualTranslation(context, song.shown.id) != null
+        }
+        val editTranslatedTitleRow = if (song.isEpisode) null else ActionItem(
+            PrismIcons.Edit,
+            "번역 제목 직접 입력",
+            value = currentTranslatedTitle?.take(18),
+            active = hasManualTranslatedTitle,
+            keepOpen = true,
+        ) { editTranslatedTitle = true }
+        val retranslateTitleRow = if (song.isEpisode) null else ActionItem(
+            PrismIcons.Refresh,
+            "곡명 다시 번역",
+        ) {
+            com.prism.music.custom.CustomTitleTranslator.launchSongRetranslate(context, c.http, c.translator, song, titleTargetLang)
+        }
         val editRow = ActionItem(PrismIcons.Edit, tr(R.string.edit_this_menu), keepOpen = true) { editing = true }
-        ActionGroup(null, listOfNotNull(sortArtistRow, settingsRow, editRow)) { runAction(it, close) }
+        ActionGroup(null, listOfNotNull(editTranslatedTitleRow, retranslateTitleRow, sortArtistRow, settingsRow, editRow)) { runAction(it, close) }
     }
 }
 

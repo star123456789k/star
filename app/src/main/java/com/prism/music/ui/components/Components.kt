@@ -332,7 +332,6 @@ fun SongRowLayout(
                     val mark = Modifier.size(13.dp).padding(end = 3.dp)
                     if (song.explicit) Icon(PrismIcons.Explicit, tr(R.string.explicit), mark, tint = scheme.ink3)
                     if (liked) Icon(PrismIcons.HeartFilled, tr(R.string.liked), mark, tint = scheme.ink3)
-                    if (downloaded) Icon(PrismIcons.DownloadDone, tr(R.string.downloaded), mark, tint = scheme.ink3)
                     if (videoSaved) Icon(PrismIcons.Video, tr(R.string.video_saved), mark, tint = scheme.ink3)
                     Text(
                         translatedTitle,
@@ -368,7 +367,6 @@ fun SongRowLayout(
                     val mark = Modifier.size(13.dp).padding(end = 3.dp)
                     if (song.explicit) Icon(PrismIcons.Explicit, tr(R.string.explicit), mark, tint = scheme.ink3)
                     if (liked) Icon(PrismIcons.HeartFilled, tr(R.string.liked), mark, tint = scheme.ink3)
-                    if (downloaded) Icon(PrismIcons.DownloadDone, tr(R.string.downloaded), mark, tint = scheme.ink3)
                     if (videoSaved) Icon(PrismIcons.Video, tr(R.string.video_saved), mark, tint = scheme.ink3)
                     Text(
                         listOfNotNull(song.artistText, trailingInfo ?: song.album?.title?.takeIf { showAlbum }).joinToString(" · "),
@@ -792,9 +790,19 @@ fun SongActionsSheet(song: Song, extra: List<SheetItem> = emptyList(), onDismiss
     if (editSortArtist) { com.prism.music.custom.SortArtistEditSheet(song) { editSortArtist = false; onDismiss() }; return }
     val sortArtistVersion = com.prism.music.custom.CustomArtistSortStore.rememberVersion()
     val customSortArtist = remember(song.id, sortArtistVersion) { com.prism.music.custom.CustomArtistSortStore.getOverrideDisplay(context, song) }
+    var editTranslatedTitle by remember { mutableStateOf(false) }
+    if (editTranslatedTitle) { com.prism.music.custom.TranslatedTitleEditSheet(song) { editTranslatedTitle = false; onDismiss() }; return }
+    val titleCacheVersion = com.prism.music.custom.CustomTitleTranslator.rememberCacheVersion()
+    val translateTarget = com.prism.music.ui.theme.LocalAppSettings.current.lyrics.translateTo.ifBlank { com.prism.music.ui.player.defaultTranslateTarget() }
 
     // #328: as the version picked to play in its place, if any (the actions still act on the song itself).
     val shown = com.prism.music.data.SongVersions.shownOf(song)
+    val currentTranslatedTitle = remember(shown.id, titleCacheVersion, translateTarget) {
+        com.prism.music.custom.CustomTitleTranslator.getBestCached(context, shown, translateTarget)
+    }
+    val hasManualTranslatedTitle = remember(shown.id, titleCacheVersion) {
+        com.prism.music.custom.CustomTitleTranslator.getManualTranslation(context, shown.id) != null
+    }
     // In someone's Listen Together session, songs go into their queue.
     val quick = listOf(
         if (guest != null) ActionItem(PrismIcons.Groups, tr(R.string.play_next)) { c.together.suggest(song, next = true); toast(tr(R.string.sent_to, guest.hostName)) }
@@ -838,6 +846,12 @@ fun SongActionsSheet(song: Song, extra: List<SheetItem> = emptyList(), onDismiss
         else ActionItem(PrismIcons.Photo, tr(R.string.change_cover), active = c.covers.custom(c.covers.songKey(song.id)) != null, keepOpen = true) { cover = true },
         if (song.isEpisode) null
         else ActionItem(PrismIcons.Person, "정렬 아티스트명 변경", value = customSortArtist, active = customSortArtist != null, keepOpen = true) { editSortArtist = true },
+        if (song.isEpisode) null
+        else ActionItem(PrismIcons.Edit, "번역 제목 직접 입력", value = currentTranslatedTitle?.take(18), active = hasManualTranslatedTitle, keepOpen = true) { editTranslatedTitle = true },
+        if (song.isEpisode) null
+        else ActionItem(PrismIcons.Refresh, "곡명 다시 번역") {
+            com.prism.music.custom.CustomTitleTranslator.launchSongRetranslate(context, c.http, c.translator, song, translateTarget)
+        },
         if (song.isEpisode || local) null else videoDownloadAction(song, videos[song.id]),
         if (song.isEpisode) null else if (song.id in disliked) ActionItem(PrismIcons.ThumbDownFilled, tr(R.string.not_for_me), active = true, keepOpen = true) { c.library.setDisliked(song, false) }
         else ActionItem(PrismIcons.ThumbDown, tr(R.string.not_for_me)) { c.library.setDisliked(song, true); toast(tr(R.string.got_it_prism_will_steer_clear)) },

@@ -1,19 +1,51 @@
 package com.prism.music.custom
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.prism.music.data.SongVersions
 import com.prism.music.data.lyrics.LyricsTranslator
 import com.prism.music.data.model.Song
 import com.prism.music.ui.player.defaultTranslateTarget
 import com.prism.music.ui.theme.LocalAppSettings
 import com.prism.music.ui.theme.LocalContainer
+import com.prism.music.ui.theme.PrismIcons
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,35 +55,44 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import okhttp3.FormBody
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 곡명(제목) 자동 번역 + 영구 디스크 캐시 + 플레이리스트 고속 배치 번역 관리자.
+ * 곡명(제목) 자동 번역 + 영구 디스크 캐시 + 수동 번역 입력 + 개별/플레이리스트 다시 번역 관리자.
  *
- * - 재생화면: 설정된 AI 엔진(또는 Google 번역)으로 자연스럽게 번역하며 결과를 공통 캐시에 승격합니다.
- * - 플레이리스트/곡 목록: 화면에 보이는 곡들을 120ms 단위로 묶어 Google 번역 1회 요청으로 일괄 처리해
- *   AI API 토큰 소모 없이 즉각적으로 번역 제목을 표시합니다. 이미 재생화면에서 AI 번역된 캐시가 있으면 우선 재사용합니다.
- * - 캐시는 `filesDir/ai_title_cache/titles.json`에 저장되어 백업·복원에도 자동 포함됩니다.
+ * - 한 번 번역된 제목은 `filesDir/ai_title_cache/titles.json`에 영구 저장되어 다음 실행 시 재요청 없이 즉시 표시됩니다.
+ * - 사용자가 직접 입력한 번역 제목은 `filesDir/ai_title_cache/manual_titles.json`에 별도 저장되며
+ *   항상 최우선으로 표시되고 자동/일괄 번역으로 덮어쓰이지 않습니다.
+ * - `ai_title_cache` 폴더 전체가 백업·복원(`CustomBackupHelper`)에 자동 포함됩니다.
  */
 object CustomTitleTranslator {
 
     private const val TAG = "CustomTitleTranslator"
     const val CACHE_DIR_NAME = "ai_title_cache"
     private const val CACHE_FILE = "titles.json"
-    private const val MAX_PERSISTED_ENTRIES = 3000
+    private const val MANUAL_FILE = "manual_titles.json"
+    private const val MAX_PERSISTED_ENTRIES = 10_000
     private const val SAME_LANG_SENTINEL = "\u0000"
     private const val LIST_BATCH_DELAY_MS = 120L
     private const val LIST_BATCH_MAX_SIZE = 25
 
     private val memoryCache = ConcurrentHashMap<String, String>()
+    private val manualCache = ConcurrentHashMap<String, String>()
     private val cacheVersion = MutableStateFlow(0)
     private val diskLock = Any()
 
     private val batchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val queueLock = Any()
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private data class PendingTitle(
         val baseKey: String,
@@ -65,6 +106,11 @@ object CustomTitleTranslator {
 
     @Volatile
     private var diskLoaded = false
+
+    private fun showToast(context: Context, message: String) {
+        val appCtx = context.applicationContext
+        mainHandler.post { Toast.makeText(appCtx, message, Toast.LENGTH_SHORT).show() }
+    }
 
     private fun cacheDir(context: Context): File =
         File(context.applicationContext.filesDir, CACHE_DIR_NAME).apply { mkdirs() }
@@ -81,6 +127,7 @@ object CustomTitleTranslator {
     fun reloadFromDisk(context: Context) {
         synchronized(diskLock) {
             memoryCache.clear()
+            manualCache.clear()
             loadFromDiskLocked(context.applicationContext)
             diskLoaded = true
         }
@@ -90,24 +137,47 @@ object CustomTitleTranslator {
     private fun loadFromDiskLocked(context: Context) {
         runCatching {
             val file = File(cacheDir(context), CACHE_FILE)
-            if (!file.exists()) return
-            val obj = JSONObject(file.readText(Charsets.UTF_8))
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                val v = obj.optString(k, "")
-                if (k.isNotBlank()) memoryCache[k] = v
+            if (file.exists()) {
+                val obj = JSONObject(file.readText(Charsets.UTF_8))
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = obj.optString(k, "")
+                    if (k.isNotBlank()) memoryCache[k] = v
+                }
+            }
+        }
+        runCatching {
+            val manualFile = File(cacheDir(context), MANUAL_FILE)
+            if (manualFile.exists()) {
+                val obj = JSONObject(manualFile.readText(Charsets.UTF_8))
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = obj.optString(k, "").trim()
+                    if (k.isNotBlank() && v.isNotBlank()) manualCache[k] = v
+                }
             }
         }
     }
 
-    private fun persistToDisk(context: Context) {
+    private fun persistAutoToDisk(context: Context) {
         synchronized(diskLock) {
             runCatching {
                 val entries = memoryCache.entries.toList().takeLast(MAX_PERSISTED_ENTRIES)
                 val obj = JSONObject()
                 entries.forEach { (k, v) -> obj.put(k, v) }
                 File(cacheDir(context.applicationContext), CACHE_FILE).writeText(obj.toString(), Charsets.UTF_8)
+            }
+        }
+    }
+
+    private fun persistManualToDisk(context: Context) {
+        synchronized(diskLock) {
+            runCatching {
+                val obj = JSONObject()
+                manualCache.entries.forEach { (k, v) -> obj.put(k, v) }
+                File(cacheDir(context.applicationContext), MANUAL_FILE).writeText(obj.toString(), Charsets.UTF_8)
             }
         }
     }
@@ -159,9 +229,30 @@ object CustomTitleTranslator {
     private fun decodeCached(raw: String?): String? =
         raw?.takeIf { it.isNotBlank() && it != SAME_LANG_SENTINEL }
 
-    /** 재생화면/목록 공통: AI 캐시 → 공통 캐시 → 기존 Google 캐시 순으로 가장 좋은 캐시 반환 */
+    fun getManualTranslation(context: Context, songId: String): String? {
+        ensureLoaded(context)
+        return manualCache[songId]?.takeIf { it.isNotBlank() }
+    }
+
+    fun setManualTranslation(context: Context, songId: String, value: String?) {
+        ensureLoaded(context)
+        val cleaned = value?.trim().orEmpty()
+        if (cleaned.isBlank()) {
+            manualCache.remove(songId)
+        } else {
+            manualCache[songId] = cleaned
+        }
+        persistManualToDisk(context)
+        cacheVersion.value += 1
+    }
+
+    @Composable
+    fun rememberCacheVersion(): Int = cacheVersion.collectAsState().value
+
+    /** 재생화면/목록 공통: 수동 입력 → AI 캐시 → 공통 캐시 → 기존 Google 캐시 순으로 반환 */
     fun getBestCached(context: Context, song: Song, targetLang: String): String? {
         ensureLoaded(context)
+        manualCache[song.id]?.takeIf { it.isNotBlank() }?.let { return it }
         val playerKey = buildPlayerKey(context, song, targetLang)
         memoryCache[playerKey]?.let { return decodeCached(it) }
         memoryCache[baseKey(song, targetLang)]?.let { return decodeCached(it) }
@@ -171,13 +262,15 @@ object CustomTitleTranslator {
 
     private fun hasAnyCacheEntry(context: Context, song: Song, targetLang: String): Boolean {
         ensureLoaded(context)
-        return memoryCache.containsKey(buildPlayerKey(context, song, targetLang)) ||
+        return manualCache.containsKey(song.id) ||
+            memoryCache.containsKey(buildPlayerKey(context, song, targetLang)) ||
             memoryCache.containsKey(baseKey(song, targetLang)) ||
             memoryCache.containsKey(legacyGoogleKey(song, targetLang))
     }
 
     private fun hasPlayerCacheEntry(context: Context, song: Song, targetLang: String): Boolean {
         ensureLoaded(context)
+        if (manualCache.containsKey(song.id)) return true
         val playerKey = buildPlayerKey(context, song, targetLang)
         if (memoryCache.containsKey(playerKey)) return true
         if (!CustomTranslationManager.isAiTranslationEnabled(context)) {
@@ -186,32 +279,66 @@ object CustomTitleTranslator {
         return false
     }
 
-    suspend fun translateTitle(
+    private fun clearAutoCacheForSong(songId: String) {
+        val prefix = "$songId|"
+        val toRemove = memoryCache.keys.filter { it.startsWith(prefix) }
+        toRemove.forEach { memoryCache.remove(it) }
+        synchronized(queueLock) {
+            val qRemove = pendingQueue.keys.filter { it.startsWith(prefix) }
+            qRemove.forEach { pendingQueue.remove(it) }
+        }
+    }
+
+    /** LyricsTranslator 내부 캐시를 우회해 Google 번역 API에 직접 재요청 */
+    private fun translateGoogleFresh(http: OkHttpClient, texts: List<String>, targetLang: String): List<String?> {
+        if (texts.isEmpty()) return emptyList()
+        val req = Request.Builder()
+            .url("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$targetLang&dt=t")
+            .post(FormBody.Builder().add("q", texts.joinToString("\n")).build())
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) error("HTTP ${resp.code}")
+            val root = Json.parseToJsonElement(resp.body.string()).jsonArray
+            val joined = (root.getOrNull(0) as? JsonArray).orEmpty().joinToString("") { seg ->
+                ((seg as? JsonArray)?.getOrNull(0) as? JsonPrimitive)?.content.orEmpty()
+            }
+            val lines = joined.split('\n')
+            if (lines.size == texts.size) return lines.map { it.trim().takeIf { s -> s.isNotEmpty() } }
+        }
+        // 줄 수가 어긋나면 개별 호출로 안전하게 폴백
+        return texts.map { one ->
+            runCatching {
+                val req = Request.Builder()
+                    .url("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$targetLang&dt=t")
+                    .post(FormBody.Builder().add("q", one).build())
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) null
+                    else {
+                        val root = Json.parseToJsonElement(resp.body.string()).jsonArray
+                        (root.getOrNull(0) as? JsonArray).orEmpty().joinToString("") { seg ->
+                            ((seg as? JsonArray)?.getOrNull(0) as? JsonPrimitive)?.content.orEmpty()
+                        }.trim().takeIf { it.isNotEmpty() }
+                    }
+                }
+            }.getOrNull()
+        }
+    }
+
+    private suspend fun translateSingleFresh(
         context: Context,
         http: OkHttpClient,
         translator: LyricsTranslator,
         song: Song,
         targetLang: String,
-    ): String? = withContext(Dispatchers.IO) {
+        useFreshGoogle: Boolean,
+        temperature: Double = 0.2,
+    ): Pair<String?, Boolean> {
         val rawTitle = song.title.trim()
-        if (rawTitle.isBlank()) return@withContext null
-        if (alreadyInTargetLanguage(rawTitle, targetLang)) return@withContext null
-
-        ensureLoaded(context)
-        val playerKey = buildPlayerKey(context, song, targetLang)
-        val commonKey = baseKey(song, targetLang)
-        memoryCache[playerKey]?.let { cached ->
-            return@withContext decodeCached(cached)
-        }
-        val aiEnabled = CustomTranslationManager.isAiTranslationEnabled(context)
-        if (!aiEnabled) {
-            memoryCache[commonKey]?.let { cached ->
-                return@withContext decodeCached(cached)
-            }
-        }
-
         var translated: String? = null
         var anySucceeded = false
+        val aiEnabled = CustomTranslationManager.isAiTranslationEnabled(context)
+
         if (aiEnabled) {
             val aiCfg = AiTranslationConfigStore.getConfig(context)
             if (aiCfg.apiKey.isNotBlank()) {
@@ -234,7 +361,7 @@ Rules:
                         config = aiCfg,
                         systemPrompt = systemPrompt,
                         userContent = userInput,
-                        temperature = 0.2,
+                        temperature = temperature,
                         maxTokens = tokenLimit,
                         jsonOutput = false
                     ).lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
@@ -249,41 +376,286 @@ Rules:
             }
         }
 
-        // AI 미사용 또는 실패 시 기존 공통 캐시 또는 Google 번역으로 폴백
         if (translated.isNullOrBlank()) {
-            val existingCommon = memoryCache[commonKey]
-            if (existingCommon != null) {
-                anySucceeded = true
-                translated = decodeCached(existingCommon)
-            } else {
+            if (useFreshGoogle) {
                 translated = runCatching {
-                    val res = translator.translate(listOf(rawTitle), targetLang)
-                    if (!res.sameLanguage) {
-                        res.translations.firstOrNull()?.trim()
-                    } else {
-                        null
-                    }
+                    translateGoogleFresh(http, listOf(rawTitle), targetLang).firstOrNull()?.trim()
                 }.onSuccess {
                     anySucceeded = true
                 }.onFailure { e ->
                     if (e is CancellationException) throw e
-                    Log.w(TAG, "Google title translation failed for ${song.id}: $e")
+                    Log.w(TAG, "Fresh Google title translation failed for ${song.id}: $e")
                 }.getOrNull()
+            } else {
+                val commonKey = baseKey(song, targetLang)
+                val existingCommon = memoryCache[commonKey]
+                if (existingCommon != null) {
+                    anySucceeded = true
+                    translated = decodeCached(existingCommon)
+                } else {
+                    translated = runCatching {
+                        val res = translator.translate(listOf(rawTitle), targetLang)
+                        if (!res.sameLanguage) {
+                            res.translations.firstOrNull()?.trim()
+                        } else {
+                            null
+                        }
+                    }.onSuccess {
+                        anySucceeded = true
+                    }.onFailure { e ->
+                        if (e is CancellationException) throw e
+                        Log.w(TAG, "Google title translation failed for ${song.id}: $e")
+                    }.getOrNull()
+                }
             }
         }
 
         val cleaned = translated?.trim()?.takeIf {
             it.isNotBlank() && !it.equals(rawTitle, ignoreCase = true)
         }
+        return cleaned to anySucceeded
+    }
+
+    suspend fun translateTitle(
+        context: Context,
+        http: OkHttpClient,
+        translator: LyricsTranslator,
+        song: Song,
+        targetLang: String,
+    ): String? = withContext(Dispatchers.IO) {
+        ensureLoaded(context)
+        manualCache[song.id]?.takeIf { it.isNotBlank() }?.let { return@withContext it }
+
+        val rawTitle = song.title.trim()
+        if (rawTitle.isBlank()) return@withContext null
+        if (alreadyInTargetLanguage(rawTitle, targetLang)) return@withContext null
+
+        val playerKey = buildPlayerKey(context, song, targetLang)
+        val commonKey = baseKey(song, targetLang)
+        memoryCache[playerKey]?.let { cached ->
+            return@withContext decodeCached(cached)
+        }
+        val aiEnabled = CustomTranslationManager.isAiTranslationEnabled(context)
+        if (!aiEnabled) {
+            memoryCache[commonKey]?.let { cached ->
+                return@withContext decodeCached(cached)
+            }
+        }
+
+        val (cleaned, anySucceeded) = translateSingleFresh(
+            context = context,
+            http = http,
+            translator = translator,
+            song = song,
+            targetLang = targetLang,
+            useFreshGoogle = false,
+            temperature = 0.2,
+        )
         if (anySucceeded) {
             val stored = cleaned ?: SAME_LANG_SENTINEL
             memoryCache[playerKey] = stored
-            // AI 번역 결과가 나오면 공통 캐시에도 반영해 플레이리스트에서도 고품질 번역 재사용
             memoryCache[commonKey] = stored
-            persistToDisk(context)
+            persistAutoToDisk(context)
             cacheVersion.value += 1
         }
         cleaned
+    }
+
+    /** 단일 곡 제목 강제 다시 번역 (기존 캐시 무효화 후 재요청) */
+    suspend fun forceRetranslateSong(
+        context: Context,
+        http: OkHttpClient,
+        translator: LyricsTranslator,
+        song: Song,
+        targetLang: String,
+        clearManual: Boolean = true,
+    ): String? = withContext(Dispatchers.IO) {
+        val shown = SongVersions.shownOf(song)
+        ensureLoaded(context)
+        if (clearManual && manualCache.remove(shown.id) != null) {
+            persistManualToDisk(context)
+        }
+        if (clearManual && song.id != shown.id && manualCache.remove(song.id) != null) {
+            persistManualToDisk(context)
+        }
+        clearAutoCacheForSong(shown.id)
+        if (song.id != shown.id) clearAutoCacheForSong(song.id)
+
+        val rawTitle = shown.title.trim()
+        if (rawTitle.isBlank()) return@withContext null
+
+        val (cleaned, anySucceeded) = translateSingleFresh(
+            context = context,
+            http = http,
+            translator = translator,
+            song = shown,
+            targetLang = targetLang,
+            useFreshGoogle = true,
+            temperature = 0.4,
+        )
+        if (anySucceeded) {
+            val stored = cleaned ?: SAME_LANG_SENTINEL
+            memoryCache[buildPlayerKey(context, shown, targetLang)] = stored
+            memoryCache[baseKey(shown, targetLang)] = stored
+            persistAutoToDisk(context)
+        }
+        cacheVersion.value += 1
+        cleaned
+    }
+
+    /** 단일 곡 다시 번역을 백그라운드에서 실행하고 결과를 토스트로 안내 */
+    fun launchSongRetranslate(
+        context: Context,
+        http: OkHttpClient,
+        translator: LyricsTranslator,
+        song: Song,
+        targetLang: String,
+    ) {
+        val appCtx = context.applicationContext
+        if (!CustomSettings.isTitleTranslationEnabled(appCtx)) {
+            CustomSettings.setTitleTranslationEnabled(appCtx, true)
+        }
+        showToast(appCtx, "곡명을 다시 번역하는 중...")
+        batchScope.launch {
+            val res = runCatching {
+                forceRetranslateSong(appCtx, http, translator, song, targetLang, clearManual = true)
+            }.getOrNull()
+            if (!res.isNullOrBlank()) {
+                showToast(appCtx, "번역 완료: $res")
+            } else {
+                showToast(appCtx, "번역할 내용이 없거나 번역을 가져오지 못했습니다.")
+            }
+        }
+    }
+
+    /** AI 배치 곡명 번역 (최대 25곡을 JSON 1회 호출로 자연스럽게 번역) */
+    private suspend fun translateChunkWithAi(
+        context: Context,
+        http: OkHttpClient,
+        songs: List<Song>,
+        targetLang: String,
+    ): Map<Int, String?>? {
+        if (!CustomTranslationManager.isAiTranslationEnabled(context)) return null
+        val aiCfg = AiTranslationConfigStore.getConfig(context)
+        if (aiCfg.apiKey.isBlank()) return null
+
+        val langName = targetLanguageName(targetLang)
+        val systemPrompt = """You translate song titles naturally into $langName.
+Return ONLY a valid JSON object mapping each string index ("0", "1", ...) to its translated title in $langName.
+Rules:
+- Keep natural music-title nuance and poetic meaning.
+- No explanations, no markdown, no extra keys.
+- If a title is already in $langName or is a pure proper noun with no meaningful translation, return the original title as-is."""
+        val inputObj = JSONObject()
+        songs.forEachIndexed { idx, s ->
+            val label = if (s.artistText.isNotBlank()) "${s.title.trim()} (${s.artistText.trim()})" else s.title.trim()
+            inputObj.put(idx.toString(), label)
+        }
+        return runCatching {
+            val raw = AiLyricsTranslator.generateText(
+                http = http,
+                config = aiCfg,
+                systemPrompt = systemPrompt,
+                userContent = inputObj.toString(),
+                temperature = 0.35,
+                maxTokens = if (aiCfg.provider == AiProvider.GEMINI) 4096 else 2048,
+                jsonOutput = true,
+            )
+            val start = raw.indexOf('{')
+            val end = raw.lastIndexOf('}')
+            if (start < 0 || end <= start) error("No JSON object in AI batch title response")
+            val json = JSONObject(raw.substring(start, end + 1))
+            val out = HashMap<Int, String?>(songs.size)
+            songs.forEachIndexed { idx, s ->
+                val rawTitle = s.title.trim()
+                val tr = json.optString(idx.toString(), "")
+                    .trim()
+                    .trim('"', '\'', '「', '」', '『', '』')
+                    .trim()
+                out[idx] = tr.takeIf { it.isNotBlank() && !it.equals(rawTitle, ignoreCase = true) }
+            }
+            out
+        }.onFailure { e ->
+            if (e is CancellationException) throw e
+            Log.w(TAG, "AI playlist batch title translation failed: $e")
+        }.getOrNull()
+    }
+
+    /** 플레이리스트 전체 곡 제목 다시 번역 (수동 입력한 곡은 유지하고 나머지 곡을 배치 재번역) */
+    fun launchPlaylistRetranslate(
+        context: Context,
+        http: OkHttpClient,
+        translator: LyricsTranslator,
+        songs: List<Song>,
+        targetLang: String,
+    ) {
+        val appCtx = context.applicationContext
+        if (!CustomSettings.isTitleTranslationEnabled(appCtx)) {
+            CustomSettings.setTitleTranslationEnabled(appCtx, true)
+        }
+        val targets = songs
+            .map { SongVersions.shownOf(it) }
+            .distinctBy { it.id }
+            .filter { s ->
+                val raw = s.title.trim()
+                raw.isNotBlank() &&
+                    getManualTranslation(appCtx, s.id) == null &&
+                    !alreadyInTargetLanguage(raw, targetLang)
+            }
+        if (targets.isEmpty()) {
+            showToast(appCtx, "다시 번역할 외국어 곡 제목이 없습니다.")
+            return
+        }
+        showToast(appCtx, "${targets.size}곡 제목을 다시 번역합니다...")
+
+        batchScope.launch {
+            ensureLoaded(appCtx)
+            targets.forEach { clearAutoCacheForSong(it.id) }
+            cacheVersion.value += 1
+
+            var translatedCount = 0
+            val chunks = targets.chunked(LIST_BATCH_MAX_SIZE)
+            for (chunk in chunks) {
+                val aiMap = translateChunkWithAi(appCtx, http, chunk, targetLang)
+                if (aiMap != null) {
+                    chunk.forEachIndexed { idx, s ->
+                        val cleaned = aiMap[idx]
+                        val stored = cleaned ?: SAME_LANG_SENTINEL
+                        memoryCache[buildPlayerKey(appCtx, s, targetLang)] = stored
+                        memoryCache[baseKey(s, targetLang)] = stored
+                        if (cleaned != null) translatedCount++
+                    }
+                    persistAutoToDisk(appCtx)
+                    cacheVersion.value += 1
+                } else {
+                    val uniqueTitles = chunk.map { it.title.trim() }.distinct()
+                    val googleLines = runCatching {
+                        translateGoogleFresh(http, uniqueTitles, targetLang)
+                    }.onFailure { e ->
+                        if (e is CancellationException) throw e
+                        Log.w(TAG, "Playlist Google retranslate chunk failed: $e")
+                    }.getOrNull()
+
+                    if (googleLines != null) {
+                        val map = HashMap<String, String?>(uniqueTitles.size)
+                        uniqueTitles.forEachIndexed { i, orig ->
+                            val tr = googleLines.getOrNull(i)?.trim()
+                            map[orig] = tr?.takeIf { it.isNotBlank() && !it.equals(orig, ignoreCase = true) }
+                        }
+                        chunk.forEach { s ->
+                            val cleaned = map[s.title.trim()]
+                            val stored = cleaned ?: SAME_LANG_SENTINEL
+                            memoryCache[buildPlayerKey(appCtx, s, targetLang)] = stored
+                            memoryCache[baseKey(s, targetLang)] = stored
+                            if (cleaned != null) translatedCount++
+                        }
+                        persistAutoToDisk(appCtx)
+                        cacheVersion.value += 1
+                    }
+                }
+            }
+            showToast(appCtx, "${translatedCount}곡 제목 다시 번역 완료")
+        }
     }
 
     /** 플레이리스트/곡 목록용 고속 배치 번역 큐 등록 */
@@ -297,7 +669,7 @@ Rules:
         val key = baseKey(song, targetLang)
         val appContext = context.applicationContext
         synchronized(queueLock) {
-            if (memoryCache.containsKey(key) || key in inFlightKeys || pendingQueue.containsKey(key)) return
+            if (manualCache.containsKey(song.id) || memoryCache.containsKey(key) || key in inFlightKeys || pendingQueue.containsKey(key)) return
             pendingQueue[key] = PendingTitle(key, rawTitle, targetLang)
             if (flushJob == null || flushJob?.isActive != true) {
                 flushJob = batchScope.launch {
@@ -351,7 +723,7 @@ Rules:
                     val cleaned = titleToTranslated[item.rawTitle]
                     memoryCache[item.baseKey] = cleaned ?: SAME_LANG_SENTINEL
                 }
-                persistToDisk(appContext)
+                persistAutoToDisk(appContext)
                 synchronized(queueLock) {
                     batch.forEach { inFlightKeys.remove(it.baseKey) }
                 }
@@ -377,7 +749,7 @@ Rules:
         else -> code
     }
 
-    /** 재생화면용 곡명 번역 (AI 설정 시 AI 우선, 즉시 캐시 선표시 후 업그레이드) */
+    /** 재생화면용 곡명 번역 (수동 입력 최우선, 저장된 캐시 즉시 표시, 변경 시 실시간 반영) */
     @Composable
     fun rememberTranslatedTitle(song: Song): String? {
         val enabled = CustomSettings.rememberTitleTranslationEnabled()
@@ -394,23 +766,28 @@ Rules:
         }
 
         LaunchedEffect(song.id, song.title, targetLang, configKey) {
+            ensureLoaded(context)
             if (hasPlayerCacheEntry(context, song, targetLang)) {
                 translated = getBestCached(context, song, targetLang)
-                return@LaunchedEffect
+            } else {
+                translated = translateTitle(
+                    context = context,
+                    http = c.http,
+                    translator = c.translator,
+                    song = song,
+                    targetLang = targetLang,
+                )
             }
-            translated = translateTitle(
-                context = context,
-                http = c.http,
-                translator = c.translator,
-                song = song,
-                targetLang = targetLang,
-            )
+            cacheVersion.collect {
+                val updated = getBestCached(context, song, targetLang)
+                if (updated != translated) translated = updated
+            }
         }
 
         return translated
     }
 
-    /** 플레이리스트·곡 목록용 고속 배치 곡명 번역 (0ms 캐시 히트 + 120ms 배치 Google 번역) */
+    /** 플레이리스트·곡 목록용 고속 배치 곡명 번역 (수동 입력/저장 캐시 0ms 표시 + 120ms 배치 Google 번역) */
     @Composable
     fun rememberListTranslatedTitle(song: Song): String? {
         val enabled = CustomSettings.rememberTitleTranslationEnabled()
@@ -421,7 +798,6 @@ Rules:
         val settings = LocalAppSettings.current
         val targetLang = settings.lyrics.translateTo.ifBlank { defaultTranslateTarget() }
         val rawTitle = song.title.trim()
-        if (alreadyInTargetLanguage(rawTitle, targetLang)) return null
 
         var translated by remember(song.id, rawTitle, targetLang) {
             mutableStateOf(getBestCached(context, song, targetLang))
@@ -431,7 +807,8 @@ Rules:
             ensureLoaded(context)
             val cached = getBestCached(context, song, targetLang)
             if (cached != translated) translated = cached
-            if (!hasAnyCacheEntry(context, song, targetLang)) {
+            val hasManual = manualCache.containsKey(song.id)
+            if (!hasManual && !alreadyInTargetLanguage(rawTitle, targetLang) && !hasAnyCacheEntry(context, song, targetLang)) {
                 enqueueListTranslation(context, c.translator, song, rawTitle, targetLang)
             }
             cacheVersion.collect {
@@ -441,5 +818,161 @@ Rules:
         }
 
         return translated
+    }
+}
+
+/**
+ * 곡별 번역 제목 직접 입력 및 다시 번역 바텀시트.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TranslatedTitleEditSheet(
+    song: Song,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val c = LocalContainer.current
+    val settings = LocalAppSettings.current
+    val targetLang = settings.lyrics.translateTo.ifBlank { defaultTranslateTarget() }
+    val shown = remember(song) { SongVersions.shownOf(song) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+
+    val existingManual = remember(shown.id) { CustomTitleTranslator.getManualTranslation(context, shown.id) }
+    val initialText = remember(shown.id, targetLang) {
+        existingManual ?: CustomTitleTranslator.getBestCached(context, shown, targetLang).orEmpty()
+    }
+    var text by remember(shown.id) { mutableStateOf(initialText) }
+    var retranslating by remember { mutableStateOf(false) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "번역 제목 편집",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = shown.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (shown.artistText.isNotBlank()) {
+                    Text(
+                        text = shown.artistText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = "직접 입력한 제목은 영구 저장되어 재생화면과 플레이리스트에 우선 표시됩니다.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text("번역 제목") },
+                placeholder = { Text("원하는 번역 제목을 직접 입력하세요") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    enabled = !retranslating,
+                    onClick = {
+                        retranslating = true
+                        scope.launch {
+                            if (!CustomSettings.isTitleTranslationEnabled(context)) {
+                                CustomSettings.setTitleTranslationEnabled(context, true)
+                            }
+                            val fresh = runCatching {
+                                CustomTitleTranslator.forceRetranslateSong(
+                                    context = context,
+                                    http = c.http,
+                                    translator = c.translator,
+                                    song = shown,
+                                    targetLang = targetLang,
+                                    clearManual = true,
+                                )
+                            }.getOrNull()
+                            retranslating = false
+                            if (!fresh.isNullOrBlank()) {
+                                text = fresh
+                                Toast.makeText(context, "다시 번역 완료: $fresh", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "다시 번역을 가져오지 못했습니다.", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                ) {
+                    if (retranslating) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(PrismIcons.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text("다시 번역")
+                }
+
+                if (existingManual != null) {
+                    TextButton(
+                        enabled = !retranslating,
+                        onClick = {
+                            CustomTitleTranslator.setManualTranslation(context, shown.id, null)
+                            Toast.makeText(context, "직접 입력을 초기화했습니다.", Toast.LENGTH_SHORT).show()
+                            onDismiss()
+                        },
+                    ) {
+                        Text("초기화")
+                    }
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                Button(
+                    enabled = !retranslating,
+                    onClick = {
+                        if (!CustomSettings.isTitleTranslationEnabled(context)) {
+                            CustomSettings.setTitleTranslationEnabled(context, true)
+                        }
+                        val trimmed = text.trim()
+                        CustomTitleTranslator.setManualTranslation(context, shown.id, trimmed.ifBlank { null })
+                        Toast.makeText(
+                            context,
+                            if (trimmed.isNotBlank()) "번역 제목을 저장했습니다." else "직접 입력을 해제했습니다.",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                        onDismiss()
+                    },
+                ) {
+                    Text("저장")
+                }
+            }
+        }
     }
 }

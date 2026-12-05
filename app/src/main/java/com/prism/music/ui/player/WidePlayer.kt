@@ -420,7 +420,7 @@ internal fun PlayerCredits(song: Song, onMore: () -> Unit, onCollapse: () -> Uni
         Spacer(Modifier.height(10.dp))
         val isLiked = song.id in liked
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -430,6 +430,7 @@ internal fun PlayerCredits(song: Song, onMore: () -> Unit, onCollapse: () -> Uni
                     label = tr(R.string.widget_like),
                     contentDescription = if (isLiked) tr(R.string.remove_from_liked) else tr(R.string.widget_like),
                     active = isLiked,
+                    modifier = Modifier.weight(1f),
                     onClick = { c.library.toggleLike(song) },
                 )
             }
@@ -438,14 +439,16 @@ internal fun PlayerCredits(song: Song, onMore: () -> Unit, onCollapse: () -> Uni
                     icon = com.prism.music.custom.CustomCommentIcons.Comment,
                     label = "댓글",
                     contentDescription = "유튜브 댓글",
+                    modifier = Modifier.weight(1f),
                     onClick = onComments,
                 )
             }
             if (settings.showsMenuButton(wide = true)) {
                 PlayerQuickPill(
                     icon = PrismIcons.More,
-                    label = null,
+                    label = "옵션",
                     contentDescription = tr(R.string.song_options),
+                    modifier = Modifier.weight(1f),
                     onClick = onMore,
                 )
             }
