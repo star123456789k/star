@@ -433,11 +433,8 @@ fun PlayerScrubber(positionMs: Long, durationMs: Long, centerLabel: @Composable 
     // The song's length or the time left (#82): tapping the time switches, and it stays that way.
     val showLength = LocalAppSettings.current.showTrackLength
     val c = LocalContainer.current
-    // The best part's place on the bar (it's given in the lyrics' timeline, shifted from the song's by the timing offset).
-    val best by c.bestParts.current.collectAsState()
-    val shift by pc.lyricShift.collectAsState()
-    val bestMark = best?.takeIf { it.songId == current?.id && LocalAppSettings.current.bestPartButton }
-        ?.startMs?.let { ((it - shift).toFloat() / duration).takeIf { f -> f in 0.01f..0.99f } }
+    // Highlight ("Best part") marker removed from scrubber.
+    val bestMark: Float? = null
     // Where the crossfade into the next song starts (A6, an option): once it's known, while Crossfade is on.
     val blend by c.mixState.mark.collectAsState()
     val settings = LocalAppSettings.current
@@ -549,6 +546,12 @@ private fun rememberBlendShape(songId: String?, durationMs: Long, ending: com.pr
  */
 @Composable
 fun BoxScope.BestPartChip(): Boolean {
+    return false
+}
+
+@Composable
+@Suppress("unused")
+private fun BoxScope.LegacyBestPartChip(): Boolean {
     val c = LocalContainer.current
     val pc = c.player
     val settings = LocalAppSettings.current

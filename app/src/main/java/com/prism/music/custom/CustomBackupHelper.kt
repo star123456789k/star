@@ -26,6 +26,7 @@ object CustomBackupHelper {
         AiSongAnalyzer.CACHE_DIR_NAME,                 // AiSongAnalyzer (AI 전체 가사 · 노래 해석 캐시)
         CustomTranslationManager.COMMENT_CACHE_DIR_NAME, // CustomTranslationManager (유튜브 댓글 번역 · AI 요약 캐시)
         CustomTitleTranslator.CACHE_DIR_NAME,          // CustomTitleTranslator (곡명 번역 캐시)
+        CustomSongStats.CACHE_DIR_NAME,                // CustomSongStats (좋아요 수 · 음원 재생수 캐시)
         "translations",                                // LyricsTranslator (Google 가사 번역 캐시)
     )
 
@@ -37,6 +38,7 @@ object CustomBackupHelper {
         runCatching { AiSongAnalyzer.clearMemoryCache() }
         runCatching { CustomTranslationManager.reloadFromDisk(context) }
         runCatching { CustomTitleTranslator.reloadFromDisk(context) }
+        runCatching { CustomSongStats.reloadFromDisk(context) }
         runCatching { CustomSettings.reload(context) }
         runCatching { AiTranslationConfigStore.init(context) }
         runCatching { FloatingLyricsSettings.reload(context) }

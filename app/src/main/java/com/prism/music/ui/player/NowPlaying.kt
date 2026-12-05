@@ -401,7 +401,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         opened = lyricsOpen || settings.immersivePlayer || showProviders || layout == com.prism.music.data.prefs.PlayerLayout.LYRICS || (videoMode && (fullscreenVideo || sidewaysFull) && !inPip)
     )
     // With the lyrics in, the best part can start where a line does (or come from the chorus, without a heat curve).
-    LaunchedEffect(song.id, lyricsState.lyrics) { if (lyricsState.lyrics?.synced == true) c.bestParts.refine(song) }
+    // Highlight (BestPart) feature removed.
     // The playhead is read only where it's shown (the scrubber), so the player isn't recomposed as the song plays.
     val position = rememberPositionState(fast = false, hold = covered)
     val pastStart by remember { derivedStateOf { position.value > 3000 } }
@@ -856,8 +856,6 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         ) { showActions = false }
         if (showSleep) SleepTimerDialog { showSleep = false }
         if (showTiming) LyricsTimingSheet { showTiming = false }
-        // Held Best part button, or ⋯ → Your best part.
-        if (BestPartEditor.open) BestPartSheet { BestPartEditor.open = false }
         if (showOutputs) {
             val profile by c.account.profile.collectAsState()
             val name = (profile?.name ?: settings.accountName).trim().split(" ").firstOrNull()?.takeIf { it.isNotBlank() }?.let { tr(R.string.s_phone, it) } ?: tr(R.string.this_phone)
@@ -2308,15 +2306,6 @@ private fun PlayerQuickPillRow(
                 onClick = onToggleLike,
             )
         }
-        if (showComments) {
-            PlayerQuickPill(
-                icon = com.prism.music.custom.CustomCommentIcons.Comment,
-                label = "댓글",
-                contentDescription = "유튜브 댓글",
-                modifier = Modifier.weight(1f),
-                onClick = onComments,
-            )
-        }
         if (showPlaylist) {
             PlayerQuickPill(
                 icon = PrismIcons.PlaylistAdd,
@@ -2324,6 +2313,15 @@ private fun PlayerQuickPillRow(
                 contentDescription = tr(R.string.add_to_playlist),
                 modifier = Modifier.weight(1f),
                 onClick = onAddToPlaylist,
+            )
+        }
+        if (showComments) {
+            PlayerQuickPill(
+                icon = com.prism.music.custom.CustomCommentIcons.Comment,
+                label = "댓글",
+                contentDescription = "유튜브 댓글",
+                modifier = Modifier.weight(1f),
+                onClick = onComments,
             )
         }
         if (showMore) {

@@ -282,11 +282,7 @@ fun PlayerOptionsSheet(
     put(MenuAction.IMMERSIVE, ActionItem(PrismIcons.Fullscreen, tr(R.string.immersive_mode), value = if (immersive) tr(R.string.on_2) else null, active = immersive) { c.settings.setImmersivePlayer(!immersive) })
     if (!local) put(MenuAction.VIDEO_DOWNLOAD, com.prism.music.ui.components.videoDownloadAction(song, videos[song.id]))
     if (!local) put(MenuAction.LISTEN_TOGETHER, ActionItem(PrismIcons.Groups, tr(R.string.listen_together), value = if (inSession) tr(R.string.on_2) else null, active = inSession) { onCollapse(); nav.go(Routes.TOGETHER) })
-    // Where Best part takes you in this song (also: hold the Best part button).
-    if (!song.isLive) put(
-        MenuAction.BEST_PART,
-        ActionItem(PrismIcons.Flame, tr(R.string.your_best_part), value = c.bestParts.mine(song.id)?.let { "%d:%02d".format(it / 60_000, it / 1000 % 60) }) { BestPartEditor.open = true },
-    )
+    // Highlight (BestPart) option removed.
     // Which video the song's loop comes from: offered for every song while Canvas uses music videos, also one with no
     // loop yet (the listener may know a video Prism didn't find or wouldn't take).
     val canvasPrefs = settings.behavior.canvas
@@ -582,7 +578,7 @@ fun MenuEditorContent(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
         ) else QuickActions(tiles.map { a -> ActionItem(menuIcon(a), menuLabel(a)) { onTiles(tiles - a) } }) { it.onClick() }
         MenuGroup.entries.forEach { g ->
-            val actions = MenuAction.entries.filter { it != MenuAction.SING && it.group == g && (!it.fromPlayer || (it.foldable && it in fromPlayer)) }
+            val actions = MenuAction.entries.filter { it != MenuAction.SING && it != MenuAction.BEST_PART && it.group == g && (!it.fromPlayer || (it.foldable && it in fromPlayer)) }
             Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp)) {
                 Eyebrow(g.label, Modifier.padding(start = 8.dp, bottom = 8.dp))
                 Column(Modifier.fillMaxWidth().pane(LocalUi.current.card)) {

@@ -1047,7 +1047,7 @@ fun AppSettings.shows(part: PlayerPart): Boolean = when (part) {
     PlayerPart.LYRIC_LINE -> lyrics.onPlayer
     PlayerPart.TIMES -> player.times != PlayerTimes.NONE
     PlayerPart.QUALITY -> showQuality
-    PlayerPart.BEST_PART -> bestPartButton
+    PlayerPart.BEST_PART -> false
     PlayerPart.SHUFFLE_REPEAT -> player.shuffleRepeat
     // With Prism's own volume the slider is the only way to change it: shown whatever a Look says (a Look applied
     // after picking it could hide it, and then it couldn't be brought back: canHide below).
@@ -1810,8 +1810,8 @@ data class AppSettings(
     val showQuality: Boolean = true,
     /** Videos played as songs get a square cover: the thumbnail's black bars trimmed and its middle cut square (#92). */
     val squareVideoCovers: Boolean = true,
-    /** A "Best part" button by the scrubber in a song's first seconds, to skip to its most replayed stretch. */
-    val bestPartButton: Boolean = true,
+    /** Highlight ("Best part") feature disabled. */
+    val bestPartButton: Boolean = false,
     /** The Song / Video switch on the player. Off, the player stays audio only. */
     val showVideoSwitch: Boolean = true,
     /** Holding previous / next seeks back / forward this many seconds, again every moment it's held (0 = off). */

@@ -708,7 +708,9 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
         )
     }
     var coverSheet by remember { mutableStateOf(false) }
+    var showPreprocessSheet by remember { mutableStateOf(false) }
     if (coverSheet && coverKey != null) CoverSheet(coverKey, page.title, page.songs) { coverSheet = false }
+    if (showPreprocessSheet) com.prism.music.custom.PlaylistPreprocessSheet { showPreprocessSheet = false }
     var albumCover by remember { mutableStateOf(false) }
     if (albumCover) com.prism.music.ui.components.CoverPickSheet(
         com.prism.music.ui.components.CoverFor.OfAlbum(page.id, page.title, page.thumbnail, c.covers.albumKey(page.id)),
@@ -966,8 +968,9 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                             val from = added
                             songs.forEachIndexed { i, s -> if (s.id !in firstRows) firstRows[s.id] = from + i }
                             itemsIndexed(songs, key = { i, s -> "g:$g:${s.id}:$i" }) { gi, s ->
+                                val albumPlays = if (type == CollectionType.ALBUM) com.prism.music.custom.CustomSongStats.rememberPlayCountText(s) else null
                                 com.prism.music.ui.components.SwipeToQueue(s, Modifier.locatePulse(locate, s.id)) {
-                                    SongRow(s, dim(s), playing = playingRowId == s.id, trailingInfo = null, extraActions = removeAction(s) + skipAction(s), showAlbum = showAlbums, position = gi) {
+                                    SongRow(s, dim(s), playing = playingRowId == s.id, trailingInfo = null, extraActions = removeAction(s) + skipAction(s), showAlbum = showAlbums, position = gi, rightOverride = albumPlays) {
                                         playFrom(songs, s, source.copy(title = "$title · $g"))
                                     }
                                 }
@@ -977,6 +980,7 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                     songRows.grouped = null
                     songRows.start = added
                     itemsIndexed(visible, key = { i, s -> "${s.id}:$i" }) { i, s ->
+                        val albumPlays = if (type == CollectionType.ALBUM) com.prism.music.custom.CustomSongStats.rememberPlayCountText(s) else null
                         Column {
                         // Swipe right: play next; left: add to the queue.
                         com.prism.music.ui.components.SwipeToQueue(s, Modifier.locatePulse(locate, s.id)) {
@@ -988,12 +992,12 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                                 playing = playingRowId == s.id,
                                 // #314: a song playing from one of your own files says so ("MP3 · 320 kbps, from your file").
                                 trailingInfo = if (skippedCount > 0 && type != CollectionType.DOWNLOADS && com.prism.music.download.PlaylistDownloads.isSkipped(s.id, skipped, standIns)) tr(R.string.skipped_in_downloads)
-                                else if (type == CollectionType.ALBUM) formatDuration(s.durationSec)
                                 else if (type == CollectionType.DOWNLOADS && downloads[s.id]?.ownFile != null) tr(R.string.x_from_your_file, downloads[s.id]?.ownFile)
                                 else genreVersion.let { genres[s.id] }?.takeIf { sort == SortMode.GENRE || genreFilter == null && showGenres }?.let { g -> listOfNotNull(s.album?.title?.takeIf { showAlbums }, com.prism.music.data.meta.Genres.shown(g)).joinToString(" • ") },
                                 extraActions = removeAction(s) + skipAction(s) + transitionAction(i),
                                 showAlbum = showAlbums,
                                 position = i,
+                                rightOverride = albumPlays,
                             ) { playFrom(visible, s, source) }
                         }
                         // 1.8.8: this song runs into the next by the listener's own transition.
@@ -1093,14 +1097,7 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                 if (type == CollectionType.ALBUM) add(SheetItem(PrismIcons.Photo, tr(R.string.change_cover)) { albumCover = true })
                 // A holiday mix: pinned to Home on its own, or kept as a Prism playlist (1.8.0).
                 if (type == CollectionType.MIX) com.prism.music.data.seasonal.HolidayMixes.byId(page.id)?.let { addAll(holidayActions(c, context, it)) }
-                if (smartRules != null) {
-                    add(SheetItem(PrismIcons.Edit, tr(R.string.edit_rules)) { editing = true })
-                    add(SheetItem(PrismIcons.PlaylistAdd, tr(R.string.save_a_copy_as_a_playlist)) {
-                        val copy = c.prismLibrary.create(title, songs)
-                        Toast.makeText(context, tr(R.string.saved_as_a_playlist, title), Toast.LENGTH_SHORT).show()
-                        nav.go(com.prism.music.ui.Routes.playlist(copy))
-                    })
-                } else if ((type == CollectionType.PLAYLIST && live.page.owned) || type == CollectionType.PRISM) add(SheetItem(PrismIcons.Edit, tr(R.string.edit_details)) { editing = true })
+                if ((type == CollectionType.PLAYLIST && live.page.owned) || (type == CollectionType.PRISM && smartRules == null)) add(SheetItem(PrismIcons.Edit, tr(R.string.edit_details)) { editing = true })
                 if (canRearrange) add(SheetItem(PrismIcons.SwapVertical, tr(R.string.rearrange_songs)) { startRearranging() })
                 // A sleep or kids' playlist: plays as usual, but doesn't shape recommendations.
                 if (type == CollectionType.PLAYLIST) {
@@ -1122,6 +1119,14 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                     add(SheetItem(PrismIcons.Edit, tr(R.string.rename_tag)) { editing = true })
                     add(SheetItem(PrismIcons.Delete, tr(R.string.delete_tag), danger = true) { deleting = true })
                 }
+                if (songs.isNotEmpty()) add(
+                    SheetItem(com.prism.music.custom.CustomCommentIcons.Sparkle, "전체 곡 AI 사전 처리 (가사·번역·좋아요)") {
+                        if (!com.prism.music.custom.PlaylistAiPreprocessManager.isRunning()) {
+                            com.prism.music.custom.PlaylistAiPreprocessManager.start(context, c, title, songs)
+                        }
+                        showPreprocessSheet = true
+                    },
+                )
                 if (songs.isNotEmpty()) add(
                     SheetItem(PrismIcons.Translate, "전체 곡 제목 다시 번역") {
                         val targetLang = c.settings.current.lyrics.translateTo.ifBlank { com.prism.music.ui.player.defaultTranslateTarget() }
@@ -1161,8 +1166,7 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                 // The page is the tag's by name: the renamed one opens in its place.
                 if (name != page.title) { nav.back(); nav.go(com.prism.music.ui.Routes.tag(name)) }
             }
-        } else if (editing && smartRules != null) com.prism.music.ui.components.SmartEditorSheet(page.id) { editing = false }
-        else if (editing && type == CollectionType.PRISM) EditPlaylistDialog(title, description.orEmpty(), null, onDismiss = { editing = false }) { t, d, _ ->
+        } else if (editing && type == CollectionType.PRISM) EditPlaylistDialog(title, description.orEmpty(), null, onDismiss = { editing = false }) { t, d, _ ->
             editing = false
             c.prismLibrary.rename(page.id, t, d)
             title = t; description = d.ifBlank { null }

@@ -294,13 +294,6 @@ fun PlayerPartsPreview(s: com.prism.music.data.prefs.AppSettings, modifier: Modi
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Spot(PlayerPart.TIMES) { Text("1:12", color = Color.White.copy(alpha = 0.6f), fontSize = tiny) }
                                 Spacer(Modifier.weight(1f))
-                                Spot(PlayerPart.BEST_PART) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(PrismIcons.Flame, null, Modifier.size(11.dp), tint = Color.White.copy(alpha = 0.8f))
-                                        Text(" " + tr(R.string.best_part), color = Color.White.copy(alpha = 0.8f), fontSize = tiny, maxLines = 1)
-                                    }
-                                }
-                                Spacer(Modifier.width(6.dp))
                                 Spot(PlayerPart.QUALITY) { Text(tr(R.string.sample_stream_quality), color = Color.White.copy(alpha = 0.6f), fontSize = tiny, maxLines = 1) }
                                 // With Crossfade on: the mark where the next song comes in.
                                 if (s.mix.on) {

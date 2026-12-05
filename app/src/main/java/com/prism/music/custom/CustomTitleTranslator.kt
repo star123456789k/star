@@ -268,6 +268,15 @@ object CustomTitleTranslator {
             memoryCache.containsKey(legacyGoogleKey(song, targetLang))
     }
 
+    fun isPlayerTranslated(context: Context, song: Song, targetLang: String): Boolean {
+        val rawTitle = song.title.trim()
+        if (rawTitle.isBlank()) return true
+        ensureLoaded(context)
+        if (manualCache.containsKey(song.id)) return true
+        if (alreadyInTargetLanguage(rawTitle, targetLang)) return true
+        return hasPlayerCacheEntry(context, song, targetLang)
+    }
+
     private fun hasPlayerCacheEntry(context: Context, song: Song, targetLang: String): Boolean {
         ensureLoaded(context)
         if (manualCache.containsKey(song.id)) return true

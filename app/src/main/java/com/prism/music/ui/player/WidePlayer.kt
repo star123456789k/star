@@ -438,15 +438,6 @@ internal fun PlayerCredits(song: Song, onMore: () -> Unit, onCollapse: () -> Uni
                     onClick = { c.library.toggleLike(song) },
                 )
             }
-            if (!song.isLocal && !song.isRss) {
-                PlayerQuickPill(
-                    icon = com.prism.music.custom.CustomCommentIcons.Comment,
-                    label = "댓글",
-                    contentDescription = "유튜브 댓글",
-                    modifier = Modifier.weight(1f),
-                    onClick = onComments,
-                )
-            }
             if (!song.isRss) {
                 PlayerQuickPill(
                     icon = PrismIcons.PlaylistAdd,
@@ -454,6 +445,15 @@ internal fun PlayerCredits(song: Song, onMore: () -> Unit, onCollapse: () -> Uni
                     contentDescription = tr(R.string.add_to_playlist),
                     modifier = Modifier.weight(1f),
                     onClick = { pickPlaylist = true },
+                )
+            }
+            if (!song.isLocal && !song.isRss) {
+                PlayerQuickPill(
+                    icon = com.prism.music.custom.CustomCommentIcons.Comment,
+                    label = "댓글",
+                    contentDescription = "유튜브 댓글",
+                    modifier = Modifier.weight(1f),
+                    onClick = onComments,
                 )
             }
             if (settings.showsMenuButton(wide = true)) {

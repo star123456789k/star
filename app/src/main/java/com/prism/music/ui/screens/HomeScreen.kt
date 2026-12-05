@@ -489,10 +489,16 @@ fun HomeScreen(bottomPadding: androidx.compose.ui.unit.Dp) {
                             if (com.prism.music.ui.tour.TourAnchors.running) com.prism.music.ui.tour.FirstSteps.QuickPick(
                                 com.prism.music.ui.tour.FirstSteps.firstShown(settings.behavior.explicitContent, if (online) pickSongs else offlinePicks),
                             )
-                            if (!online) { if (offlinePicks.isNotEmpty()) SongSection(cfg, cfg.titled(tr(R.string.quick_picks)), tr(R.string.ready_offline), offlinePicks, snap = true, firstAnchor = firstPick) }
+                            val pickPlays = remember(picks) {
+                                picks?.items?.filterIsInstance<SongItem>()?.also {
+                                    com.prism.music.custom.CustomSongStats.seedPlayCounts(it)
+                                }?.mapNotNull { item -> item.plays?.let { item.song.id to it } }?.toMap().orEmpty()
+                            }
+                            if (!online) { if (offlinePicks.isNotEmpty()) SongSection(cfg, cfg.titled(tr(R.string.quick_picks)), tr(R.string.ready_offline), offlinePicks, snap = true, firstAnchor = firstPick, showPlayCount = true, playsBySongId = pickPlays) }
                             else if (pickSongs.isNotEmpty()) SongSection(
                                 cfg, cfg.titled(tr(R.string.quick_picks)), picks?.strapline, pickSongs, snap = true, firstAnchor = firstPick,
                                 play = if (settings.quickPicksRadio) { list, i -> c.player.playRadio(list[i]) } else null,
+                                showPlayCount = true, playsBySongId = pickPlays,
                             )
                         }
                         HomeSections.RECENT -> {
@@ -995,6 +1001,8 @@ internal fun SongSection(
     play: ((List<Song>, Int) -> Unit)? = null,
     /** The coach's mark on the first song (Quick picks, List and Grid). */
     firstAnchor: com.prism.music.ui.tour.TourAnchor? = null,
+    showPlayCount: Boolean = false,
+    playsBySongId: Map<String, Long> = emptyMap(),
     onMore: (() -> Unit)? = null,
 ) {
     val c = LocalContainer.current
@@ -1031,7 +1039,12 @@ internal fun SongSection(
             ) {
                 items(songs.size) { i ->
                     // The song playing is marked, as in a playlist (#242: Quick picks never showed it).
-                    Box(Modifier.width(330.dp).then((if (i == 0) firstAnchor?.mark else null) ?: Modifier)) { SongRow(songs[i], playing = current?.id == songs[i].id) { start(i) } }
+                    val playCount = if (showPlayCount) {
+                        com.prism.music.custom.CustomSongStats.rememberPlayCountText(songs[i], knownPlays = playsBySongId[songs[i].id])
+                    } else null
+                    Box(Modifier.width(330.dp).then((if (i == 0) firstAnchor?.mark else null) ?: Modifier)) {
+                        SongRow(songs[i], playing = current?.id == songs[i].id, rightOverride = playCount) { start(i) }
+                    }
                 }
             }
         }
@@ -1045,10 +1058,15 @@ internal fun SongSection(
 private fun ShelfSection(cfg: HomeSectionConfig, shelf: Shelf, open: (BrowseItem) -> Unit) {
     val nav = LocalNavigator.current
     val more = shelf.moreBrowseId?.let { id -> { ShelfPages.opened[id] = shelf; nav.go(Routes.browse(id, shelf.moreParams, shelf.title)) } }
-    val songs = shelf.items.filterIsInstance<SongItem>().map { it.song }
+    val songItems = shelf.items.filterIsInstance<SongItem>()
+    val songs = songItems.map { it.song }
     // A shelf of song rows (YouTube's own Quick picks in another language, #131) stops on each column as Prism's does.
     if (cfg.style == SectionStyle.LIST && songs.size == shelf.items.size) {
-        SongSection(cfg, cfg.titled(shelf.title), shelf.strapline, songs, snap = shelf.rows, onMore = more)
+        val shelfPlays = remember(songItems) {
+            com.prism.music.custom.CustomSongStats.seedPlayCounts(songItems)
+            songItems.mapNotNull { item -> item.plays?.let { item.song.id to it } }.toMap()
+        }
+        SongSection(cfg, cfg.titled(shelf.title), shelf.strapline, songs, snap = shelf.rows, showPlayCount = shelf.startsRadios, playsBySongId = shelfPlays, onMore = more)
         return
     }
     SectionHeader(cfg.titled(shelf.title), strapline = shelf.strapline, onMore = more)

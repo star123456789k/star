@@ -848,8 +848,6 @@ fun SongActionsSheet(song: Song, extra: List<SheetItem> = emptyList(), onDismiss
         ) { if (dl != null) c.downloads.remove(song.id) else c.downloads.download(song) },
     ).filterNotNull()
     val go = listOfNotNull(
-        // Straight to its most replayed stretch (or its chorus).
-        if (song.isEpisode || song.isLive || guest != null) null else ActionItem(PrismIcons.FlameFilled, tr(R.string.play_from_the_best_part)) { c.player.playFromBestPart(song) },
         song.podcastId?.let { id -> ActionItem(PrismIcons.Podcasts, tr(R.string.go_to_podcast)) { nav.go(Routes.podcast(id)) } },
         if (song.isEpisode && song.id in c.episodes.played.value) ActionItem(PrismIcons.Refresh, tr(R.string.mark_as_unplayed)) { c.episodes.forget(song.id); c.episodes.unmarkPlayed(song.id) }
         else if (song.isEpisode) ActionItem(PrismIcons.DoneAll, tr(R.string.mark_as_played)) { c.episodes.markPlayed(song.id) } else null,
@@ -1012,20 +1010,49 @@ fun PlaylistPicker(songs: List<Song>, what: String, onDismiss: () -> Unit) {
                     // #246: says when it's in there already (or how many of several are).
                     val line = when {
                         has == 0 -> p.subtitle.removePrefix("Playlist • ").takeIf { it.isNotBlank() }
-                        !many -> tr(R.string.already_has_this_song)
-                        has >= ids.distinct().size -> tr(R.string.already_has_all_of_these)
+                        !many -> "${tr(R.string.already_has_this_song)} · 누르면 삭제"
+                        has >= ids.distinct().size -> "${tr(R.string.already_has_all_of_these)} · 누르면 삭제"
                         else -> tr(R.string.already_has_n_of_these, has, ids.distinct().size)
                     }
-                    // L5 (#430): one that has them all already gets its ✓, the others a tick box.
+                    // L5 (#430): one that has them all already gets its ✓, tapping removes them from the playlist.
                     val full = has > 0 && has >= ids.distinct().size
                     PickerRow(
                         c.covers.art(p), p.title, line, has > 0, if (full) tr(R.string.already_in, p.title) else null, p.id,
                         ticked = if (full) null else p.id in ticked,
                         onTick = { ticked = if (p.id in ticked) ticked - p.id else ticked + p.id },
                     ) {
-                        // While some are ticked, a tap ticks too; with none, it adds at once, as before.
+                        // While some are ticked, a tap ticks too; with none, already-added removes and new adds.
                         if (ticked.isNotEmpty()) { if (!full) ticked = if (p.id in ticked) ticked - p.id else ticked + p.id; return@PickerRow }
                         close {
+                            if (full) {
+                                if (com.prism.music.data.PrismLibrary.isPrismList(p.id)) {
+                                    c.prismLibrary.removeAll(p.id, ids.toSet())
+                                    toast(if (many) "${p.title}에서 ${ids.distinct().size}곡 삭제했습니다" else "${p.title}에서 삭제했습니다")
+                                    return@close
+                                }
+                                c.scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                                    val removedOk = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        runCatching {
+                                            val slots = c.ytm.playlistSlots(p.id)
+                                            val pairs = ids.distinct().mapNotNull { v -> slots[v]?.let { v to it } }
+                                            if (pairs.isNotEmpty()) {
+                                                c.ytm.removeAllFromPlaylist(p.id, pairs)
+                                                true
+                                            } else {
+                                                false
+                                            }
+                                        }.getOrDefault(false)
+                                    }
+                                    if (removedOk) {
+                                        com.prism.music.data.PlaylistMembership.noteRemoved(p.id, ids)
+                                        c.library.playlistChanged(p.id)
+                                        toast(if (many) "${p.title}에서 ${ids.distinct().size}곡 삭제했습니다" else "${p.title}에서 삭제했습니다")
+                                    } else {
+                                        toast("${p.title}에서 삭제하지 못했습니다")
+                                    }
+                                }
+                                return@close
+                            }
                             if (com.prism.music.data.PrismLibrary.isPrismList(p.id)) {
                                 val added = c.prismLibrary.add(p.id, songs)
                                 toast(

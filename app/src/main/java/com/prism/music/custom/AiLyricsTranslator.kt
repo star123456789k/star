@@ -35,6 +35,11 @@ object AiLyricsTranslator {
         synchronized(memCache) { memCache.clear() }
     }
 
+    fun hasCached(context: Context, songId: String, targetLang: String, config: AiConfig): Boolean {
+        val key = cacheKey(songId, targetLang, config)
+        return loadFromCache(context, key) != null
+    }
+
     /** 특정 곡의 AI 가사 번역 메모리·디스크 캐시를 삭제해 강제 재번역을 유도합니다. */
     fun clearCacheForSong(context: Context, songId: String) {
         val safeSongId = md5(songId)
