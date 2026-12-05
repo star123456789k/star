@@ -167,7 +167,8 @@ object YouTubeCommentsRepository {
 
         val nextToken = if (topItems.isNotEmpty()) {
             topItems.mapNotNull { it.obj("continuationItemRenderer") }
-                .lastNotNullOfOrNull { extractContinuationToken(it) }
+                .mapNotNull { extractContinuationToken(it) }
+                .lastOrNull()
         } else {
             null
         }
@@ -335,7 +336,8 @@ object YouTubeCommentsRepository {
 
         val nextReplyToken = if (topItems.isNotEmpty()) {
             topItems.mapNotNull { it.obj("continuationItemRenderer") }
-                .lastNotNullOfOrNull { extractContinuationToken(it) }
+                .mapNotNull { extractContinuationToken(it) }
+                .lastOrNull()
         } else {
             res.findAll("continuationItemRenderer").lastOrNull()
                 ?.let { extractContinuationToken(it) }
