@@ -3068,16 +3068,17 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
                     player.seekTo((player.currentPosition + 30_000).coerceAtMost((end - 1_000).coerceAtLeast(0)))
                 }
                 floatingLyricsCommand.customAction -> {
-                    val cur = com.prism.music.custom.FloatingLyricsSettings.get(this)
-                    val hasPerm = com.prism.music.custom.FloatingLyricsSettings.canDrawOverlays(this)
+                    val ctx = this@PlaybackService
+                    val cur = com.prism.music.custom.FloatingLyricsSettings.get(ctx)
+                    val hasPerm = com.prism.music.custom.FloatingLyricsSettings.canDrawOverlays(ctx)
                     if (!cur.enabled || !hasPerm) {
-                        com.prism.music.custom.FloatingLyricsSettings.update(this) { it.copy(enabled = true) }
+                        com.prism.music.custom.FloatingLyricsSettings.update(ctx) { it.copy(enabled = true) }
                         if (!hasPerm) {
-                            runCatching { com.prism.music.ui.lockscreen.LockScreenGate.openPermissionPage(this) }
-                            android.widget.Toast.makeText(this, "다른 앱 위에 표시 권한을 허용해 주세요", android.widget.Toast.LENGTH_SHORT).show()
+                            runCatching { com.prism.music.ui.lockscreen.LockScreenGate.openPermissionPage(ctx) }
+                            android.widget.Toast.makeText(ctx, "다른 앱 위에 표시 권한을 허용해 주세요", android.widget.Toast.LENGTH_SHORT).show()
                         }
                     } else {
-                        com.prism.music.custom.FloatingLyricsSettings.update(this) { it.copy(enabled = false) }
+                        com.prism.music.custom.FloatingLyricsSettings.update(ctx) { it.copy(enabled = false) }
                     }
                     updateButtons()
                 }

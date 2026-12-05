@@ -173,7 +173,7 @@ private fun LyricsSizeQuickButton(onClick: () -> Unit) {
     ) {
         Text(
             "가/A",
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
             color = Color.White,
             maxLines = 1,
         )
