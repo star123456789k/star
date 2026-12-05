@@ -35,14 +35,14 @@ object CustomSettings {
     fun bassStarSpeedMultiplier(level: Int): Float =
         BASS_STAR_SPEED_MULTIPLIERS[level.coerceIn(0, BASS_STAR_SPEED_MULTIPLIERS.lastIndex)]
 
-    const val MIN_BASS_SPECTRUM_HEIGHT = 0.25f
-    const val MAX_BASS_SPECTRUM_HEIGHT = 1.80f
+    const val MIN_BASS_SPECTRUM_HEIGHT = 0.30f
+    const val MAX_BASS_SPECTRUM_HEIGHT = 5.00f
     const val DEFAULT_BASS_SPECTRUM_HEIGHT = 1.00f
 
     const val MELODY_VARIANT_CURRENT = 0
     const val MELODY_VARIANT_BUILD42 = 1
     const val DEFAULT_MELODY_VARIANT = MELODY_VARIANT_CURRENT
-    val MELODY_VARIANT_LABELS = listOf("현재", "빌드 42")
+    val MELODY_VARIANT_LABELS = listOf("와이드 오로라", "간결한 클래식")
 
     const val DEFAULT_STRIP_SCALE = 1.0f
     const val DEFAULT_STRIP_TRANS_SCALE = 0.85f

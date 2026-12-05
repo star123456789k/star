@@ -513,8 +513,8 @@ private fun VisualizerModeQuickCard(
     val speedLabels = com.prism.music.custom.CustomSettings.BASS_STAR_SPEED_LABELS
     val melodyOptions = remember {
         listOf(
-            Triple(com.prism.music.custom.CustomSettings.MELODY_VARIANT_CURRENT, "현재", "와이드 오로라"),
-            Triple(com.prism.music.custom.CustomSettings.MELODY_VARIANT_BUILD42, "빌드 42", "간결한 클래식"),
+            com.prism.music.custom.CustomSettings.MELODY_VARIANT_CURRENT to "와이드 오로라",
+            com.prism.music.custom.CustomSettings.MELODY_VARIANT_BUILD42 to "간결한 클래식",
         )
     }
 
@@ -594,7 +594,7 @@ private fun VisualizerModeQuickCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    melodyOptions.forEach { (variant, title, sub) ->
+                    melodyOptions.forEach { (variant, title) ->
                         val active = melodyVariant == variant
                         Box(
                             modifier = Modifier
@@ -605,7 +605,7 @@ private fun VisualizerModeQuickCard(
                                     else scheme.onSurface.copy(alpha = 0.05f),
                                 )
                                 .border(
-                                    width = if (active) 1.dp else 0.75.dp,
+                                    width = if (active) 1.15.dp else 0.75.dp,
                                     color = if (active) accent.copy(alpha = 0.78f)
                                     else scheme.onSurface.copy(alpha = 0.10f),
                                     shape = speedPillShape,
@@ -616,26 +616,18 @@ private fun VisualizerModeQuickCard(
                                         onSelectMelodyVariant(variant)
                                     }
                                 }
-                                .padding(vertical = 8.dp, horizontal = 6.dp),
+                                .padding(vertical = 11.dp, horizontal = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = title,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (active) scheme.onSurface else scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
-                                Spacer(Modifier.height(1.dp))
-                                Text(
-                                    text = sub,
-                                    fontSize = 10.sp,
-                                    color = if (active) accent else scheme.onSurfaceVariant.copy(alpha = 0.70f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontSize = 13.5.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (active) scheme.onSurface else scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -670,7 +662,7 @@ private fun VisualizerModeQuickCard(
                         onChangeBassSpectrumHeight(kotlin.math.round(raw * 100f) / 100f)
                     },
                     onValueChangeFinished = {
-                        val clean = (kotlin.math.round(heightSlider * 100f) / 100f).let { if (it in 0.97f..1.03f) 1.0f else it }
+                        val clean = (kotlin.math.round(heightSlider * 100f) / 100f).let { if (it in 0.95f..1.05f) 1.0f else it }
                         heightSlider = clean
                         onChangeBassSpectrumHeight(clean)
                     },

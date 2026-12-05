@@ -190,7 +190,7 @@ internal class ReactiveVisualizerState {
     /** 베이스 모드 우주 여행 빛 파티클 속도 배율 (매우 느림 0.35x ~ 초고속 2.25x). */
     @Volatile var bassStarSpeedMultiplier: Float = 1.0f
 
-    /** 베이스 모드 스펙트럼 높이 배율 (25% ~ 180%). */
+    /** 베이스 모드 스펙트럼 높이 배율 (30% ~ 500%). */
     @Volatile var bassSpectrumHeightScale: Float = 1.0f
 
     /** 멜로디 모드 스타일 전환 (false: 현재 와이드·풍성함 / true: 빌드 42 간결 클래식). */
@@ -1543,10 +1543,10 @@ private fun DrawScope.drawBassSolidSpectrum(
     val h = size.height
     val deepAccent = lerp(accent, Color.Black, 0.24f)
     val brightAccent = lerp(accent, Color.White, 0.30f)
-    val hScale = state.bassSpectrumHeightScale.coerceIn(0.25f, 1.80f)
+    val hScale = state.bassSpectrumHeightScale.coerceIn(0.30f, 5.00f)
 
-    // 표지 뒤쪽 화사하고 안정적인 강조색 아우라
-    val coreR = min(w, h) * 0.58f + safeReach * (0.65f + 0.25f * hScale)
+    // 표지 뒤쪽 화사하고 안정적인 강조색 아우라 (높이를 크게 올려도 눈뽕 없도록 아우라 반경은 완만히 제한)
+    val coreR = min(w, h) * 0.58f + safeReach * (0.65f + min(hScale, 2.4f) * 0.24f)
     drawCircle(
         Brush.radialGradient(
             0.48f to accent.copy(alpha = (0.22f + state.bassBounce * 0.22f) * vis),
@@ -1567,7 +1567,7 @@ private fun DrawScope.drawBassSolidSpectrum(
         val sinkPx = if (hScale <= 1.0f) {
             min(safeReach * 0.38f, 9.dp.toPx()) + (1f - hScale) * 3.dp.toPx()
         } else {
-            maxOf(5.dp.toPx(), min(safeReach * 0.36f, 8.5.dp.toPx()) - (hScale - 1f) * 2.5.dp.toPx())
+            maxOf(4.5.dp.toPx(), min(safeReach * 0.36f, 8.5.dp.toPx()) - (hScale - 1f) * 1.4.dp.toPx())
         }
         val baseR = min(w, h) * 0.5f - sinkPx
         val count = ReactiveVisualizerState.BASS_ROUND_POINTS
@@ -1614,7 +1614,7 @@ private fun DrawScope.drawBassSolidSpectrum(
     val baseSinkPx = if (hScale <= 1.0f) {
         min(safeReach * 0.28f, 7.dp.toPx()) + (1f - hScale) * 4.dp.toPx()
     } else {
-        maxOf(4.5.dp.toPx(), min(safeReach * 0.26f, 6.5.dp.toPx()) - (hScale - 1f) * 2.5.dp.toPx())
+        maxOf(4.dp.toPx(), min(safeReach * 0.26f, 6.5.dp.toPx()) - (hScale - 1f) * 1.2.dp.toPx())
     }
     val tuck = (baseSinkPx + 5.dp.toPx()).coerceAtMost(min(w, h) * 0.22f)
 
