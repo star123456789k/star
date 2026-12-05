@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Monochrome themed icon with matching YTM proportions (ring and play triangle knocked out via evenOdd) -->
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M 54,28.1 A 25.9,25.9 0 1,0 54,79.9 A 25.9,25.9 0 1,0 54,28.1 Z M 54,37.175 A 16.825,16.825 0 1,0 54,70.825 A 16.825,16.825 0 1,0 54,37.175 Z M 54,38.925 A 15.075,15.075 0 1,0 54,69.075 A 15.075,15.075 0 1,0 54,38.925 Z M 49.25,46.45 L 61.95,54 L 49.25,61.55 Z" />
+</vector>

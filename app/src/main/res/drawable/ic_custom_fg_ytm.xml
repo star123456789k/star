@@ -4,17 +4,17 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Center Red Circular Disc -->
+    <!-- Official YouTube Music crimson-red circular disc (r = 25.9dp on 108dp adaptive canvas) -->
     <path
-        android:pathData="M 54,24 A 30,30 0 1,0 54.01,24 Z"
-        android:fillColor="#FFFF0000" />
-    <!-- Inner concentric ring -->
+        android:pathData="M 54,28.1 A 25.9,25.9 0 1,0 54,79.9 A 25.9,25.9 0 1,0 54,28.1 Z"
+        android:fillColor="#FFFF0033" />
+    <!-- Inner white concentric ring (r = 15.95dp, stroke = 1.75dp) -->
     <path
-        android:pathData="M 54,34 A 20,20 0 1,0 54.01,34 Z"
+        android:pathData="M 54,38.05 A 15.95,15.95 0 1,0 54,69.95 A 15.95,15.95 0 1,0 54,38.05 Z"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2.4" />
-    <!-- Center play triangle -->
+        android:strokeWidth="1.75" />
+    <!-- Center white play triangle (optically centered inside inner ring) -->
     <path
-        android:pathData="M 50,47 L 61,54 L 50,61 Z"
+        android:pathData="M 49.25,46.45 L 61.95,54 L 49.25,61.55 Z"
         android:fillColor="#FFFFFFFF" />
 </vector>
