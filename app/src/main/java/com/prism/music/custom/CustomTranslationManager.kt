@@ -1,6 +1,8 @@
 package com.prism.music.custom
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.runtime.Composable
@@ -8,11 +10,16 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import com.prism.music.data.SongVersions
 import com.prism.music.data.lyrics.LyricsTranslator
+import com.prism.music.data.model.Song
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.json.JSONObject
@@ -35,10 +42,25 @@ object CustomTranslationManager {
     private val commentSummaryCache = java.util.concurrent.ConcurrentHashMap<String, CommentSummaryResult>()
     private val _lyricsRetranslateFlow = MutableStateFlow(0)
     val lyricsRetranslateFlow: StateFlow<Int> get() = _lyricsRetranslateFlow
+    private val _refiningSongs = MutableStateFlow<Set<String>>(emptySet())
+    val refiningSongs: StateFlow<Set<String>> get() = _refiningSongs
+    private val refineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val diskLock = Any()
 
     @Composable
     fun rememberLyricsRetranslateVersion(): Int = _lyricsRetranslateFlow.collectAsState().value
+
+    @Composable
+    fun rememberIsRefining(songId: String): Boolean {
+        val set by _refiningSongs.collectAsState()
+        return songId in set
+    }
+
+    /** 캐시가 갱신되었음을 가사 화면·스트립·전체화면·플로팅 가사에 즉시 알립니다. */
+    fun notifyLyricsUpdated() {
+        _lyricsRetranslateFlow.value += 1
+    }
 
     /** 특정 곡의 AI 번역 가사 캐시를 삭제하고 가사 화면·스트립·전체화면·플로팅 가사를 즉시 다시 번역합니다. */
     fun retranslateSongLyrics(context: Context, songId: String) {
@@ -46,6 +68,71 @@ object CustomTranslationManager {
         AiLyricsTranslator.clearCacheForSong(appCtx, songId)
         _lyricsRetranslateFlow.value += 1
         Toast.makeText(appCtx, "AI 가사를 다시 번역하는 중...", Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * 특정 곡의 가사 번역을 음악적 리듬·운율과 문학적 감성을 고려해 AI로 개선합니다.
+     */
+    fun refineSongLyrics(
+        context: Context,
+        http: OkHttpClient,
+        song: Song,
+        lines: List<String>,
+        targetLang: String,
+    ) {
+        val appCtx = context.applicationContext
+        val config = AiTranslationConfigStore.getConfig(appCtx)
+        if (config.apiKey.isBlank()) {
+            mainHandler.post {
+                Toast.makeText(appCtx, "AI API 키를 먼저 설정해 주세요 (설정 → 가사 및 노래 → AI 번역 설정)", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        if (lines.all { it.isBlank() }) {
+            mainHandler.post { Toast.makeText(appCtx, "개선할 가사가 없습니다.", Toast.LENGTH_SHORT).show() }
+            return
+        }
+        if (song.id in _refiningSongs.value) {
+            mainHandler.post { Toast.makeText(appCtx, "이미 가사 번역을 개선하는 중입니다...", Toast.LENGTH_SHORT).show() }
+            return
+        }
+        if (AiTranslationConfigStore.getEngine(appCtx) != TranslationEngine.AI) {
+            AiTranslationConfigStore.setEngine(appCtx, TranslationEngine.AI)
+        }
+
+        _refiningSongs.value = _refiningSongs.value + song.id
+        mainHandler.post {
+            Toast.makeText(appCtx, "AI가 음악적·문학적 감성으로 가사 번역을 개선하는 중...", Toast.LENGTH_SHORT).show()
+        }
+
+        val shown = SongVersions.shownOf(song)
+        refineScope.launch {
+            try {
+                AiLyricsTranslator.refineLyrics(
+                    context = appCtx,
+                    http = http,
+                    songId = song.id,
+                    songTitle = shown.title,
+                    artistName = shown.artistText,
+                    lines = lines,
+                    targetLang = targetLang,
+                    config = config,
+                )
+                notifyLyricsUpdated()
+                mainHandler.post {
+                    Toast.makeText(appCtx, "가사 번역이 문학·음악적으로 개선되었습니다", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val msg = e.message?.take(70) ?: "알 수 없는 오류"
+                mainHandler.post {
+                    Toast.makeText(appCtx, "번역 개선 실패: $msg", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                _refiningSongs.value = _refiningSongs.value - song.id
+            }
+        }
     }
 
     @Volatile

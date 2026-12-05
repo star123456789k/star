@@ -423,8 +423,31 @@ fun PlayerOptionsSheet(
             }
             com.prism.music.custom.CustomTranslationManager.retranslateSongLyrics(context, song.id)
         }
+        val refineLyricsRow = if (song.isEpisode || !aiLyricsEnabled) null else ActionItem(
+            com.prism.music.custom.CustomCommentIcons.Sparkle,
+            "AI 가사 번역 개선 (감성·문학)",
+        ) {
+            if (!settings.lyrics.translate) c.settings.setLyricsTranslate(true)
+            if (!com.prism.music.custom.CustomSettings.isStripTranslationEnabled(context)) {
+                com.prism.music.custom.CustomSettings.setStripTranslationEnabled(context, true)
+            }
+            val targetLang = settings.lyrics.translateTo.ifBlank { defaultTranslateTarget() }
+            c.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val loadedLyrics = runCatching { c.lyrics.savedOnly(song) ?: c.lyrics.auto(song) }.getOrNull()
+                val texts = loadedLyrics?.lines?.map { l ->
+                    if (l.isGap || (l.text.startsWith("[") && l.text.endsWith("]"))) "" else l.text
+                }.orEmpty()
+                if (texts.any { it.isNotBlank() }) {
+                    com.prism.music.custom.CustomTranslationManager.refineSongLyrics(context, c.http, song, texts, targetLang)
+                } else {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        toast("개선할 가사를 찾지 못했습니다")
+                    }
+                }
+            }
+        }
         val editRow = ActionItem(PrismIcons.Edit, tr(R.string.edit_this_menu), keepOpen = true) { editing = true }
-        ActionGroup(null, listOfNotNull(retranslateLyricsRow, editTranslatedTitleRow, retranslateTitleRow, sortArtistRow, settingsRow, editRow)) { runAction(it, close) }
+        ActionGroup(null, listOfNotNull(refineLyricsRow, retranslateLyricsRow, editTranslatedTitleRow, retranslateTitleRow, sortArtistRow, settingsRow, editRow)) { runAction(it, close) }
     }
 }
 

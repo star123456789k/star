@@ -40,6 +40,16 @@ object AiLyricsTranslator {
         return loadFromCache(context, key) != null
     }
 
+    /** 해당 곡의 캐시가 AI 문학·음악적 번역 개선을 완료한 상태인지 확인합니다. */
+    fun isRefinedCached(context: Context, songId: String, targetLang: String, config: AiConfig): Boolean {
+        val key = cacheKey(songId, targetLang, config)
+        val file = getCacheFile(context.applicationContext, key)
+        if (!file.exists()) return false
+        return runCatching {
+            JSONObject(file.readText(Charsets.UTF_8)).optBoolean("refined", false)
+        }.getOrDefault(false)
+    }
+
     /** 특정 곡의 AI 가사 번역 메모리·디스크 캐시를 삭제해 강제 재번역을 유도합니다. */
     fun clearCacheForSong(context: Context, songId: String) {
         val safeSongId = md5(songId)
@@ -119,7 +129,12 @@ object AiLyricsTranslator {
         }.getOrNull()
     }
 
-    private fun saveToCache(context: Context, key: String, translation: LyricsTranslator.Translation) {
+    private fun saveToCache(
+        context: Context,
+        key: String,
+        translation: LyricsTranslator.Translation,
+        refined: Boolean = false,
+    ) {
         synchronized(memCache) {
             memCache[key] = translation
         }
@@ -128,6 +143,7 @@ object AiLyricsTranslator {
             val json = JSONObject().apply {
                 put("from", translation.from ?: "auto")
                 put("to", translation.to)
+                put("refined", refined)
                 val arr = JSONArray()
                 translation.translations.forEach { line ->
                     if (line == null) arr.put(JSONObject.NULL) else arr.put(line)
@@ -301,6 +317,118 @@ Return ONLY a JSON array of objects with "id" (number) and "t" (string translati
 
             // 검증 통과 시 로컬 파일 캐시에 저장
             saveToCache(context, key, result)
+            result
+        }
+    }
+
+    /**
+     * AI 가사 번역 개선 (음악적 리듬·운율 + 문학적 감성·시적 여운 강화).
+     *
+     * 기존 번역 캐시가 있다면 초안(`draft`)으로 함께 전달해 딱딱한 직역이나 번역투를
+     * 노래 가사다운 유려한 시적 표현으로 승화시키며, 결과를 영구 캐시에 덮어써 즉시 반영합니다.
+     */
+    suspend fun refineLyrics(
+        context: Context,
+        http: OkHttpClient,
+        songId: String,
+        songTitle: String,
+        artistName: String,
+        lines: List<String>,
+        targetLang: String,
+        config: AiConfig,
+    ): LyricsTranslator.Translation = withContext(Dispatchers.IO) {
+        val key = cacheKey(songId, targetLang, config)
+        val mutex = inFlightLocks.computeIfAbsent("refine_$key") { Mutex() }
+        mutex.withLock {
+            val existingDraft = loadFromCache(context, key)?.translations
+            val wantedEntries = mutableListOf<Pair<Int, String>>()
+            lines.forEachIndexed { index, line ->
+                val trimmed = line.trim()
+                if (trimmed.isNotBlank() && !(trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+                    wantedEntries.add(index to trimmed)
+                }
+            }
+            if (wantedEntries.isEmpty()) {
+                return@withLock LyricsTranslator.Translation("auto", targetLang, List(lines.size) { null })
+            }
+
+            val client = aiClient(http)
+            val langName = getReadableLang(targetLang)
+            val songMeta = buildString {
+                if (songTitle.isNotBlank()) append("Song Title: $songTitle")
+                if (artistName.isNotBlank()) {
+                    if (isNotEmpty()) append(" | ")
+                    append("Artist: $artistName")
+                }
+            }
+
+            val refineSystemPrompt = """You are an acclaimed lyricist, literary translator, and music director specializing in translating song lyrics into $langName.
+Your task is to REFINE and ELEVATE the translation of the following song lyrics beyond mere literal meaning transfer.
+
+${if (songMeta.isNotBlank()) "Song Context: $songMeta\n" else ""}Guidelines for Musical & Literary Refinement:
+1. Musicality & Rhythm (음악적 요소): Shape each line's cadence, syllable flow, breath phrasing, and natural rhythm so it feels lyrical and singable alongside the melody. Preserve subtle rhyme, assonance, and euphony where natural.
+2. Literary Depth & Emotional Resonance (문학적 감성): Capture poetic metaphors, subtext, emotional nuance, speaker's voice, and lingering imagery. Replace stiff, robotic, or textbook literal translations with evocative, natural $langName poetic phrasing.
+3. Chorus & Motif Consistency (후렴·반복미): When original lines repeat (such as the chorus or hook), refine them into a memorable, consistent, emotionally resonant refrain.
+4. Faithful Essence (원곡 정서 보존): Never invent unrelated ideas or distort the core meaning/emotion of the original lyric.
+5. Complete Translation (누락 금지): Translate ALL lines into natural $langName (including mixed English/foreign phrases). Never leave foreign lines untranslated unless it is a pure proper noun or vocalization like "Oh / La la".
+6. Strict Line Alignment (1:1 줄 매칭): Each input item has an "id", "orig" (original lyric), and optionally "draft" (existing translation to critique and improve). Return ONLY a valid JSON array of objects with exact matching "id" and refined "t":
+[{"id": 0, "t": "..."}, {"id": 1, "t": "..."}]
+Do NOT include explanations, markdown fences, or extra keys."""
+
+            // 일반 곡(65줄 이하)은 전체 정서·후렴 일관성을 위해 한 번에 개선, 매우 긴 곡만 45줄 단위 분할
+            val chunkSize = if (wantedEntries.size <= 65) wantedEntries.size else 45
+            val chunks = wantedEntries.chunked(chunkSize)
+            val resultMap = mutableMapOf<Int, String>()
+
+            for (chunk in chunks) {
+                val inputArray = JSONArray()
+                chunk.forEachIndexed { localId, (origIdx, origText) ->
+                    inputArray.put(JSONObject().apply {
+                        put("id", localId)
+                        put("orig", origText)
+                        val draft = existingDraft?.getOrNull(origIdx)?.trim()
+                        if (!draft.isNullOrBlank()) {
+                            put("draft", draft)
+                        }
+                    })
+                }
+                val userContent = "Refine ALL ${chunk.size} lines below into poetic, musical $langName lyrics (JSON Array):\n$inputArray"
+                val raw = when (config.provider) {
+                    AiProvider.OPENAI -> requestOpenAi(client, config, refineSystemPrompt, userContent, temperature = 0.55, maxTokens = 4096)
+                    AiProvider.GEMINI -> requestGemini(client, config, refineSystemPrompt, userContent, temperature = 0.55, maxTokens = 8192, jsonOutput = true)
+                }
+                val parsedMap = parseTranslatedLines(raw, chunk.size)
+                for (localId in chunk.indices) {
+                    val refined = parsedMap[localId]
+                    if (!refined.isNullOrBlank()) {
+                        resultMap[chunk[localId].first] = refined
+                    }
+                }
+            }
+
+            // 동일 원문 라인 일관성 보완 및 미번역 보강
+            val textToRefined = mutableMapOf<String, String>()
+            for ((origIdx, origText) in wantedEntries) {
+                val r = resultMap[origIdx]
+                if (!r.isNullOrBlank() && !needsTargetRepair(origText, r, targetLang)) {
+                    textToRefined.putIfAbsent(origText.lowercase(), r)
+                }
+            }
+            for ((origIdx, origText) in wantedEntries) {
+                if (resultMap[origIdx].isNullOrBlank()) {
+                    textToRefined[origText.lowercase()]?.let { resultMap[origIdx] = it }
+                        ?: existingDraft?.getOrNull(origIdx)?.takeIf { it.isNotBlank() }?.let { resultMap[origIdx] = it }
+                }
+            }
+
+            val validCount = resultMap.count { !it.value.isNullOrBlank() }
+            if (validCount == 0 || (wantedEntries.size >= 4 && validCount * 2 < wantedEntries.size)) {
+                throw IOException("AI 번역 개선 응답 매핑 실패 (개선된 줄: $validCount/${wantedEntries.size})")
+            }
+
+            val fullTranslations = lines.indices.map { resultMap[it] }
+            val result = LyricsTranslator.Translation("auto", targetLang, fullTranslations)
+            saveToCache(context, key, result, refined = true)
             result
         }
     }

@@ -126,6 +126,7 @@ fun LyricsButtonsRow(
     onLyricsSize: (() -> Unit)? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val c = LocalContainer.current
     val settings = LocalAppSettings.current
     val source = settings.lyrics.sourceButton
     val hasLyrics = !song.isEpisode && state.lines.any { !it.isGap && it.text.isNotBlank() }
@@ -134,15 +135,29 @@ fun LyricsButtonsRow(
     val canRetranslateAi = hasLyrics && settings.lyrics.translate && remember(aiConfigKey) {
         com.prism.music.custom.CustomTranslationManager.isAiTranslationEnabled(context)
     }
+    val refining = com.prism.music.custom.CustomTranslationManager.rememberIsRefining(song.id)
     var localShowAnalysis by remember(song.id) { mutableStateOf(false) }
     if (!source && !canAnalyze && !canRetranslateAi) return
     Row(
         modifier.fillMaxWidth().padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (source) LyricsSourceButton(state, onChangeSource)
+        }
+        if (canRetranslateAi) LyricsRefineButton(refining = refining) {
+            val targetLang = settings.lyrics.translateTo.ifBlank { defaultTranslateTarget() }
+            val texts = state.lines.map { l ->
+                if (l.isGap || (l.text.startsWith("[") && l.text.endsWith("]"))) "" else l.text
+            }
+            com.prism.music.custom.CustomTranslationManager.refineSongLyrics(
+                context = context,
+                http = c.http,
+                song = song,
+                lines = texts,
+                targetLang = targetLang,
+            )
         }
         if (canRetranslateAi) LyricsRetranslateButton {
             com.prism.music.custom.CustomTranslationManager.retranslateSongLyrics(context, song.id)
@@ -161,6 +176,46 @@ fun LyricsButtonsRow(
 }
 
 @Composable
+private fun LyricsRefineButton(refining: Boolean, onClick: () -> Unit) {
+    val shape = LocalUi.current.button
+    val haptics = rememberHaptics()
+    com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+        modifier = Modifier
+            .height(SING_BUTTON)
+            .clip(shape)
+            .clickable(enabled = !refining, onClickLabel = "AI 가사 번역 개선") { haptics.tick(); onClick() },
+        shape = shape,
+        active = refining,
+        elevation = 6.dp,
+        fallbackBg = Color.White.copy(alpha = if (refining) 0.20f else 0.12f),
+        fallbackBorder = Color.White.copy(alpha = if (refining) 0.30f else 0.20f),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (refining) {
+                com.prism.music.ui.components.PrismSpinner(Modifier.size(14.dp), stroke = 1.8.dp)
+            } else {
+                Icon(
+                    imageVector = PrismIcons.Edit,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.92f),
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+            Text(
+                text = if (refining) "개선 중" else "번역 개선",
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White.copy(alpha = 0.92f),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
 private fun LyricsRetranslateButton(onClick: () -> Unit) {
     val shape = LocalUi.current.button
     val haptics = rememberHaptics()
@@ -175,15 +230,15 @@ private fun LyricsRetranslateButton(onClick: () -> Unit) {
         fallbackBorder = Color.White.copy(alpha = 0.20f),
     ) {
         Row(
-            Modifier.padding(horizontal = 12.dp),
+            Modifier.padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(
                 imageVector = PrismIcons.Refresh,
                 contentDescription = null,
                 tint = Color.White.copy(alpha = 0.92f),
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(15.dp),
             )
             Text(
                 text = "다시 번역",
@@ -210,15 +265,15 @@ private fun LyricsAnalyzeButton(onClick: () -> Unit) {
         fallbackBorder = Color.White.copy(alpha = 0.20f),
     ) {
         Row(
-            Modifier.padding(horizontal = 12.dp),
+            Modifier.padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(
                 imageVector = com.prism.music.custom.CustomCommentIcons.Sparkle,
                 contentDescription = null,
                 tint = Color.White.copy(alpha = 0.92f),
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(15.dp),
             )
             Text(
                 text = "해석",

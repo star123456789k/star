@@ -444,19 +444,29 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
         val sorted = when (sort) {
             SortMode.DEFAULT -> filtered
             SortMode.TITLE -> filtered.sortedBy { it.title.lowercase() }
-            SortMode.ARTIST -> filtered.sortedWith(
-                compareBy<Song> { com.prism.music.custom.CustomArtistSortStore.sortKey(context, it) }
-                    .thenBy { it.title.lowercase() }
-            )
+            SortMode.ARTIST -> {
+                val artistCmp: Comparator<Song> = if (sortDirection == com.prism.music.custom.SortDirection.DESCENDING) {
+                    compareByDescending { com.prism.music.custom.CustomArtistSortStore.sortKey(context, it) }
+                } else {
+                    compareBy { com.prism.music.custom.CustomArtistSortStore.sortKey(context, it) }
+                }
+                filtered.sortedWith(
+                    artistCmp
+                        .thenBy { it.album?.title?.trim()?.lowercase()?.ifEmpty { "\uFFFF" } ?: "\uFFFF" }
+                        .thenBy { it.album?.id ?: "" }
+                        .thenBy { it.title.lowercase() }
+                )
+            }
             SortMode.GENRE -> filtered.sortedWith(
                 compareBy<Song> { genres[it.id] ?: "\uFFFF" }
                     .thenBy { com.prism.music.custom.CustomArtistSortStore.sortKey(context, it) }
+                    .thenBy { it.album?.title?.trim()?.lowercase()?.ifEmpty { "\uFFFF" } ?: "\uFFFF" }
             )
             SortMode.DURATION -> filtered.sortedBy { it.durationSec }
             SortMode.ALBUM -> filtered.sortedBy { it.album?.title?.lowercase() ?: "" }
             SortMode.OLDEST -> filtered.asReversed()
         }
-        com.prism.music.custom.CustomPlaylistSort.applyDirection(sorted, sortDirection)
+        if (sort == SortMode.ARTIST) sorted else com.prism.music.custom.CustomPlaylistSort.applyDirection(sorted, sortDirection)
     }
     // The page's own id goes with the queue: exclusions ("leave this playlist out of my taste") and Smart Shuffle's
     // "Add to this playlist" know which playlist is playing.
@@ -714,8 +724,10 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
     }
     var coverSheet by remember { mutableStateOf(false) }
     var showPreprocessSheet by remember { mutableStateOf(false) }
+    var showRefineSheet by remember { mutableStateOf(false) }
     if (coverSheet && coverKey != null) CoverSheet(coverKey, page.title, page.songs) { coverSheet = false }
     if (showPreprocessSheet) com.prism.music.custom.PlaylistPreprocessSheet { showPreprocessSheet = false }
+    if (showRefineSheet) com.prism.music.custom.PlaylistLyricsRefineSheet { showRefineSheet = false }
     var albumCover by remember { mutableStateOf(false) }
     if (albumCover) com.prism.music.ui.components.CoverPickSheet(
         com.prism.music.ui.components.CoverFor.OfAlbum(page.id, page.title, page.thumbnail, c.covers.albumKey(page.id)),
@@ -1138,6 +1150,16 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                             com.prism.music.custom.PlaylistAiPreprocessManager.start(context, c, title, songs)
                         }
                         showPreprocessSheet = true
+                    },
+                )
+                if (songs.isNotEmpty()) add(
+                    SheetItem(com.prism.music.custom.CustomCommentIcons.Sparkle, "전체 곡 가사 번역 개선 (AI 감성·문학)") {
+                        val started = if (com.prism.music.custom.PlaylistLyricsRefineManager.isRunning()) {
+                            true
+                        } else {
+                            com.prism.music.custom.PlaylistLyricsRefineManager.start(context, c, title, songs)
+                        }
+                        if (started) showRefineSheet = true
                     },
                 )
                 if (songs.isNotEmpty()) add(

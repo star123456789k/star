@@ -329,7 +329,12 @@ fun LibraryScreen(bottomPadding: Dp) {
         when (songSort) {
             SongSort.RECENT -> songsBase
             SongSort.TITLE -> songsBase.sortedBy { it.title.lowercase() }
-            SongSort.ARTIST -> songsBase.sortedWith(compareBy<com.prism.music.data.model.Song> { com.prism.music.custom.CustomArtistSortStore.sortKey(libContext, it) }.thenBy { it.album?.title?.lowercase() ?: "" })
+            SongSort.ARTIST -> songsBase.sortedWith(
+                compareBy<com.prism.music.data.model.Song> { com.prism.music.custom.CustomArtistSortStore.sortKey(libContext, it) }
+                    .thenBy { it.album?.title?.trim()?.lowercase()?.ifEmpty { "\uFFFF" } ?: "\uFFFF" }
+                    .thenBy { it.album?.id ?: "" }
+                    .thenBy { it.title.lowercase() }
+            )
             SongSort.ALBUM -> songsBase.sortedWith(compareBy<com.prism.music.data.model.Song> { it.album?.title?.lowercase() ?: "\uFFFF" }.thenBy { it.title.lowercase() })
         }
     }
