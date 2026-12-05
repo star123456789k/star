@@ -20,9 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -52,10 +50,11 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
-import kotlin.math.max
+import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 // ---------------------------------------------------------------------------- 앨범 아트 3색 오로라 팔레트
 
@@ -66,10 +65,10 @@ private val albumThreeCache = object : LinkedHashMap<String, AlbumThreeColors>(0
     override fun removeEldestEntry(eldest: Map.Entry<String, AlbumThreeColors>) = size > 64
 }
 
-private fun tuneAuroraColor(rgb: Int, minLight: Float = 0.34f, maxLight: Float = 0.62f): Color {
+private fun tuneAuroraColor(rgb: Int, minLight: Float = 0.28f, maxLight: Float = 0.52f): Color {
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(rgb, hsl)
-    hsl[1] = (hsl[1] * 1.18f).coerceIn(0.32f, 0.94f)
+    hsl[1] = (hsl[1] * 1.12f).coerceIn(0.30f, 0.86f)
     hsl[2] = hsl[2].coerceIn(minLight, maxLight)
     return Color(ColorUtils.HSLToColor(hsl))
 }
@@ -78,8 +77,8 @@ private fun shiftHue(color: Color, degrees: Float, lightDelta: Float = 0f): Colo
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(color.toArgb(), hsl)
     hsl[0] = (hsl[0] + degrees + 360f) % 360f
-    hsl[1] = hsl[1].coerceIn(0.40f, 0.90f)
-    hsl[2] = (hsl[2] + lightDelta).coerceIn(0.30f, 0.65f)
+    hsl[1] = hsl[1].coerceIn(0.36f, 0.84f)
+    hsl[2] = (hsl[2] + lightDelta).coerceIn(0.26f, 0.54f)
     return Color(ColorUtils.HSLToColor(hsl))
 }
 
@@ -93,8 +92,8 @@ internal fun rememberAlbumThreeColors(url: String?, fallbackAccent: Color): Albu
     val context = LocalContext.current
     val defaultSet = remember(fallbackAccent) {
         AlbumThreeColors(
-            c0 = fallbackAccent,
-            c1 = shiftHue(fallbackAccent, 38f, -0.05f),
+            c0 = tuneAuroraColor(fallbackAccent.toArgb(), 0.30f, 0.50f),
+            c1 = shiftHue(fallbackAccent, 38f, -0.06f),
             c2 = shiftHue(fallbackAccent, -42f, -0.08f),
         )
     }
@@ -124,7 +123,7 @@ internal fun rememberAlbumThreeColors(url: String?, fallbackAccent: Color): Albu
                             hsl[2] > 0.92f -> 0.35f
                             else -> 1f
                         }
-                        kotlin.math.sqrt(sw.population.toFloat()) * (0.28f + hsl[1]) * lightWeight
+                        sqrt(sw.population.toFloat()) * (0.28f + hsl[1]) * lightWeight
                     }
                 val first = swatches.firstOrNull()?.rgb ?: return@runCatching null
                 val h0 = FloatArray(3).also { ColorUtils.colorToHSL(first, it) }[0]
@@ -138,9 +137,9 @@ internal fun rememberAlbumThreeColors(url: String?, fallbackAccent: Color): Albu
                     val h = FloatArray(3).also { ColorUtils.colorToHSL(sw.rgb, it) }
                     h[1] >= 0.14f && hueDelta(h[0], h0) >= 24f && hueDelta(h[0], h1) >= 24f
                 }?.rgb
-                val c0 = tuneAuroraColor(first, 0.38f, 0.62f)
-                val c1 = second?.let { tuneAuroraColor(it, 0.34f, 0.58f) } ?: shiftHue(c0, 36f, -0.04f)
-                val c2 = third?.let { tuneAuroraColor(it, 0.32f, 0.56f) } ?: shiftHue(c0, -40f, -0.06f)
+                val c0 = tuneAuroraColor(first, 0.30f, 0.52f)
+                val c1 = second?.let { tuneAuroraColor(it, 0.28f, 0.50f) } ?: shiftHue(c0, 36f, -0.04f)
+                val c2 = third?.let { tuneAuroraColor(it, 0.26f, 0.48f) } ?: shiftHue(c0, -40f, -0.06f)
                 AlbumThreeColors(c0, c1, c2).also { synchronized(albumThreeCache) { albumThreeCache[url] = it } }
             }.getOrNull()
         }
@@ -155,12 +154,6 @@ internal fun rememberAlbumThreeColors(url: String?, fallbackAccent: Color): Albu
 
 // ---------------------------------------------------------------------------- 120fps 오디오 반응형 상태 컨트롤러
 
-internal class ShockwaveSlot {
-    var active: Boolean = false
-    var progress: Float = 0f
-    var strength: Float = 0f
-}
-
 internal class BokehParticle(
     var x: Float,
     var y: Float,
@@ -169,15 +162,29 @@ internal class BokehParticle(
     val driftX: Float,
     val phase: Float,
     val colorSlot: Int,
+    val depth: Float,
+)
+
+/** 베이스 모드 우주 여행(3D 원근 워프) 흰색 빛 파티클 슬롯 (사전 할당, GC 0). */
+internal class WarpStar(
+    var angle: Float,
+    var radialSpread: Float,
+    var z: Float,
+    var prevZ: Float,
+    var sizeScale: Float,
+    var brightness: Float,
 )
 
 /**
  * 120fps 비주얼라이저 실시간 상태 (Draw Phase 전용 읽기 -> 매 프레임 리컴포지션 0회).
- * - [frameTick]은 오직 `graphicsLayer { ... }`와 `Canvas { ... }` 내부에서만 읽습니다.
+ * - [presence] (0f..1f)로 재생 시작 시 부드럽게 페이드인, 일시정지 시 약 0.7초간 우아하게 페이드아웃됩니다.
  */
 internal class ReactiveVisualizerState {
     val frameTick = mutableLongStateOf(0L)
     val frame = ReactiveAudioFrame(ReactiveAudioEngine.BAND_COUNT)
+
+    /** 0f(완전 정지) ~ 1f(활성). 일시정지/재개 시 부드러운 페이드 전환 담당. */
+    var presence: Float = 0f
 
     // 공통 시간·페이즈
     var auroraTimeSec: Float = 0f
@@ -187,39 +194,58 @@ internal class ReactiveVisualizerState {
     var melodyBreath: Float = 0f
     var melodyHaloRms: Float = 0f
     var melodyShimmer: Float = 0f
-    val bokeh: Array<BokehParticle> = Array(10) { i ->
-        val seed = (i * 0.6180339887f) % 1f
-        val seed2 = ((i * 0.3819660113f) + 0.17f) % 1f
+    val bokeh: Array<BokehParticle> = Array(18) { i ->
+        val seed = (i * 0.6180339887f + 0.13f) % 1f
+        val seed2 = (i * 0.3819660113f + 0.07f) % 1f
+        val depth = 0.45f + (i % 4) * 0.18f
         BokehParticle(
-            x = (0.08f + seed * 0.84f),
-            y = (0.06f + seed2 * 0.82f),
-            radiusFrac = 0.012f + (i % 4) * 0.0065f,
-            speedY = 0.014f + (i % 3) * 0.008f,
-            driftX = 0.018f + (i % 5) * 0.005f,
-            phase = i * 1.15f,
+            x = 0.05f + seed * 0.90f,
+            y = 0.04f + seed2 * 0.92f,
+            radiusFrac = (0.008f + (i % 5) * 0.0052f) * depth,
+            speedY = (0.010f + (i % 4) * 0.0065f) * depth,
+            driftX = (0.015f + (i % 5) * 0.005f),
+            phase = i * 1.37f,
             colorSlot = i % 4,
+            depth = depth,
         )
     }
 
     // 베이스 모드 (Bass / Pulse) 물리 상태
     var bassBounce: Float = 0f
     var bassBackdropPulse: Float = 0f
+    var bassRmsSmooth: Float = 0f
     var kickImpulse: Float = 0f
     var shakeXDp: Float = 0f
     var shakeYDp: Float = 0f
     var rotationDeg: Float = 0f
     var chromaPx: Float = 0f
 
+    /** 레퍼런스 스타일 4면 초밀집 스펙트럼(면당 44바 = 총 176바)의 부드러운 120fps 관성 버퍼 (GC 0). */
+    val sideBars: Array<FloatArray> = Array(4) { FloatArray(BASS_BARS_PER_SIDE) }
+    val roundBars: FloatArray = FloatArray(BASS_ROUND_BARS)
+
+    /** 베이스 모드 우주 여행 흰색 빛 파티클 풀 (56개, 사전 할당). */
+    val warpStars: Array<WarpStar> = Array(WARP_STAR_COUNT) { i ->
+        val a = (i * 2.3999632f) % (2.0 * PI).toFloat()
+        val spread = 0.38f + ((i * 0.75487766f) % 1f) * 1.15f
+        val z0 = 0.10f + ((i.toFloat() / WARP_STAR_COUNT) * 0.88f)
+        WarpStar(
+            angle = a,
+            radialSpread = spread,
+            z = z0,
+            prevZ = z0,
+            sizeScale = 0.65f + (i % 5) * 0.24f,
+            brightness = 0.55f + (i % 4) * 0.14f,
+        )
+    }
+    private var starRecycleCounter: Int = 0
+
     private var prevBass: Float = 0f
     private var kickDir: Float = 1f
     private var kickAngle: Float = 0f
     private var kickCooldownSec: Float = 0f
-    private var shockCooldownSec: Float = 0f
 
-    val shockwaves: Array<ShockwaveSlot> = Array(3) { ShockwaveSlot() }
-    private var shockCursor: Int = 0
-
-    // API 33+ AGSL 셰이더 캐시 (인스턴스당 1회 생성, API < 33에서는 null)
+    // API 33+ AGSL 셰이더 캐시
     val melodyShader: MelodyAuroraShader? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) MelodyAuroraShader() else null
     val bassShader: BassPulseBackdropShader? =
@@ -227,13 +253,21 @@ internal class ReactiveVisualizerState {
     val chromaEffect: BassChromaEffect? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) BassChromaEffect() else null
 
+    /** Smoothstep easing 적용된 최종 가시 계수 (0f..1f). */
+    fun smoothPresence(): Float {
+        val p = presence.coerceIn(0f, 1f)
+        return p * p * (3f - 2f * p)
+    }
+
     fun resetToRest() {
         frame.clear()
+        presence = 0f
         melodyBreath = 0f
         melodyHaloRms = 0f
         melodyShimmer = 0f
         bassBounce = 0f
         bassBackdropPulse = 0f
+        bassRmsSmooth = 0f
         kickImpulse = 0f
         shakeXDp = 0f
         shakeYDp = 0f
@@ -241,41 +275,44 @@ internal class ReactiveVisualizerState {
         chromaPx = 0f
         prevBass = 0f
         kickCooldownSec = 0f
-        shockCooldownSec = 0f
-        for (sw in shockwaves) {
-            sw.active = false
-            sw.progress = 0f
-            sw.strength = 0f
-        }
+        for (arr in sideBars) arr.fill(0f)
+        roundBars.fill(0f)
+        for (s in warpStars) s.prevZ = s.z
         frameTick.longValue++
     }
 
-    fun stepPhysics(dtSec: Float, style: VisualizerStyle) {
+    fun stepPhysics(dtSec: Float, style: VisualizerStyle, playing: Boolean) {
         val dt = dtSec.coerceIn(0.001f, 0.05f)
-        val bass = frame.bassImpact
-        val midHigh = frame.midHighEnergy
-        val rms = frame.rmsEnergy
+
+        // 부드러운 페이드인(~0.30s) / 일시정지 시 페이드아웃(~0.70s)
+        presence = if (playing) {
+            (presence + dt / 0.30f).coerceAtMost(1f)
+        } else {
+            (presence - dt / 0.70f).coerceAtLeast(0f)
+        }
+        val pEase = smoothPresence()
+
+        val bass = frame.bassImpact * pEase
+        val midHigh = frame.midHighEnergy * pEase
+        val rms = frame.rmsEnergy * pEase
 
         when (style) {
             VisualizerStyle.MELODY -> {
-                // 절제된 표지 호흡(1.00 -> 1.03) + 부드러운 후광(Halo)
-                val breathAlpha = 1f - exp((-dt / 0.055f).toDouble()).toFloat()
+                val breathAlpha = 1f - exp((-dt / 0.065f).toDouble()).toFloat()
                 melodyBreath += (bass - melodyBreath) * breathAlpha
-                val rmsAlpha = 1f - exp((-dt / 0.18f).toDouble()).toFloat()
+                val rmsAlpha = 1f - exp((-dt / 0.24f).toDouble()).toFloat()
                 melodyHaloRms += (rms - melodyHaloRms) * rmsAlpha
-                val shimmerAlpha = 1f - exp((-dt / 0.075f).toDouble()).toFloat()
+                val shimmerAlpha = 1f - exp((-dt / 0.085f).toDouble()).toFloat()
                 melodyShimmer += (midHigh - melodyShimmer) * shimmerAlpha
 
-                auroraTimeSec += dt * (0.80f + rms * 0.65f)
-                silkPhase += dt * (1.25f + midHigh * 2.15f + bass * 0.60f)
+                auroraTimeSec += dt * (0.65f + rms * 0.45f) * (0.25f + 0.75f * pEase)
+                silkPhase += dt * (1.15f + midHigh * 1.85f + bass * 0.45f) * (0.20f + 0.80f * pEase)
 
-                // 미세 빛 입자 보케 10개 저속 부유
                 for (b in bokeh) {
-                    b.y -= b.speedY * dt * (0.75f + rms * 0.75f)
-                    if (b.y < -0.04f) b.y = 1.04f
+                    b.y -= b.speedY * dt * (0.60f + rms * 0.65f) * (0.25f + 0.75f * pEase)
+                    if (b.y < -0.05f) b.y = 1.05f
                 }
 
-                // 멜로디 모드에서는 쉐이크/회전/색수차 완전 비활성
                 kickImpulse = 0f
                 shakeXDp = 0f
                 shakeYDp = 0f
@@ -286,44 +323,40 @@ internal class ReactiveVisualizerState {
             }
 
             VisualizerStyle.BASS -> {
-                // bassImpact.pow(1.8f) 비선형 탄력 바운스 (1.00 -> 1.07)
+                auroraTimeSec += dt * (0.75f + rms * 0.40f) * (0.20f + 0.80f * pEase)
+
+                // bassImpact.pow(1.8f) 탄력 바운스 (1.00 -> 1.065)
                 val targetBounce = bass.pow(1.8f)
-                val bounceAlpha = if (targetBounce >= bassBounce) 1f else 1f - exp((-dt / 0.065f).toDouble()).toFloat()
+                val bounceAlpha = if (targetBounce >= bassBounce) 1f else 1f - exp((-dt / 0.072f).toDouble()).toFloat()
                 bassBounce += (targetBounce - bassBounce) * bounceAlpha
 
-                val targetPulse = bass.pow(1.35f)
-                val pulseAlpha = if (targetPulse >= bassBackdropPulse) 1f else 1f - exp((-dt / 0.085f).toDouble()).toFloat()
+                // 배경 펄스는 눈뽕 방지를 위해 느리고 안정적으로 감쇠
+                val targetPulse = bass.pow(1.4f)
+                val pulseAlpha = 1f - exp((-dt / (if (targetPulse > bassBackdropPulse) 0.085f else 0.22f)).toDouble()).toFloat()
                 bassBackdropPulse += (targetPulse - bassBackdropPulse) * pulseAlpha
 
-                // 강한 킥(임계치 0.75 이상)에서만 짧은 미세 쉐이크(±2~3dp), 미세 회전(±0.8°), 쇼크웨이브, 색수차 발동
+                val rmsAlpha = 1f - exp((-dt / 0.25f).toDouble()).toFloat()
+                bassRmsSmooth += (rms - bassRmsSmooth) * rmsAlpha
+
+                // 강한 킥(>= 0.75) 순간 짧은 미세 쉐이크(±2~3dp), 미세 회전(±0.8°), 미세 색수차(1~2px)
+                // (사각형 쇼크웨이브 링은 사용자 요청에 따라 완전히 제거됨)
                 kickCooldownSec = (kickCooldownSec - dt).coerceAtLeast(0f)
-                shockCooldownSec = (shockCooldownSec - dt).coerceAtLeast(0f)
-                val isHardKick = bass >= HARD_KICK_THRESHOLD && (prevBass < HARD_KICK_THRESHOLD || kickCooldownSec <= 0f)
+                val isHardKick = playing && bass >= HARD_KICK_THRESHOLD && (prevBass < HARD_KICK_THRESHOLD || kickCooldownSec <= 0f)
                 if (isHardKick) {
                     val over = ((bass - HARD_KICK_THRESHOLD) / (1f - HARD_KICK_THRESHOLD)).coerceIn(0f, 1f)
                     kickImpulse = (0.72f + 0.28f * over).coerceAtLeast(kickImpulse)
                     kickDir = -kickDir
-                    kickAngle += 2.39996f // 황금각으로 매 타격 미세 방향 변화
+                    kickAngle += 2.39996f
                     kickCooldownSec = 0.115f
-
-                    if (shockCooldownSec <= 0f) {
-                        val slot = shockwaves[shockCursor % shockwaves.size]
-                        shockCursor++
-                        slot.active = true
-                        slot.progress = 0f
-                        slot.strength = 0.75f + 0.25f * over
-                        shockCooldownSec = 0.15f
-                    }
                 }
 
                 if (kickImpulse > 0.008f) {
-                    // 아주 짧은 감쇠(~75ms 내 완료)로 미세 쉐이크·회전·색수차 적용
                     kickImpulse *= exp((-dt / 0.032f).toDouble()).toFloat()
                     val osc = sin(kickImpulse * 14f)
-                    shakeXDp = 2.6f * kickImpulse * kickDir * cos(kickAngle)
-                    shakeYDp = 2.2f * kickImpulse * sin(kickAngle) * (0.6f + 0.4f * osc)
-                    rotationDeg = 0.8f * kickImpulse * kickDir
-                    chromaPx = 1.9f * kickImpulse
+                    shakeXDp = 2.5f * kickImpulse * kickDir * cos(kickAngle)
+                    shakeYDp = 2.1f * kickImpulse * sin(kickAngle) * (0.6f + 0.4f * osc)
+                    rotationDeg = 0.78f * kickImpulse * kickDir
+                    chromaPx = 1.75f * kickImpulse
                 } else {
                     kickImpulse = 0f
                     shakeXDp = 0f
@@ -332,12 +365,20 @@ internal class ReactiveVisualizerState {
                     chromaPx = 0f
                 }
 
-                for (sw in shockwaves) {
-                    if (!sw.active) continue
-                    sw.progress += dt / 0.44f
-                    if (sw.progress >= 1f) {
-                        sw.active = false
-                        sw.progress = 0f
+                // 4면 초밀집 연속 스펙트럼(면당 44바) 스무딩 갱신
+                updateDenseBassSpectrum(dt, pEase, bass, midHigh)
+
+                // 우주 여행 흰색 빛 파티클(3D 원근 워프) 갱신
+                val warpSpeed = (0.20f + bassBounce * 0.92f + rms * 0.28f) * (0.15f + 0.85f * pEase)
+                for (star in warpStars) {
+                    star.prevZ = star.z
+                    star.z -= warpSpeed * dt * (0.75f + 0.50f * star.sizeScale)
+                    if (star.z <= 0.055f) {
+                        starRecycleCounter++
+                        star.z = 0.96f + ((starRecycleCounter * 0.137f) % 0.06f)
+                        star.prevZ = star.z
+                        star.angle = ((star.angle + 2.3999632f + starRecycleCounter * 0.07f) % (2.0 * PI).toFloat())
+                        star.radialSpread = 0.34f + (((starRecycleCounter * 0.618034f) % 1f) * 1.18f)
                     }
                 }
             }
@@ -349,16 +390,94 @@ internal class ReactiveVisualizerState {
         frameTick.longValue++
     }
 
+    /**
+     * 40개 FFT 밴드를 부드럽게 업샘플링하여 4면 각각 44개(총 176개)의 초밀집 연속 스펙트럼 바 높이를 계산합니다.
+     * - 각 면 중앙에 강한 저음/중저음 피크가 모이고 양 모서리로 갈수록 고음 디테일이 자연스럽게 흐르는 레퍼런스 실루엣.
+     */
+    private fun updateDenseBassSpectrum(dt: Float, pEase: Float, bass: Float, midHigh: Float) {
+        val bands = frame.bands
+        val nBands = bands.size
+        val riseAlpha = 1f - exp((-dt / 0.016f).toDouble()).toFloat()
+        val fallAlpha = 1f - exp((-dt / 0.072f).toDouble()).toFloat()
+
+        // 전체 평균 밴드 에너지를 계산해 라우드한 Phonk/EDM 트랙에서도 봉우리와 골이 역동적으로 살아나도록 로컬 대비 강조
+        var bandSum = 0f
+        for (k in 0 until nBands) bandSum += bands[k]
+        val avgBand = if (nBands > 0) bandSum / nBands else 0f
+
+        fun sampleBandSmooth(pos: Float): Float {
+            val clamped = pos.coerceIn(0f, (nBands - 1).toFloat())
+            val i1 = clamped.toInt()
+            val f = clamped - i1
+            val i0 = (i1 - 1).coerceAtLeast(0)
+            val i2 = (i1 + 1).coerceAtMost(nBands - 1)
+            val i3 = (i1 + 2).coerceAtMost(nBands - 1)
+            val v0 = bands[i0]; val v1 = bands[i1]; val v2 = bands[i2]; val v3 = bands[i3]
+            val f2 = f * f; val f3 = f2 * f
+            val raw = (0.5f * (
+                (2f * v1) +
+                    (-v0 + v2) * f +
+                    (2f * v0 - 5f * v1 + 4f * v2 - v3) * f2 +
+                    (-v0 + 3f * v1 - 3f * v2 + v3) * f3
+                )).coerceIn(0f, 1f)
+            val contrastPeak = ((raw - avgBand * 0.48f) * 1.55f).coerceIn(0f, 1f)
+            return (raw * 0.48f + contrastPeak * 0.52f).coerceIn(0f, 1f)
+        }
+
+        for (side in 0 until 4) {
+            val arr = sideBars[side]
+            val bandShift = when (side) {
+                0 -> 0.0f // 상단: 베이스 중심 피크
+                1 -> 1.5f // 우측: 펀치감 있는 중저음+서브 피크
+                2 -> 0.5f // 하단: 상단과 균형 대칭
+                else -> 1.5f // 좌측: 우측과 완벽 대칭
+            }
+            for (i in 0 until BASS_BARS_PER_SIDE) {
+                val t = (i + 0.5f) / BASS_BARS_PER_SIDE
+                val centerWeight = sin(t * PI).toFloat().coerceIn(0f, 1f)
+                // 레퍼런스처럼 중앙이 뾰족·역동적으로 솟고 양 모서리로 갈수록 촘촘히 잦아드는 산맥 엔벨로프
+                val mountainEnv = 0.10f + 0.90f * centerWeight.pow(0.88f)
+                val bandCoord = ((1f - centerWeight).pow(1.18f) * 30f + bandShift)
+                val spec = sampleBandSmooth(bandCoord)
+                // 다중 고조파 리플로 중앙 메인 봉우리 양옆의 자연스러운 서브 봉우리 형성
+                val harmonicRipple = 0.78f +
+                    0.14f * sin(t * 22f + auroraTimeSec * 4.2f + side * 1.2f) +
+                    0.08f * cos(t * 38f - auroraTimeSec * 5.6f)
+                val punch = 0.52f + bass * 0.88f * centerWeight.pow(1.25f) + midHigh * 0.34f * (1f - centerWeight * 0.5f)
+                val target = (spec.pow(1.08f) * punch * mountainEnv * harmonicRipple * pEase).coerceIn(0f, 1f)
+                val prev = arr[i]
+                val a = if (target >= prev) riseAlpha else fallAlpha
+                val next = prev + (target - prev) * a
+                arr[i] = if (next < 0.002f) 0f else next
+            }
+        }
+
+        // 바이닐(원형) 표지용 144바 좌우 대칭 연속 스펙트럼
+        val half = BASS_ROUND_BARS / 2
+        for (i in 0 until BASS_ROUND_BARS) {
+            val sym = if (i < half) i.toFloat() / half else (BASS_ROUND_BARS - 1 - i).toFloat() / half
+            val bandCoord = sym.pow(1.15f) * 32f
+            val rawSpec = sampleBandSmooth(bandCoord)
+            val target = (rawSpec.pow(1.1f) * (0.65f + bass * 0.55f) * pEase).coerceIn(0f, 1f)
+            val prev = roundBars[i]
+            val a = if (target >= prev) riseAlpha else fallAlpha
+            val next = prev + (target - prev) * a
+            roundBars[i] = if (next < 0.002f) 0f else next
+        }
+    }
+
     companion object {
         const val HARD_KICK_THRESHOLD = 0.75f
+        const val BASS_BARS_PER_SIDE = 44
+        const val BASS_ROUND_BARS = 144
+        const val WARP_STAR_COUNT = 56
     }
 }
 
 /**
  * 실시간 오디오 반응형 비주얼라이저 120fps 생명주기 및 박자 자동 싱크 컨트롤러.
- * - `ExoPlayer.currentPosition`을 프레임 간 시간 보간(`withFrameNanos`, `rememberLyricClock`과 동일 방식)하여
- *   [ReactiveAudioEngine] 타임스탬프 링 버퍼에서 정확한 박자의 FFT 프레임을 꺼냅니다.
- * - `Off`, 미니 플레이어 축소, 시트 덮임, 가사/대기열 열림, 비디오 모드, 백그라운드/화면 꺼짐 시 즉시 FFT·렌더링 중단.
+ * - 일시정지 시: 백그라운드 FFT 워커는 즉시 정지(CPU 0%)하고, UI 이펙트는 약 0.7초간 부드럽게 페이드아웃한 뒤 자동 종료.
+ * - `Off`, 미니 플레이어 축소, 가사/대기열/시트 덮임, 비디오 모드, 백그라운드·화면 꺼짐 시 즉시 중단.
  */
 @Composable
 internal fun rememberReactiveVisualizer(
@@ -385,23 +504,29 @@ internal fun rememberReactiveVisualizer(
         onDispose { lifecycle.removeObserver(observer) }
     }
 
-    val active = visible && isPlaying && lifecycleStarted
+    val renderEligible = visible && lifecycleStarted
+    val audioActive = renderEligible && isPlaying
     val state = remember { ReactiveVisualizerState() }
 
-    // 1. 백그라운드 FFT 엔진 획득/즉시 해제 (비활성 시 CPU 0%)
-    DisposableEffect(active) {
-        if (active) {
+    // 1. 백그라운드 FFT 엔진은 재생 중에만 활성 (일시정지·시트 덮임·백그라운드 시 즉시 0% CPU)
+    DisposableEffect(audioActive) {
+        if (audioActive) {
             ReactiveAudioEngine.acquire()
             onDispose { ReactiveAudioEngine.release() }
         } else {
-            state.resetToRest()
             onDispose { }
         }
     }
 
-    // 2. Android 15+(API 35+) 120Hz 패널 프레임레이트 요청 (일시정지/숨김 시 즉시 원복)
-    DisposableEffect(active) {
-        if (active && Build.VERSION.SDK_INT >= 35) {
+    // 화면 가림/축소/백그라운드 진입 시에는 즉시 정지(잔상 없음)
+    DisposableEffect(renderEligible) {
+        if (!renderEligible) state.resetToRest()
+        onDispose { }
+    }
+
+    // 2. Android 15+(API 35+) 120Hz 패널 프레임레이트 요청 (재생 중 화면 표시 시에만)
+    DisposableEffect(audioActive) {
+        if (audioActive && Build.VERSION.SDK_INT >= 35) {
             val before = view.requestedFrameRate
             view.requestedFrameRate = 120f
             onDispose { view.requestedFrameRate = before }
@@ -410,18 +535,25 @@ internal fun rememberReactiveVisualizer(
         }
     }
 
-    // 3. 120fps 프레임 루프: ExoPlayer.currentPosition 프레임 간 보간 + 타임스탬프 FFT 자동 동기화
+    // 3. 120fps 프레임 루프: 재생 중 자동 박자 싱크 + 일시정지 시 ~0.7초 부드러운 페이드아웃 후 자동 종료
     val jumps by pc.jumps.collectAsState()
-    LaunchedEffect(active, style, songId, jumps) {
-        if (!active) {
+    LaunchedEffect(renderEligible, isPlaying, style, songId, jumps) {
+        if (!renderEligible) {
             state.resetToRest()
             return@LaunchedEffect
         }
+        // 이미 완전히 페이드아웃된 상태에서 일시정지라면 프레임 루프 자체를 돌리지 않음 (0% CPU)
+        if (!isPlaying && state.presence <= 0.004f && state.frame.isNearZero()) {
+            state.resetToRest()
+            return@LaunchedEffect
+        }
+
         val mediaIdHash = songId.hashCode()
         var shownPosMs = pc.position.toDouble()
         var lastNanos = -1L
 
         while (true) {
+            var keepRunning = true
             withFrameNanos { nowNanos ->
                 val actualPosMs = pc.position
                 val player = pc.player
@@ -432,7 +564,7 @@ internal fun rememberReactiveVisualizer(
                 } else {
                     val dtMs = ((nowNanos - lastNanos) / 1_000_000.0).coerceIn(0.5, 50.0)
                     dtSec = (dtMs / 1000.0).toFloat()
-                    if (player?.isPlaying == true) {
+                    if (isPlaying && player?.isPlaying == true) {
                         val speed = player.playbackParameters.speed.coerceIn(0.25f, 4f)
                         shownPosMs += dtMs * speed
                         val err = actualPosMs - shownPosMs
@@ -443,25 +575,32 @@ internal fun rememberReactiveVisualizer(
                 }
                 lastNanos = nowNanos
 
-                val matched = ReactiveAudioEngine.sampleAt(shownPosMs.toLong(), mediaIdHash, state.frame)
-                if (!matched) {
-                    state.frame.decay(dtSec)
+                if (isPlaying) {
+                    val matched = ReactiveAudioEngine.sampleAt(shownPosMs.toLong(), mediaIdHash, state.frame)
+                    if (!matched) state.frame.decay(dtSec)
+                } else {
+                    state.frame.decay(dtSec * 1.15f)
                 }
-                state.stepPhysics(dtSec, style)
+                state.stepPhysics(dtSec, style, playing = isPlaying)
+
+                if (!isPlaying && state.presence <= 0.004f && state.frame.isNearZero()) {
+                    state.resetToRest()
+                    keepRunning = false
+                }
             }
+            if (!keepRunning) break
         }
     }
 
     return state
 }
 
-// ---------------------------------------------------------------------------- 배경 블러/오로라/펄스 & 가독성 스크림
+// ---------------------------------------------------------------------------- 배경 블러/가장자리 발광 & 우주 여행 파티클
 
 /**
- * 일반 재생 화면 배경 블러 레이어 (Draw Phase 전용).
- * - 멜로디 모드: 앨범 아트 3색 큰 오로라 블롭 유영 + 사비 구간(rmsEnergy) 채도·밝기 Bloom + 보케 입자 10개.
- * - 베이스 모드: 명도를 살짝 낮춘 고대비 딥 톤 배경 + bassImpact 중앙→외곽 고속 강조색 펄스 블러.
- * - API 33+ 경량 AGSL(RuntimeShader) 사용 + API 26~32 완전한 Canvas 폴백.
+ * 일반 재생 화면 배경 비주얼라이저 레이어 (Draw Phase 전용, 화면 상단~최하단 및 4면 가장자리 균일 발광).
+ * - 멜로디 모드: 눈부심 없는 4면·전체 오로라 유영 + 사비 은은한 블룸 + 18개 깊이감 보케 입자.
+ * - 베이스 모드: 딥 스페이스 4면 가장자리 강조색 아우라 + 우주 여행 흰색 빛 파티클(3D 원근 워프).
  */
 @Composable
 internal fun ReactiveBackdropLayer(
@@ -474,10 +613,9 @@ internal fun ReactiveBackdropLayer(
     modifier: Modifier = Modifier,
 ) {
     Canvas(modifier.fillMaxSize()) {
-        // Draw Phase에서만 frameTick 읽기 -> Compose 리컴포지션 0회
         @Suppress("UNUSED_VARIABLE")
         val tick = state.frameTick.longValue
-        val vis = visibility().coerceIn(0f, 1f)
+        val vis = (visibility().coerceIn(0f, 1f) * state.smoothPresence()).coerceIn(0f, 1f)
         if (vis <= 0.005f) return@Canvas
 
         when (style) {
@@ -517,70 +655,69 @@ private fun DrawScope.drawMelodyBackdrop(
             ),
         )
     } else {
-        // API 26~32 폴백: 앨범 아트 3색 + 강조색 대형 오로라 블롭 유영 + 사비 Bloom
+        // API 26~32 폴백: 화면 전체(상단~최하단)와 4면 가장자리에 고르게 퍼지는 눈부심 없는 오로라
         val minSide = min(size.width, size.height)
-        val spread = 1f + rms * 0.28f + bass * 0.08f
-        val bloomAlpha = (0.34f + rms * 0.36f) * vis
+        val spread = 1.06f + rms * 0.16f
+        val baseAlpha = (0.22f + rms * 0.10f + bass * 0.03f) * vis
 
-        val cx0 = size.width * (0.5f + sin(t * 0.22f) * 0.28f)
-        val cy0 = size.height * (0.32f + cos(t * 0.16f) * 0.16f)
-        val r0 = minSide * 0.72f * spread
+        val cx0 = size.width * (0.42f + sin(t * 0.22f) * 0.26f)
+        val cy0 = size.height * (0.22f + cos(t * 0.16f) * 0.12f)
+        val r0 = minSide * 0.85f * spread
         drawCircle(
-            Brush.radialGradient(listOf(albumColors.c0.copy(alpha = bloomAlpha), Color.Transparent), Offset(cx0, cy0), r0),
+            Brush.radialGradient(listOf(albumColors.c0.copy(alpha = baseAlpha), Color.Transparent), Offset(cx0, cy0), r0),
             radius = r0,
             center = Offset(cx0, cy0),
             blendMode = BlendMode.Screen,
         )
 
-        val cx1 = size.width * (0.5f + cos(t * 0.19f + 1.8f) * 0.30f)
-        val cy1 = size.height * (0.48f + sin(t * 0.14f + 1.1f) * 0.18f)
-        val r1 = minSide * 0.68f * spread
+        val cx1 = size.width * (0.58f + cos(t * 0.18f + 1.8f) * 0.28f)
+        val cy1 = size.height * (0.52f + sin(t * 0.14f + 1.1f) * 0.15f)
+        val r1 = minSide * 0.82f * spread
         drawCircle(
-            Brush.radialGradient(listOf(albumColors.c1.copy(alpha = bloomAlpha * 0.90f), Color.Transparent), Offset(cx1, cy1), r1),
+            Brush.radialGradient(listOf(albumColors.c1.copy(alpha = baseAlpha * 0.92f), Color.Transparent), Offset(cx1, cy1), r1),
             radius = r1,
             center = Offset(cx1, cy1),
             blendMode = BlendMode.Screen,
         )
 
-        val cx2 = size.width * (0.5f + sin(t * 0.15f + 4.1f) * 0.26f)
-        val cy2 = size.height * (0.64f + cos(t * 0.20f + 2.5f) * 0.16f)
-        val r2 = minSide * 0.74f * spread
+        // 최하단까지 이어지는 3번째 오로라 블롭
+        val cx2 = size.width * (0.48f + sin(t * 0.15f + 4.1f) * 0.28f)
+        val cy2 = size.height * (0.84f + cos(t * 0.18f + 2.4f) * 0.10f)
+        val r2 = minSide * 0.88f * spread
         drawCircle(
-            Brush.radialGradient(listOf(albumColors.c2.copy(alpha = bloomAlpha * 0.80f), Color.Transparent), Offset(cx2, cy2), r2),
+            Brush.radialGradient(listOf(albumColors.c2.copy(alpha = baseAlpha * 0.88f), Color.Transparent), Offset(cx2, cy2), r2),
             radius = r2,
             center = Offset(cx2, cy2),
             blendMode = BlendMode.Screen,
         )
 
-        val cxA = size.width * (0.5f + cos(t * 0.13f + 0.7f) * 0.18f)
-        val cyA = size.height * (0.38f + sin(t * 0.18f + 3.0f) * 0.12f)
-        val rA = minSide * 0.54f * (0.95f + midHigh * 0.22f)
-        drawCircle(
-            Brush.radialGradient(listOf(accent.copy(alpha = (0.18f + rms * 0.22f + midHigh * 0.10f) * vis), Color.Transparent), Offset(cxA, cyA), rA),
-            radius = rA,
-            center = Offset(cxA, cyA),
-            blendMode = BlendMode.Screen,
-        )
+        drawSoftEdgeFrameGlow(accent, (0.14f + rms * 0.08f) * vis)
     }
 
-    // 미세한 빛 입자 보케 10개 (midHighEnergy & rmsEnergy에 은은하게 반짝임)
+    // 깊이감 있는 18개 몽환 보케 입자 (화면 전체 상단~하단에 은은하게 유영, 눈뽕 방지 저휘도)
     val minSide = min(size.width, size.height)
     for (p in state.bokeh) {
-        val twinkle = 0.55f + 0.45f * sin(t * 1.4f + p.phase)
-        val alpha = (0.06f + 0.14f * rms + 0.12f * midHigh) * twinkle * vis
-        if (alpha <= 0.01f) continue
-        val px = (p.x + sin(t * 0.35f + p.phase) * p.driftX) * size.width
+        val twinkle = 0.55f + 0.45f * sin(t * 1.25f + p.phase)
+        val alpha = (0.055f + 0.085f * rms + 0.085f * midHigh) * twinkle * p.depth * vis
+        if (alpha <= 0.008f) continue
+        val px = (p.x + sin(t * 0.30f + p.phase) * p.driftX) * size.width
         val py = p.y * size.height
-        val rad = minSide * p.radiusFrac * (0.9f + 0.4f * rms)
+        val rad = minSide * p.radiusFrac * (0.95f + 0.28f * rms)
         val col = when (p.colorSlot) {
             0 -> accent
-            1 -> lerp(accent, Color.White, 0.35f)
+            1 -> lerp(accent, Color.White, 0.28f)
             2 -> albumColors.c0
             else -> albumColors.c1
         }
         drawCircle(
-            Brush.radialGradient(listOf(col.copy(alpha = alpha), Color.Transparent), Offset(px, py), rad * 2.2f),
-            radius = rad * 2.2f,
+            Brush.radialGradient(
+                0.0f to col.copy(alpha = alpha * 0.95f),
+                0.55f to col.copy(alpha = alpha * 0.35f),
+                1.0f to Color.Transparent,
+                center = Offset(px, py),
+                radius = rad * 2.4f,
+            ),
+            radius = rad * 2.4f,
             center = Offset(px, py),
             blendMode = BlendMode.Screen,
         )
@@ -595,77 +732,168 @@ private fun DrawScope.drawBassBackdrop(
 ) {
     val bass = state.bassBackdropPulse
     val midHigh = state.frame.midHighEnergy
-    val cx = size.width * 0.5f
-    val cy = size.height * coverCenterYFraction
+    val rms = state.bassRmsSmooth
+    val t = state.auroraTimeSec
 
+    // 1. 눈뽕 없는 균일한 딥 스페이스 + 화면 4면 가장자리/전체 강조색 아우라
     val shader = state.bassShader
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null) {
         drawRect(
             brush = shader.brush(
                 width = size.width,
                 height = size.height,
-                centerX = cx,
-                centerY = cy,
+                timeSec = t,
                 bass = bass,
                 midHigh = midHigh,
+                rms = rms,
                 accent = accent,
                 alpha = vis,
             ),
         )
     } else {
-        // API 26~32 폴백: 고대비 딥 톤 암전 베일 + 중앙→외곽 고속 강조색 블러 펄스
-        drawRect(Color.Black.copy(alpha = (0.44f - bass * 0.08f) * vis))
+        // API 26~32 폴백: 화면 전체를 균일하게 감싸는 딥 톤 + 4면 가장자리 강조색 아우라
+        drawRect(Color.Black.copy(alpha = 0.32f * vis))
+        drawSoftEdgeFrameGlow(accent, (0.18f + rms * 0.06f + bass * 0.10f) * vis)
         val minSide = min(size.width, size.height)
-        val pulseR = minSide * (0.34f + bass * 0.72f)
+        val nebulaR = minSide * 0.95f
+        val nebulaCenter = Offset(size.width * 0.5f, size.height * 0.52f)
         drawCircle(
             Brush.radialGradient(
-                0f to accent.copy(alpha = (0.18f + bass * 0.52f) * vis),
-                0.55f to accent.copy(alpha = (0.06f + bass * 0.24f) * vis),
-                1f to Color.Transparent,
-                center = Offset(cx, cy),
-                radius = pulseR,
+                0.0f to accent.copy(alpha = (0.10f + bass * 0.10f) * vis),
+                1.0f to Color.Transparent,
+                center = nebulaCenter,
+                radius = nebulaR,
             ),
-            radius = pulseR,
-            center = Offset(cx, cy),
+            radius = nebulaR,
+            center = nebulaCenter,
             blendMode = BlendMode.Screen,
         )
-        if (bass > 0.12f) {
-            val ringR = minSide * (0.24f + bass * 0.52f)
-            drawCircle(
-                color = accent.copy(alpha = (bass * 0.24f) * vis),
-                radius = ringR,
-                center = Offset(cx, cy),
-                style = Stroke(width = minSide * 0.06f),
+    }
+
+    // 2. 우주 여행(3D 원근 워프) 흰색 빛 파티클 — 화면 중앙에서 사방(최하단 포함)으로 유영·질주
+    val originX = size.width * 0.5f
+    val originY = size.height * coverCenterYFraction
+    val maxReach = hypot(size.width, size.height) * 0.72f
+    val streakBoost = 1f + state.bassBounce * 1.45f
+
+    for (star in state.warpStars) {
+        val z = star.z
+        if (z <= 0.05f || z >= 1.0f) continue
+
+        // 원근 투영: 중심에서 바깥으로 갈수록 가속·확대
+        val dirX = cos(star.angle)
+        val dirY = sin(star.angle)
+        val rNow = (star.radialSpread / z) * maxReach * 0.13f
+        val zTrail = (star.prevZ + (star.prevZ - z) * streakBoost).coerceAtMost(1.0f)
+        val rPrev = (star.radialSpread / zTrail) * maxReach * 0.13f
+
+        val nx = originX + dirX * rNow
+        val ny = originY + dirY * rNow
+        val px = originX + dirX * rPrev
+        val py = originY + dirY * rPrev
+
+        // 화면 완전히 밖이면 건너뜀
+        if (px < -40f && nx < -40f) continue
+        if (px > size.width + 40f && nx > size.width + 40f) continue
+        if (py < -40f && ny < -40f) continue
+        if (py > size.height + 40f && ny > size.height + 40f) continue
+
+        // 깊이 기반 부드러운 등장(z: 1.0 -> 0.78) 및 시선 가까이 자연 소멸(z -> 0.06)
+        val fadeIn = ((1f - z) / 0.24f).coerceIn(0f, 1f)
+        val depthBoost = (1f - z).pow(0.85f)
+        val alpha = (fadeIn * star.brightness * (0.42f + 0.36f * depthBoost + 0.14f * state.bassBounce) * vis)
+            .coerceIn(0f, 0.78f)
+        if (alpha <= 0.015f) continue
+
+        val headRadius = ((0.85f + depthBoost * 1.75f) * star.sizeScale).dp.toPx()
+        val streakLenSq = (nx - px) * (nx - px) + (ny - py) * (ny - py)
+
+        // 워프 빛 꼬리 (속도가 빨라질수록 우주 여행처럼 길게 뻗어 나감)
+        if (streakLenSq > 1.5f) {
+            // 은은한 강조색 미세 잔광
+            drawLine(
+                color = lerp(Color.White, accent, 0.32f).copy(alpha = alpha * 0.28f),
+                start = Offset(px, py),
+                end = Offset(nx, ny),
+                strokeWidth = headRadius * 2.1f,
+                cap = StrokeCap.Round,
+                blendMode = BlendMode.Screen,
+            )
+            // 선명한 흰색 광선 줄기
+            drawLine(
+                color = Color.White.copy(alpha = alpha * 0.78f),
+                start = Offset(px, py),
+                end = Offset(nx, ny),
+                strokeWidth = headRadius * 1.05f,
+                cap = StrokeCap.Round,
                 blendMode = BlendMode.Screen,
             )
         }
+
+        // 흰색 별빛 헤드 + 미세 소프트 글로우
+        drawCircle(
+            color = lerp(Color.White, accent, 0.22f).copy(alpha = alpha * 0.26f),
+            radius = headRadius * 2.3f,
+            center = Offset(nx, ny),
+            blendMode = BlendMode.Screen,
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = (alpha * 0.92f).coerceAtMost(0.82f)),
+            radius = headRadius,
+            center = Offset(nx, ny),
+            blendMode = BlendMode.Screen,
+        )
     }
 }
 
+/** API 32 이하 폴백용 4면(상/하/좌/우) 균일 가장자리 아우라 글로우. */
+private fun DrawScope.drawSoftEdgeFrameGlow(accent: Color, alpha: Float) {
+    if (alpha <= 0.005f) return
+    val topH = size.height * 0.24f
+    val sideW = size.width * 0.26f
+    drawRect(
+        Brush.verticalGradient(listOf(accent.copy(alpha = alpha), Color.Transparent), 0f, topH),
+        blendMode = BlendMode.Screen,
+    )
+    drawRect(
+        Brush.verticalGradient(listOf(Color.Transparent, accent.copy(alpha = alpha * 0.95f)), size.height - topH, size.height),
+        blendMode = BlendMode.Screen,
+    )
+    drawRect(
+        Brush.horizontalGradient(listOf(accent.copy(alpha = alpha * 0.85f), Color.Transparent), 0f, sideW),
+        blendMode = BlendMode.Screen,
+    )
+    drawRect(
+        Brush.horizontalGradient(listOf(Color.Transparent, accent.copy(alpha = alpha * 0.85f)), size.width - sideW, size.width),
+        blendMode = BlendMode.Screen,
+    )
+}
+
 /**
- * 밝은 앨범 커버나 강한 비주얼라이저 블룸에서도 하단 제목·시크바·재생 컨트롤이 또렷하도록 유지하는 옅은 다크 스크림.
+ * 하단 컨트롤의 텍스트 가독성만 아주 옅게 보조하는 스크림 (하단이 과도하게 어두워지지 않도록 부드럽게 제한).
  */
 @Composable
 internal fun ReactiveControlLegibilityScrim(
-    enabled: Boolean,
+    state: ReactiveVisualizerState?,
     inkLight: Boolean,
     visibility: () -> Float,
     modifier: Modifier = Modifier,
 ) {
-    if (!enabled || inkLight) return
+    if (state == null || inkLight) return
     Box(
         modifier
             .fillMaxSize()
             .drawBehind {
-                val vis = visibility().coerceIn(0f, 1f)
+                @Suppress("UNUSED_VARIABLE")
+                val tick = state.frameTick.longValue
+                val vis = (visibility().coerceIn(0f, 1f) * state.smoothPresence()).coerceIn(0f, 1f)
                 if (vis <= 0.01f) return@drawBehind
                 drawRect(
                     Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.44f to Color.Transparent,
-                        0.66f to Color.Black.copy(alpha = 0.26f * vis),
-                        0.84f to Color.Black.copy(alpha = 0.44f * vis),
-                        1.0f to Color.Black.copy(alpha = 0.58f * vis),
+                        0.58f to Color.Transparent,
+                        0.80f to Color.Black.copy(alpha = 0.10f * vis),
+                        1.0f to Color.Black.copy(alpha = 0.18f * vis),
                     ),
                 )
             },
@@ -675,9 +903,7 @@ internal fun ReactiveControlLegibilityScrim(
 // ---------------------------------------------------------------------------- 표지 변형 (graphicsLayer 전용)
 
 /**
- * 앨범 표지 외곽 컨테이너 `graphicsLayer` 변형 (`renderEffect` 미적용 -> 외곽 스펙트럼/쇼크웨이브 클리핑 없음):
- * - 멜로디 모드: 쉐이크·회전 없이 `bassImpact`에 맞춘 절제된 호흡(`scale 1.00 -> 1.03`).
- * - 베이스 모드: `bassImpact.pow(1.8f)` 탄력 바운스(`1.00 -> 1.07`) + 강한 킥(>= 0.75) 미세 쉐이크(`±2~3dp`)·미세 회전(`±0.8°`).
+ * 앨범 표지 외곽 컨테이너 `graphicsLayer` 변형 (`renderEffect` 미적용 -> 외곽 스펙트럼 클리핑 없음).
  */
 internal fun Modifier.reactiveCoverLayer(
     state: ReactiveVisualizerState?,
@@ -695,22 +921,24 @@ internal fun Modifier.reactiveCoverLayer(
     var rotZ = 0f
 
     if (state != null && vis > 0.005f) {
-        // Draw/Layer Phase에서만 frameTick 읽기
         @Suppress("UNUSED_VARIABLE")
         val tick = state.frameTick.longValue
-        when (style) {
-            VisualizerStyle.MELODY -> {
-                extraScale = 1f + 0.03f * state.melodyBreath * vis
-            }
-            VisualizerStyle.BASS -> {
-                extraScale = 1f + 0.07f * state.bassBounce * vis
-                if (state.kickImpulse > 0.008f) {
-                    shakeX = state.shakeXDp.dp.toPx() * vis
-                    shakeY = state.shakeYDp.dp.toPx() * vis
-                    rotZ = state.rotationDeg * vis
+        val pVis = vis * state.smoothPresence()
+        if (pVis > 0.005f) {
+            when (style) {
+                VisualizerStyle.MELODY -> {
+                    extraScale = 1f + 0.028f * state.melodyBreath * pVis
                 }
+                VisualizerStyle.BASS -> {
+                    extraScale = 1f + 0.065f * state.bassBounce * pVis
+                    if (state.kickImpulse > 0.008f) {
+                        shakeX = state.shakeXDp.dp.toPx() * pVis
+                        shakeY = state.shakeYDp.dp.toPx() * pVis
+                        rotZ = state.rotationDeg * pVis
+                    }
+                }
+                VisualizerStyle.OFF -> {}
             }
-            VisualizerStyle.OFF -> {}
         }
     }
 
@@ -725,7 +953,6 @@ internal fun Modifier.reactiveCoverLayer(
 
 /**
  * 앨범 아트 내부 레이어 전용: API 33+ 베이스 모드 강한 킥(>= 0.75) 순간에만 1~2px 미세 색수차 적용.
- * 표지 클립 내부에만 적용하므로 바깥쪽 캡슐 바·쇼크웨이브가 잘리지 않습니다.
  */
 internal fun Modifier.reactiveCoverChroma(
     state: ReactiveVisualizerState?,
@@ -737,22 +964,18 @@ internal fun Modifier.reactiveCoverChroma(
     this.graphicsLayer {
         @Suppress("UNUSED_VARIABLE")
         val tick = state.frameTick.longValue
-        val vis = visibility().coerceIn(0f, 1f)
+        val pVis = visibility().coerceIn(0f, 1f) * state.smoothPresence()
         val chroma = state.chromaEffect
-        renderEffect = if (vis > 0.01f && chroma != null && state.kickImpulse > 0.008f && state.chromaPx > 0.08f) {
-            chroma.renderEffectOrNull(size.width, size.height, state.chromaPx * vis)
+        renderEffect = if (pVis > 0.01f && chroma != null && state.kickImpulse > 0.008f && state.chromaPx > 0.08f) {
+            chroma.renderEffectOrNull(size.width, size.height, state.chromaPx * pVis)
         } else {
             null
         }
     }
 }
 
-// ---------------------------------------------------------------------------- 표지 외곽 스펙트럼 (Halo + Silk Wave / Capsule Bars + Shockwave)
+// ---------------------------------------------------------------------------- 표지 외곽 스펙트럼 (멜로디 Silk Wave / 베이스 레퍼런스 초밀집 스펙트럼)
 
-/**
- * 표지 뒤쪽 외곽 반응형 비주얼라이저 (Canvas Draw Phase 전용, Zero Recomposition).
- * - [maxOutwardPx]: 화면 좌우 여백 및 하단 제목 간격을 고려해 클리핑/UI 가림 없이 안전하게 뻗어나갈 최대 반경.
- */
 @Composable
 internal fun ReactiveCoverAura(
     state: ReactiveVisualizerState,
@@ -765,19 +988,19 @@ internal fun ReactiveCoverAura(
     visibility: () -> Float,
     modifier: Modifier = Modifier,
 ) {
-    // 사전 할당 경로/좌표 버퍼 (120fps 매 프레임 할당 0)
-    val silkPath = remember { Path() }
+    val wavePath = remember { Path() }
+    val fillPath = remember { Path() }
     val ptX = remember { FloatArray(SILK_SAMPLES) }
     val ptY = remember { FloatArray(SILK_SAMPLES) }
-    val sampleOut = remember { FloatArray(4) } // [px, py, nx, ny]
+    val sampleOut = remember { FloatArray(4) }
 
     Canvas(modifier) {
         @Suppress("UNUSED_VARIABLE")
         val tick = state.frameTick.longValue
-        val vis = visibility().coerceIn(0f, 1f)
+        val vis = (visibility().coerceIn(0f, 1f) * state.smoothPresence()).coerceIn(0f, 1f)
         if (vis <= 0.005f || size.width <= 1f || size.height <= 1f) return@Canvas
 
-        val safeReach = maxOutwardPx.coerceAtLeast(8.dp.toPx())
+        val safeReach = maxOutwardPx.coerceAtLeast(10.dp.toPx())
         when (style) {
             VisualizerStyle.MELODY -> drawMelodyCoverAura(
                 state = state,
@@ -787,26 +1010,27 @@ internal fun ReactiveCoverAura(
                 cornerPx = cornerPx,
                 safeReach = safeReach,
                 vis = vis,
-                silkPath = silkPath,
+                silkPath = wavePath,
                 ptX = ptX,
                 ptY = ptY,
                 sampleOut = sampleOut,
             )
-            VisualizerStyle.BASS -> drawBassCoverAura(
+            VisualizerStyle.BASS -> drawBassReferenceSpectrum(
                 state = state,
                 accent = accent,
                 round = round,
                 cornerPx = cornerPx,
                 safeReach = safeReach,
                 vis = vis,
-                sampleOut = sampleOut,
+                crestPath = wavePath,
+                fillPath = fillPath,
             )
             VisualizerStyle.OFF -> {}
         }
     }
 }
 
-private const val SILK_SAMPLES = 48
+private const val SILK_SAMPLES = 56
 
 private fun DrawScope.drawMelodyCoverAura(
     state: ReactiveVisualizerState,
@@ -830,14 +1054,14 @@ private fun DrawScope.drawMelodyCoverAura(
     val phase = state.silkPhase
     val bands = state.frame.bands
 
-    // 1. rmsEnergy에 따라 표지 뒤쪽으로 부드럽게 퍼지는 컬러 후광(Halo) — 부유감
-    val haloRadius = halfMin + safeReach * (1.25f + rms * 1.15f)
-    val haloColor = lerp(accent, albumTint, 0.25f)
-    val haloAlpha = (0.16f + rms * 0.34f + bass * 0.08f) * vis
+    // 1. 눈부심 없는 은은한 컬러 후광(Halo) — 부유감
+    val haloRadius = halfMin + safeReach * (1.20f + rms * 0.70f)
+    val haloColor = lerp(accent, albumTint, 0.32f)
+    val haloAlpha = (0.14f + rms * 0.14f + bass * 0.05f) * vis
     drawCircle(
         Brush.radialGradient(
-            0.42f to haloColor.copy(alpha = haloAlpha),
-            0.74f to accent.copy(alpha = haloAlpha * 0.45f),
+            0.46f to haloColor.copy(alpha = haloAlpha),
+            0.78f to accent.copy(alpha = haloAlpha * 0.42f),
             1.0f to Color.Transparent,
             center = Offset(cx, cy),
             radius = haloRadius,
@@ -847,19 +1071,17 @@ private fun DrawScope.drawMelodyCoverAura(
         blendMode = BlendMode.Screen,
     )
 
-    // 2. 3겹 반투명 얇은 베지어 곡선 파동(Silk Wave)
-    //    - bassImpact -> 파동 진폭
-    //    - midHighEnergy -> 파동 잔물결 및 반짝임
-    val baseGap = min(safeReach * 0.16f, 4.dp.toPx())
-    val maxAmp = (safeReach - baseGap).coerceAtLeast(4.dp.toPx())
-    val highlightAccent = lerp(accent, Color.White, 0.38f)
+    // 2. 3겹 반투명 실크 베지어 파동 (화려하고 유려한 다층 곡선 + 잔물결 반짝임)
+    val baseGap = min(safeReach * 0.12f, 3.dp.toPx())
+    val maxAmp = (safeReach - baseGap).coerceAtLeast(5.dp.toPx())
+    val pearlAccent = lerp(accent, Color.White, 0.30f)
 
     for (layer in 2 downTo 0) {
-        val layerFrac = layer / 2f // 0 = 안쪽 주파동, 2 = 바깥쪽 여운 파동
-        val layerOffset = baseGap + layer * min(safeReach * 0.14f, 3.5.dp.toPx())
-        val layerPhase = phase * (1f + layer * 0.22f) + layer * 2.094f
-        val layerAmp = maxAmp * (0.28f + bass * 0.52f) * (1f - layerFrac * 0.20f)
-        val rippleAmp = maxAmp * (0.06f + midHigh * 0.28f) * (0.75f + layerFrac * 0.25f)
+        val layerFrac = layer / 2f
+        val layerOffset = baseGap + layer * min(safeReach * 0.13f, 3.2.dp.toPx())
+        val layerPhase = phase * (1f + layer * 0.24f) + layer * 2.094f
+        val layerAmp = maxAmp * (0.28f + bass * 0.48f) * (1f - layerFrac * 0.18f)
+        val rippleAmp = maxAmp * (0.07f + midHigh * 0.28f) * (0.80f + layerFrac * 0.22f)
 
         for (i in 0 until SILK_SAMPLES) {
             val u = i.toFloat() / SILK_SAMPLES
@@ -869,18 +1091,16 @@ private fun DrawScope.drawMelodyCoverAura(
             val nx = sampleOut[2]
             val ny = sampleOut[3]
 
-            // 좌우 대칭 스펙트럼 인덱스 매핑
             val sym = if (u <= 0.5f) u * 2f else (1f - u) * 2f
             val bIdx = (sym * (bands.size - 1)).toInt().coerceIn(0, bands.size - 1)
             val bandVal = bands[bIdx]
 
             val angle = u * (2.0 * PI).toFloat()
             val macroWave = sin(angle * (3f + layer) + layerPhase) * 0.5f + 0.5f
-            val microRipple = sin(angle * (9f + layer * 3f) - layerPhase * 1.65f) * rippleAmp
-            val bandLift = bandVal * maxAmp * (0.22f + bass * 0.30f)
+            val microRipple = sin(angle * (10f + layer * 3f) - layerPhase * 1.6f) * rippleAmp
+            val bandLift = bandVal * maxAmp * (0.24f + bass * 0.26f)
 
-            // 하단 경계(ny > 0.45)에서는 제목을 가리지 않도록 돌출을 부드럽게 억제
-            val bottomSoft = if (ny > 0.35f) 1f - ((ny - 0.35f) / 0.65f) * 0.35f else 1f
+            val bottomSoft = if (ny > 0.35f) 1f - ((ny - 0.35f) / 0.65f) * 0.28f else 1f
             val outward = ((layerOffset + macroWave * layerAmp + bandLift + microRipple) * bottomSoft)
                 .coerceIn(1.5.dp.toPx(), safeReach)
 
@@ -888,7 +1108,6 @@ private fun DrawScope.drawMelodyCoverAura(
             ptY[i] = py + ny * outward
         }
 
-        // 닫힌 Catmull-Rom -> Cubic Bezier 스플라인 구성 (부드러운 실크 곡선)
         silkPath.rewind()
         silkPath.moveTo(ptX[0], ptY[0])
         for (i in 0 until SILK_SAMPLES) {
@@ -904,25 +1123,24 @@ private fun DrawScope.drawMelodyCoverAura(
         }
         silkPath.close()
 
-        val shimmer = 0.72f + 0.28f * midHigh
+        val shimmer = 0.78f + 0.22f * midHigh
         val strokeColor = when (layer) {
-            0 -> lerp(accent, highlightAccent, midHigh * 0.55f)
-            1 -> accent
-            else -> lerp(accent, albumTint, 0.35f)
+            0 -> lerp(accent, pearlAccent, midHigh * 0.45f)
+            1 -> lerp(accent, albumTint, 0.24f)
+            else -> lerp(accent, albumTint, 0.48f)
         }
         val strokeAlpha = (when (layer) {
-            0 -> 0.56f
-            1 -> 0.34f
-            else -> 0.20f
-        } * shimmer * vis).coerceIn(0f, 0.85f)
+            0 -> 0.48f
+            1 -> 0.30f
+            else -> 0.18f
+        } * shimmer * vis).coerceIn(0f, 0.64f)
 
-        val widthPx = (if (layer == 0) 2.0f + midHigh * 0.9f else if (layer == 1) 1.5f else 1.2f).dp.toPx()
+        val widthPx = (if (layer == 0) 1.9f + midHigh * 0.7f else if (layer == 1) 1.45f else 1.15f).dp.toPx()
 
-        // 안쪽 주 파동에 은은한 광채 글로우 패스 추가
         if (layer == 0) {
             drawPath(
                 path = silkPath,
-                color = accent.copy(alpha = (0.18f + midHigh * 0.20f) * vis),
+                color = accent.copy(alpha = (0.12f + midHigh * 0.12f) * vis),
                 style = Stroke(width = widthPx * 3.0f, cap = StrokeCap.Round, join = StrokeJoin.Round),
                 blendMode = BlendMode.Screen,
             )
@@ -935,154 +1153,202 @@ private fun DrawScope.drawMelodyCoverAura(
     }
 }
 
-private fun DrawScope.drawBassCoverAura(
+/**
+ * 베이스 모드 레퍼런스 스타일 초밀집 연속 역동 스펙트럼:
+ * - 앨범 표지 4면 테두리에 빈틈없이 밀착된 면당 44개(총 176개)의 미세 수직/수평 바
+ * - 각 면 중앙이 산맥처럼 역동적으로 솟고 코너로 갈수록 매끄럽게 이어지는 실루엣
+ * - 채워진 반투명 파동 실루엣 + 촘촘한 콤(Comb) 미세 바 + 은은한 외곽 크레스트 라인 (쇼크웨이브 사각 링 완전 제거)
+ */
+private fun DrawScope.drawBassReferenceSpectrum(
     state: ReactiveVisualizerState,
     accent: Color,
     round: Boolean,
     cornerPx: Float,
     safeReach: Float,
     vis: Float,
-    sampleOut: FloatArray,
+    crestPath: Path,
+    fillPath: Path,
 ) {
-    val bands = state.frame.bands
-    val bass = state.bassBounce
-    val barCount = bands.size // 40개 좌우 대칭 캡슐 바
-    val baseGap = min(safeReach * 0.16f, 4.dp.toPx())
-    val maxBarLen = (safeReach - baseGap).coerceAtLeast(4.dp.toPx())
-    val minBarLen = min(maxBarLen * 0.14f, 2.5.dp.toPx())
+    val w = size.width
+    val h = size.height
+    val deepAccent = lerp(accent, Color.Black, 0.32f)
+    val tipAccent = lerp(accent, Color.White, 0.26f)
 
-    val glowStroke = 5.5.dp.toPx()
-    val coreStroke = 2.2.dp.toPx()
-    val hotAccent = lerp(accent, Color.White, 0.42f)
+    // 표지 뒤쪽 은은한 코어 아우라 (눈부심 없는 안정적 입체감)
+    val coreR = min(w, h) * 0.56f + safeReach * 0.65f
+    drawCircle(
+        Brush.radialGradient(
+            0.55f to accent.copy(alpha = (0.14f + state.bassBounce * 0.12f) * vis),
+            1.0f to Color.Transparent,
+            center = Offset(w * 0.5f, h * 0.5f),
+            radius = coreR,
+        ),
+        radius = coreR,
+        center = Offset(w * 0.5f, h * 0.5f),
+        blendMode = BlendMode.Screen,
+    )
 
-    // 1. 강한 킥 타격 시 표지 바깥으로 퍼지며 페이드아웃되는 얇은 반투명 빛의 링(Shockwave)
-    for (sw in state.shockwaves) {
-        if (!sw.active) continue
-        val easeOut = 1f - (1f - sw.progress).pow(2.4f)
-        val fade = (1f - sw.progress).pow(1.7f) * sw.strength * vis
-        if (fade <= 0.01f) continue
-        val expand = baseGap + easeOut * safeReach * 1.45f
-        val ringStroke = (2.6f - 1.4f * easeOut).coerceAtLeast(0.8f).dp.toPx()
-        val glowRingStroke = ringStroke * 3.0f
-        if (round) {
-            val r = min(size.width, size.height) * 0.5f + expand
-            val center = Offset(size.width * 0.5f, size.height * 0.5f)
-            drawCircle(
-                color = accent.copy(alpha = fade * 0.24f),
-                radius = r,
-                center = center,
-                style = Stroke(width = glowRingStroke),
-                blendMode = BlendMode.Screen,
-            )
-            drawCircle(
-                color = hotAccent.copy(alpha = fade * 0.68f),
-                radius = r,
-                center = center,
-                style = Stroke(width = ringStroke),
-                blendMode = BlendMode.Screen,
-            )
-        } else {
-            val cr = CornerRadius(cornerPx + expand)
-            val topLeft = Offset(-expand, -expand)
-            val rectSize = Size(size.width + expand * 2f, size.height + expand * 2f)
-            drawRoundRect(
-                color = accent.copy(alpha = fade * 0.24f),
-                topLeft = topLeft,
-                size = rectSize,
-                cornerRadius = cr,
-                style = Stroke(width = glowRingStroke),
-                blendMode = BlendMode.Screen,
-            )
-            drawRoundRect(
-                color = hotAccent.copy(alpha = fade * 0.68f),
-                topLeft = topLeft,
-                size = rectSize,
-                cornerRadius = cr,
-                style = Stroke(width = ringStroke),
-                blendMode = BlendMode.Screen,
+    if (round) {
+        // 바이닐 원형 표지용 144바 초밀집 연속 방사 스펙트럼
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val baseR = min(w, h) * 0.5f - 1.dp.toPx()
+        val count = ReactiveVisualizerState.BASS_ROUND_BARS
+        val barWidth = ((2.0 * PI * baseR / count).toFloat() * 0.58f).coerceIn(1.1.dp.toPx(), 2.2.dp.toPx())
+        val minLen = 2.dp.toPx()
+
+        fillPath.rewind()
+        crestPath.rewind()
+        for (i in 0 until count) {
+            val angle = (i.toFloat() / count) * (2.0 * PI).toFloat() - (PI * 0.5).toFloat()
+            val nx = cos(angle)
+            val ny = sin(angle)
+            val v = state.roundBars[i]
+            val bottomSoft = if (ny > 0.45f) 0.80f else 1f
+            val len = (minLen + v * (safeReach - minLen)) * bottomSoft
+            val tipX = cx + nx * (baseR + len)
+            val tipY = cy + ny * (baseR + len)
+            if (i == 0) {
+                fillPath.moveTo(tipX, tipY)
+                crestPath.moveTo(tipX, tipY)
+            } else {
+                fillPath.lineTo(tipX, tipY)
+                crestPath.lineTo(tipX, tipY)
+            }
+        }
+        fillPath.close()
+        crestPath.close()
+
+        drawPath(fillPath, color = deepAccent.copy(alpha = 0.28f * vis))
+        for (i in 0 until count) {
+            val angle = (i.toFloat() / count) * (2.0 * PI).toFloat() - (PI * 0.5).toFloat()
+            val nx = cos(angle); val ny = sin(angle)
+            val v = state.roundBars[i]
+            val bottomSoft = if (ny > 0.45f) 0.80f else 1f
+            val len = (minLen + v * (safeReach - minLen)) * bottomSoft
+            val sx = cx + nx * baseR
+            val sy = cy + ny * baseR
+            val ex = cx + nx * (baseR + len)
+            val ey = cy + ny * (baseR + len)
+            val barCol = if (v > 0.65f) lerp(accent, tipAccent, (v - 0.65f) / 0.35f) else accent
+            drawLine(
+                color = barCol.copy(alpha = (0.62f + v * 0.30f) * vis),
+                start = Offset(sx, sy),
+                end = Offset(ex, ey),
+                strokeWidth = barWidth,
+                cap = StrokeCap.Round,
             )
         }
+        drawPath(
+            crestPath,
+            color = tipAccent.copy(alpha = 0.42f * vis),
+            style = Stroke(width = 1.2.dp.toPx(), join = StrokeJoin.Round),
+        )
+        return
     }
 
-    // API 32 이하 강한 킥 순간 은은한 외곽 림 플래시 폴백
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && state.kickImpulse > 0.10f) {
-        val rimAlpha = (state.kickImpulse * 0.45f * vis).coerceIn(0f, 0.55f)
-        if (round) {
-            drawCircle(
-                color = hotAccent.copy(alpha = rimAlpha),
-                radius = min(size.width, size.height) * 0.5f + 1.5.dp.toPx(),
-                center = Offset(size.width * 0.5f, size.height * 0.5f),
-                style = Stroke(width = 2.dp.toPx()),
-                blendMode = BlendMode.Screen,
-            )
-        } else {
-            val g = 1.5.dp.toPx()
-            drawRoundRect(
-                color = hotAccent.copy(alpha = rimAlpha),
-                topLeft = Offset(-g, -g),
-                size = Size(size.width + g * 2f, size.height + g * 2f),
-                cornerRadius = CornerRadius(cornerPx + g),
-                style = Stroke(width = 2.dp.toPx()),
-                blendMode = BlendMode.Screen,
-            )
+    // 사각형/둥근 사각형 표지 4면 초밀집 연속 산맥 스펙트럼 (레퍼런스 사진 스타일!)
+    val barsPerSide = ReactiveVisualizerState.BASS_BARS_PER_SIDE
+    val inset = min(cornerPx * 0.48f, min(w, h) * 0.055f)
+    val spanX = (w - inset * 2f).coerceAtLeast(16f)
+    val spanY = (h - inset * 2f).coerceAtLeast(16f)
+    val tuck = 1.5.dp.toPx() // 표지 경계 안쪽으로 살짝 밀착 -> 틈새 없음
+    val minLen = 2.2.dp.toPx()
+
+    // 각 면별로 [채움 실루엣 -> 초밀집 미세 바 -> 은은한 크레스트 라인] 3중 레이어 렌더링
+    for (side in 0 until 4) {
+        val arr = state.sideBars[side]
+        val isHorizontal = side == 0 || side == 2
+        val span = if (isHorizontal) spanX else spanY
+        val step = span / barsPerSide
+        // 레퍼런스처럼 촘촘하게 붙은 미세 바 비율 (바 60% / 틈새 40%)
+        val barStroke = (step * 0.58f).coerceIn(1.2.dp.toPx(), 2.3.dp.toPx())
+        // 하단 면만 제목과 여유 있게 조화되도록 피크 높이를 78%로 자연스럽게 조율
+        val reach = if (side == 2) safeReach * 0.78f else safeReach
+
+        fillPath.rewind()
+        crestPath.rewind()
+
+        // 채움 실루엣 시작점 (표지 테두리 시작)
+        when (side) {
+            0 -> fillPath.moveTo(inset, tuck)
+            1 -> fillPath.moveTo(w - tuck, inset)
+            2 -> fillPath.moveTo(inset, h - tuck)
+            else -> fillPath.moveTo(tuck, inset)
         }
-    }
 
-    // 2. 좌우 대칭 얇은 캡슐 바 (StrokeCap.Round + 은은한 외곽 글로우)
-    val halfBars = barCount / 2
-    for (i in 0 until barCount) {
-        val u = (i + 0.5f) / barCount
-        contourPointAndNormal(u, size.width, size.height, round, cornerPx, sampleOut)
-        val px = sampleOut[0]
-        val py = sampleOut[1]
-        val nx = sampleOut[2]
-        val ny = sampleOut[3]
+        for (i in 0 until barsPerSide) {
+            val pos = inset + (i + 0.5f) * step
+            val v = arr[i]
+            val len = minLen + v * (reach - minLen)
+            val tx: Float
+            val ty: Float
+            when (side) {
+                0 -> { tx = pos; ty = -len }         // 상단 (위로)
+                1 -> { tx = w + len; ty = pos }      // 우측 (오른쪽으로)
+                2 -> { tx = pos; ty = h + len }      // 하단 (아래로)
+                else -> { tx = -len; ty = pos }      // 좌측 (왼쪽으로)
+            }
+            fillPath.lineTo(tx, ty)
+            if (i == 0) crestPath.moveTo(tx, ty) else crestPath.lineTo(tx, ty)
+        }
 
-        // 좌우 완벽 대칭 매핑 (상단 중앙 -> 좌/우 -> 하단 중앙)
-        val symIdx = if (i < halfBars) i else (barCount - 1 - i)
-        val bandIdx = (symIdx * 2).coerceIn(0, bands.size - 1)
-        val energy = (bands[bandIdx] * 0.78f + bands[(bandIdx + 1).coerceAtMost(bands.size - 1)] * 0.22f)
-        val boosted = (energy.pow(1.2f) * (0.72f + bass * 0.55f)).coerceIn(0f, 1f)
+        // 채움 실루엣 닫기 (표지 테두리 끝)
+        when (side) {
+            0 -> fillPath.lineTo(w - inset, tuck)
+            1 -> fillPath.lineTo(w - tuck, h - inset)
+            2 -> fillPath.lineTo(w - inset, h - tuck)
+            else -> fillPath.lineTo(tuck, h - inset)
+        }
+        fillPath.close()
 
-        // 하단 제목 침범 방지를 위해 하향 법선 구간은 바 길이를 완만히 억제
-        val bottomSoft = if (ny > 0.35f) 1f - ((ny - 0.35f) / 0.65f) * 0.38f else 1f
-        val barLen = (minBarLen + boosted * (maxBarLen - minBarLen)) * bottomSoft
+        // 1) 연속적인 볼륨감을 주는 반투명 파동 실루엣 베이스
+        drawPath(
+            path = fillPath,
+            color = deepAccent.copy(alpha = (0.28f + state.bassBounce * 0.14f) * vis),
+        )
 
-        val sx = px + nx * baseGap
-        val sy = py + ny * baseGap
-        val ex = sx + nx * barLen
-        val ey = sy + ny * barLen
-
-        val start = Offset(sx, sy)
-        val end = Offset(ex, ey)
-
-        // Pass 1: 은은한 외곽 글로우
-        drawLine(
-            color = accent.copy(alpha = (0.14f + boosted * 0.26f) * vis),
-            start = start,
-            end = end,
-            strokeWidth = glowStroke,
-            cap = StrokeCap.Round,
+        // 2) 외곽 미세 글로우 (눈부심 없는 은은한 네온 테두리)
+        drawPath(
+            path = crestPath,
+            color = accent.copy(alpha = (0.18f + state.bassBounce * 0.14f) * vis),
+            style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
             blendMode = BlendMode.Screen,
         )
-        // Pass 2: 선명한 캡슐 코어
-        val barColor = if (boosted > 0.72f) lerp(accent, hotAccent, (boosted - 0.72f) / 0.28f) else accent
-        drawLine(
-            color = barColor.copy(alpha = (0.58f + boosted * 0.38f) * vis),
-            start = start,
-            end = end,
-            strokeWidth = coreStroke,
-            cap = StrokeCap.Round,
+
+        // 3) 레퍼런스 스타일 초밀집 미세 콤(Comb) 바 44개
+        for (i in 0 until barsPerSide) {
+            val pos = inset + (i + 0.5f) * step
+            val v = arr[i]
+            val len = minLen + v * (reach - minLen)
+            val sx: Float; val sy: Float; val ex: Float; val ey: Float
+            when (side) {
+                0 -> { sx = pos; sy = tuck; ex = pos; ey = -len }
+                1 -> { sx = w - tuck; sy = pos; ex = w + len; ey = pos }
+                2 -> { sx = pos; sy = h - tuck; ex = pos; ey = h + len }
+                else -> { sx = tuck; sy = pos; ex = -len; ey = pos }
+            }
+            val barCol = if (v > 0.62f) lerp(accent, tipAccent, (v - 0.62f) / 0.38f) else accent
+            drawLine(
+                color = barCol.copy(alpha = (0.58f + v * 0.34f) * vis),
+                start = Offset(sx, sy),
+                end = Offset(ex, ey),
+                strokeWidth = barStroke,
+                cap = StrokeCap.Round,
+            )
+        }
+
+        // 4) 파동 봉우리를 매끄럽게 잇는 얇은 크레스트 라인
+        drawPath(
+            path = crestPath,
+            color = tipAccent.copy(alpha = (0.34f + state.bassBounce * 0.22f) * vis),
+            style = Stroke(width = 1.25.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
     }
 }
 
-// ---------------------------------------------------------------------------- 원형 / 둥근 사각형 정밀 외곽선 샘플러
+// ---------------------------------------------------------------------------- 원형 / 둥근 사각형 정밀 외곽선 샘플러 (멜로디 Silk Wave용)
 
-/**
- * 정규화 둘레 좌표 [u] ∈ [0, 1) (12시 정중앙에서 시계 방향)에 대해
- * 외곽선 점 `(px, py)`와 단위 외향 법선 `(nx, ny)`를 [out]에 기록합니다.
- */
 private fun contourPointAndNormal(
     u: Float,
     w: Float,
@@ -1118,14 +1384,12 @@ private fun contourPointAndNormal(
 
     var d = ((u % 1f) + 1f) % 1f * perimeter
 
-    // 1) 상단 오른쪽 절반 (12시 -> 우상 코너 시작)
     if (d <= halfTop) {
         out[0] = cx + d; out[1] = 0f; out[2] = 0f; out[3] = -1f
         return
     }
     d -= halfTop
 
-    // 2) 우상단 코너 호 (-90° -> 0°)
     if (d <= arcLen && r > 0f) {
         val a = -0.5f * PI.toFloat() + (d / arcLen) * (0.5f * PI.toFloat())
         val nx = cos(a); val ny = sin(a)
@@ -1134,14 +1398,12 @@ private fun contourPointAndNormal(
     }
     d -= arcLen
 
-    // 3) 오른쪽 변 (위 -> 아래)
     if (d <= straightH) {
         out[0] = w; out[1] = r + d; out[2] = 1f; out[3] = 0f
         return
     }
     d -= straightH
 
-    // 4) 우하단 코너 호 (0° -> 90°)
     if (d <= arcLen && r > 0f) {
         val a = (d / arcLen) * (0.5f * PI.toFloat())
         val nx = cos(a); val ny = sin(a)
@@ -1150,14 +1412,12 @@ private fun contourPointAndNormal(
     }
     d -= arcLen
 
-    // 5) 하단 변 (오른쪽 -> 왼쪽)
     if (d <= straightW) {
         out[0] = (w - r) - d; out[1] = h; out[2] = 0f; out[3] = 1f
         return
     }
     d -= straightW
 
-    // 6) 좌하단 코너 호 (90° -> 180°)
     if (d <= arcLen && r > 0f) {
         val a = 0.5f * PI.toFloat() + (d / arcLen) * (0.5f * PI.toFloat())
         val nx = cos(a); val ny = sin(a)
@@ -1166,14 +1426,12 @@ private fun contourPointAndNormal(
     }
     d -= arcLen
 
-    // 7) 왼쪽 변 (아래 -> 위)
     if (d <= straightH) {
         out[0] = 0f; out[1] = (h - r) - d; out[2] = -1f; out[3] = 0f
         return
     }
     d -= straightH
 
-    // 8) 좌상단 코너 호 (180° -> 270°)
     if (d <= arcLen && r > 0f) {
         val a = PI.toFloat() + (d / arcLen) * (0.5f * PI.toFloat())
         val nx = cos(a); val ny = sin(a)
@@ -1182,7 +1440,6 @@ private fun contourPointAndNormal(
     }
     d -= arcLen
 
-    // 9) 상단 왼쪽 절반 (좌상 코너 끝 -> 12시)
     out[0] = (r + d).coerceAtMost(cx)
     out[1] = 0f
     out[2] = 0f

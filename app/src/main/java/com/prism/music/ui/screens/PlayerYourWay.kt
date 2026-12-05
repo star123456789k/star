@@ -459,71 +459,76 @@ internal fun KnobSample(knob: com.prism.music.data.prefs.ScrubberThumb, thicknes
 @Composable
 internal fun VisualizerSample(style: com.prism.music.data.prefs.VisualizerStyle) {
     val accent = com.prism.music.ui.player.onDark(MaterialTheme.colorScheme.primary)
-    val bars = remember { FloatArray(16) { i -> 0.35f + 0.65f * kotlin.math.abs(kotlin.math.sin((i + 1) * 0.9f)) } }
     SampleScreen(Modifier.fillMaxWidth().height(96.dp)) {
-        androidx.compose.foundation.Canvas(Modifier.fillMaxSize().padding(8.dp)) {
-            val cover = size.height * 0.54f
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize().padding(6.dp)) {
+            val cover = size.height * 0.50f
             val cx = size.width / 2f
-            val coverTop = size.height * 0.14f
+            val coverTop = size.height * 0.16f
             val cy = coverTop + cover / 2f
-            val radius = 5.dp.toPx()
+            val radius = 4.5.dp.toPx()
 
             when (style) {
                 com.prism.music.data.prefs.VisualizerStyle.MELODY -> {
-                    // 3색 오로라 블롭 + 강조 색 후광 + 실크 웨이브 미리보기
-                    drawCircle(
-                        Brush.radialGradient(listOf(Color(0xFF7B61FF).copy(alpha = 0.38f), Color.Transparent), androidx.compose.ui.geometry.Offset(size.width * 0.25f, size.height * 0.3f), size.height * 0.65f),
-                        size.height * 0.65f, androidx.compose.ui.geometry.Offset(size.width * 0.25f, size.height * 0.3f),
+                    // 화면 전체·가장자리 은은한 오로라 + 보케 + 실크 웨이브 미리보기
+                    drawRect(
+                        Brush.verticalGradient(listOf(accent.copy(alpha = 0.22f), Color.Transparent, accent.copy(alpha = 0.20f))),
                     )
                     drawCircle(
-                        Brush.radialGradient(listOf(Color(0xFFFF6B9D).copy(alpha = 0.30f), Color.Transparent), androidx.compose.ui.geometry.Offset(size.width * 0.78f, size.height * 0.65f), size.height * 0.60f),
-                        size.height * 0.60f, androidx.compose.ui.geometry.Offset(size.width * 0.78f, size.height * 0.65f),
+                        Brush.radialGradient(listOf(Color(0xFF7B61FF).copy(alpha = 0.26f), Color.Transparent), androidx.compose.ui.geometry.Offset(size.width * 0.24f, size.height * 0.30f), size.height * 0.65f),
+                        size.height * 0.65f, androidx.compose.ui.geometry.Offset(size.width * 0.24f, size.height * 0.30f),
                     )
                     drawCircle(
-                        Brush.radialGradient(listOf(accent.copy(alpha = 0.42f), Color.Transparent), androidx.compose.ui.geometry.Offset(cx, cy), cover * 0.95f),
-                        cover * 0.95f, androidx.compose.ui.geometry.Offset(cx, cy),
+                        Brush.radialGradient(listOf(Color(0xFFFF6B9D).copy(alpha = 0.22f), Color.Transparent), androidx.compose.ui.geometry.Offset(size.width * 0.78f, size.height * 0.72f), size.height * 0.65f),
+                        size.height * 0.65f, androidx.compose.ui.geometry.Offset(size.width * 0.78f, size.height * 0.72f),
                     )
                     for (layer in 0..1) {
-                        val g = (4.dp + (layer * 3).dp).toPx()
+                        val g = (3.5.dp + (layer * 2.5).dp).toPx()
                         drawRoundRect(
-                            accent.copy(alpha = 0.55f - layer * 0.22f),
+                            accent.copy(alpha = 0.46f - layer * 0.18f),
                             androidx.compose.ui.geometry.Offset(cx - cover / 2f - g, coverTop - g),
                             androidx.compose.ui.geometry.Size(cover + g * 2f, cover + g * 2f),
                             androidx.compose.ui.geometry.CornerRadius(radius + g),
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(1.3.dp.toPx()),
                         )
                     }
                 }
                 com.prism.music.data.prefs.VisualizerStyle.BASS -> {
-                    // 딥 톤 중앙 펄스 + 대칭 캡슐 바 + 쇼크웨이브 링 미리보기
-                    drawCircle(
-                        Brush.radialGradient(listOf(accent.copy(alpha = 0.45f), Color.Transparent), androidx.compose.ui.geometry.Offset(cx, cy), size.height * 0.72f),
-                        size.height * 0.72f, androidx.compose.ui.geometry.Offset(cx, cy),
+                    // 가장자리 아우라 + 우주 여행 흰색 빛 파티클 + 레퍼런스 스타일 초밀집 4면 스펙트럼 미리보기
+                    drawRect(
+                        Brush.horizontalGradient(listOf(accent.copy(alpha = 0.24f), Color.Transparent, accent.copy(alpha = 0.24f))),
                     )
-                    val shockG = 11.dp.toPx()
-                    drawRoundRect(
-                        accent.copy(alpha = 0.32f),
-                        androidx.compose.ui.geometry.Offset(cx - cover / 2f - shockG, coverTop - shockG),
-                        androidx.compose.ui.geometry.Size(cover + shockG * 2f, cover + shockG * 2f),
-                        androidx.compose.ui.geometry.CornerRadius(radius + shockG),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx()),
+                    drawRect(
+                        Brush.verticalGradient(listOf(accent.copy(alpha = 0.20f), Color.Transparent, accent.copy(alpha = 0.20f))),
                     )
-                    val barCount = bars.size
-                    val half = cover / 2f + 3.dp.toPx()
-                    for (i in 0 until barCount) {
-                        val angle = (i.toFloat() / barCount) * (2.0 * Math.PI)
-                        val cosA = kotlin.math.cos(angle).toFloat()
-                        val sinA = kotlin.math.sin(angle).toFloat()
-                        val len = 3.dp.toPx() + bars[i] * 7.dp.toPx()
-                        val sx = cx + cosA * half
-                        val sy = cy + sinA * half
-                        drawLine(
-                            accent.copy(alpha = 0.85f),
-                            androidx.compose.ui.geometry.Offset(sx, sy),
-                            androidx.compose.ui.geometry.Offset(sx + cosA * len, sy + sinA * len),
-                            strokeWidth = 2.dp.toPx(),
-                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                        )
+                    // 우주 여행 흰색 별빛 파티클 10개
+                    for (s in 0 until 10) {
+                        val a = s * 0.628f + 0.3f
+                        val dist = size.height * (0.34f + (s % 3) * 0.14f)
+                        val sx = cx + kotlin.math.cos(a).toFloat() * dist
+                        val sy = cy + kotlin.math.sin(a).toFloat() * dist * 0.85f
+                        val px = cx + kotlin.math.cos(a).toFloat() * (dist - 4.dp.toPx())
+                        val py = cy + kotlin.math.sin(a).toFloat() * (dist - 4.dp.toPx()) * 0.85f
+                        drawLine(Color.White.copy(alpha = 0.55f), androidx.compose.ui.geometry.Offset(px, py), androidx.compose.ui.geometry.Offset(sx, sy), strokeWidth = 1.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        drawCircle(Color.White.copy(alpha = 0.82f), 1.1.dp.toPx(), androidx.compose.ui.geometry.Offset(sx, sy))
+                    }
+                    // 4면 초밀집 산맥 스펙트럼 (면당 18개)
+                    val perSide = 18
+                    val leftX = cx - cover / 2f
+                    val rightX = cx + cover / 2f
+                    val bottomY = coverTop + cover
+                    val step = cover / perSide
+                    val maxLen = 9.dp.toPx()
+                    for (i in 0 until perSide) {
+                        val t = (i + 0.5f) / perSide
+                        val env = kotlin.math.sin(t * Math.PI).toFloat()
+                        val peak = env * (0.45f + 0.55f * kotlin.math.abs(kotlin.math.sin(t * 9f)))
+                        val len = 1.5.dp.toPx() + peak * maxLen
+                        val x = leftX + (i + 0.5f) * step
+                        val y = coverTop + (i + 0.5f) * step
+                        drawLine(accent.copy(alpha = 0.85f), androidx.compose.ui.geometry.Offset(x, coverTop), androidx.compose.ui.geometry.Offset(x, coverTop - len), strokeWidth = 1.2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        drawLine(accent.copy(alpha = 0.85f), androidx.compose.ui.geometry.Offset(rightX, y), androidx.compose.ui.geometry.Offset(rightX + len, y), strokeWidth = 1.2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        drawLine(accent.copy(alpha = 0.85f), androidx.compose.ui.geometry.Offset(x, bottomY), androidx.compose.ui.geometry.Offset(x, bottomY + len * 0.72f), strokeWidth = 1.2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        drawLine(accent.copy(alpha = 0.85f), androidx.compose.ui.geometry.Offset(leftX, y), androidx.compose.ui.geometry.Offset(leftX - len, y), strokeWidth = 1.2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
                     }
                 }
                 com.prism.music.data.prefs.VisualizerStyle.OFF -> {}
@@ -535,7 +540,7 @@ internal fun VisualizerSample(style: com.prism.music.data.prefs.VisualizerStyle)
                 androidx.compose.ui.geometry.Size(cover, cover),
                 androidx.compose.ui.geometry.CornerRadius(radius),
             )
-            val barY = size.height * 0.84f
+            val barY = size.height * 0.88f
             val h = 2.dp.toPx()
             drawRoundRect(Faint, androidx.compose.ui.geometry.Offset(0f, barY), androidx.compose.ui.geometry.Size(size.width, h), androidx.compose.ui.geometry.CornerRadius(h / 2f))
             drawRoundRect(accent, androidx.compose.ui.geometry.Offset(0f, barY), androidx.compose.ui.geometry.Size(size.width * 0.45f, h), androidx.compose.ui.geometry.CornerRadius(h / 2f))

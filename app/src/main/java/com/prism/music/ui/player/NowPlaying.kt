@@ -1028,9 +1028,9 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         }
         // Status-bar scrim (none on the White background, whose status bar has dark icons)
         if (!inkLight) Box(Modifier.fillMaxWidth().height(statusTop + DISMISS_STRIP).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.32f), Color.Transparent))))
-        // 밝은 앨범 커버나 강한 비주얼라이저 블룸에서도 하단 제목·시크바·컨트롤 가독성 유지
+        // 밝은 앨범 커버나 강한 비주얼라이저 블룸에서도 하단 제목·시크바·컨트롤 가독성 유지 (일시정지 시 함께 부드럽게 페이드아웃)
         ReactiveControlLegibilityScrim(
-            enabled = reactiveState != null,
+            state = reactiveState,
             inkLight = inkLight,
             visibility = { if (wide) 1f else (1f - fullBlur).coerceIn(0f, 1f) * (1f - 2f * p()).coerceIn(0f, 1f) },
         )
@@ -1310,8 +1310,9 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                         if (reactiveState != null && !collapsePastHalf && !heroMode && !coverAway && !canvasBehind && !videoMode) {
                             val density = LocalDensity.current
                             val cornerPx = with(density) { if (cassette) 0f else artCorners.toPx() }
-                            val sideRoomDp = (PLAYER_GUTTER + (sleeveMaxWidth - artWidth) / 2f - 4.dp).coerceAtLeast(10.dp)
-                            val maxOutwardPx = with(density) { minOf(22.dp, sideRoomDp).toPx() }
+                            val sideRoomDp = (PLAYER_GUTTER + (sleeveMaxWidth - artWidth) / 2f - 2.dp).coerceAtLeast(10.dp)
+                            val maxReachCap = if (vizStyle == com.prism.music.data.prefs.VisualizerStyle.BASS) 28.dp else 22.dp
+                            val maxOutwardPx = with(density) { minOf(maxReachCap, sideRoomDp).toPx() }
                             ReactiveCoverAura(
                                 state = reactiveState,
                                 style = vizStyle,

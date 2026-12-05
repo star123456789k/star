@@ -318,7 +318,9 @@ private fun WideCover(
             if (reactiveState != null) {
                 val density = LocalDensity.current
                 val cornerPx = with(density) { settings.player.artCorners.dp.toPx() }
-                val maxOutwardPx = with(density) { 18.dp.toPx() }
+                val maxOutwardPx = with(density) {
+                    (if (reactiveStyle == com.prism.music.data.prefs.VisualizerStyle.BASS) 24.dp else 18.dp).toPx()
+                }
                 ReactiveCoverAura(
                     state = reactiveState,
                     style = reactiveStyle,

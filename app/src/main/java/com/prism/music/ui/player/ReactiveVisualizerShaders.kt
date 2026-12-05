@@ -10,11 +10,9 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 
 /**
  * API 33+ (Android 13+) 경량 AGSL(RuntimeShader) 셰이더 모음.
- * - [MelodyAuroraShader]: 앨범 아트 3색 + 강조색 오로라 블롭 & 사비 구간 Bloom + OLED 디더링.
- * - [BassPulseBackdropShader]: 고대비 딥 톤 배경 + 중앙→외곽 고속 강조색 펄스 블러.
- * - [BassChromaEffect]: 강한 킥 타격(>= 0.75) 순간에만 적용되는 1~2px 미세 방사형 색수차.
- *
- * 모든 셰이더는 API 33 미만에서 호출되지 않으며, [ReactiveVisualizer.kt]에 완전한 Canvas 폴백이 구현되어 있습니다.
+ * - 눈부심(눈뽕) 방지 설계: 극단적인 명암 점멸 대신 화면 전체와 4면 가장자리에 은은하고 균일한
+ *   기본 광채를 유지하고, 오디오 에너지에는 절제된(+12~20%) 호흡만 더해 장시간 감상해도 편안합니다.
+ * - 하단 암전 단절 제거: 화면 상단부터 최하단까지 빛과 색감이 끊기지 않고 자연스럽게 이어집니다.
  */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 internal class MelodyAuroraShader {
@@ -68,7 +66,7 @@ internal class MelodyAuroraShader {
 
             float blob(float2 p, float2 center, float2 radii) {
                 float2 d = (p - center) / radii;
-                return exp(-dot(d, d) * 1.45);
+                return exp(-dot(d, d) * 1.15);
             }
 
             float hash12(float2 p) {
@@ -82,41 +80,48 @@ internal class MelodyAuroraShader {
                 float aspect = uRes.x / max(uRes.y, 1.0);
                 float2 p = float2((uv.x - 0.5) * aspect, uv.y - 0.5);
 
-                float t = uTime * 0.24;
-                float spread = 1.0 + uRms * 0.26 + uBass * 0.08;
+                float t = uTime * 0.22;
+                float spread = 1.05 + uRms * 0.16 + uBass * 0.04;
 
-                // 앨범 아트 3색의 큰 오로라 블롭이 느리게 유영
-                float2 o0 = float2(sin(t * 0.85) * 0.34, cos(t * 0.62) * 0.24 - 0.14);
-                float2 o1 = float2(cos(t * 0.71 + 1.9) * 0.38, sin(t * 0.53 + 1.1) * 0.26 + 0.04);
-                float2 o2 = float2(sin(t * 0.58 + 4.1) * 0.30, cos(t * 0.79 + 2.6) * 0.28 + 0.22);
-                float2 oA = float2(cos(t * 0.44 + 0.7) * 0.20, sin(t * 0.67 + 3.2) * 0.18 - 0.06);
+                // 상단·중앙·하단·가장자리 전체에 고르게 유영하는 4개 실크 오로라 블롭
+                float2 o0 = float2(sin(t * 0.78) * 0.34 - 0.12, cos(t * 0.55) * 0.22 - 0.28);
+                float2 o1 = float2(cos(t * 0.65 + 1.9) * 0.36 + 0.14, sin(t * 0.49 + 1.1) * 0.24 - 0.02);
+                float2 o2 = float2(sin(t * 0.52 + 3.8) * 0.32 - 0.06, cos(t * 0.68 + 2.4) * 0.20 + 0.30);
+                float2 o3 = float2(cos(t * 0.42 + 0.6) * 0.30 + 0.10, sin(t * 0.58 + 4.5) * 0.18 + 0.36);
 
-                float b0 = blob(p, o0, float2(0.56, 0.46) * spread);
-                float b1 = blob(p, o1, float2(0.52, 0.50) * spread);
-                float b2 = blob(p, o2, float2(0.60, 0.44) * spread);
-                float bA = blob(p, oA, float2(0.42, 0.38) * (0.95 + uMidHigh * 0.22));
+                float b0 = blob(p, o0, float2(0.72, 0.58) * spread);
+                float b1 = blob(p, o1, float2(0.68, 0.62) * spread);
+                float b2 = blob(p, o2, float2(0.76, 0.58) * spread);
+                float b3 = blob(p, o3, float2(0.70, 0.56) * (1.0 + uMidHigh * 0.12));
 
-                float3 col = uC0 * b0 * 0.58
-                           + uC1 * b1 * 0.52
-                           + uC2 * b2 * 0.46
-                           + uAccent * bA * (0.20 + uRms * 0.24 + uMidHigh * 0.12);
+                // 4면 가장자리(상/하/좌/우) 은은한 테두리 광채 — 화면 전체에 균형 잡힌 분위기
+                float2 edgeDist = min(uv, 1.0 - uv);
+                float edgeBand = exp(-min(edgeDist.x, edgeDist.y) * 5.2);
+                float cornerGlow = exp(-length(edgeDist) * 3.0) * 0.35;
+                float edgeWeight = clamp(edgeBand * 0.65 + cornerGlow, 0.0, 1.0);
 
-                // 사비 구간(rmsEnergy 높음)에서 채도와 밝기가 서서히 피어오름 (Bloom)
+                float3 col = uC0 * b0 * 0.34
+                           + uC1 * b1 * 0.32
+                           + uC2 * b2 * 0.30
+                           + uAccent * (b3 * 0.24 + edgeWeight * (0.20 + uRms * 0.10 + uMidHigh * 0.06));
+
+                // 눈부심 방지: 기본 분위기 유지 + 사비 구간에서 부드럽고 절제된 채도·명도 상승만 적용
                 float luma = dot(col, float3(0.299, 0.587, 0.114));
-                float satBoost = 1.0 + uRms * 0.48;
+                float satBoost = 1.06 + uRms * 0.22;
                 col = mix(float3(luma), col, satBoost);
-                float bloomGain = 0.72 + uRms * 0.58 + uBass * 0.10;
-                col *= bloomGain;
 
-                // 하단 컨트롤 시인성 보호를 위한 자연스러운 감쇠
-                float bottomAtten = 1.0 - smoothstep(0.55, 1.0, uv.y) * 0.42;
-                col *= bottomAtten;
+                // 전체적으로 일정하고 부드러운 명도 곡선 (과도한 플래시 억제)
+                float gentleLift = 0.68 + uRms * 0.20 + uBass * 0.06;
+                col *= gentleLift;
+
+                // 소프트 롤오프로 하이라이트 눈뽕 원천 차단 (상한 ~0.48)
+                col = col / (1.0 + col * 1.15);
 
                 // OLED 밴딩 방지 미세 디더
                 float dither = (hash12(fragCoord) - 0.5) / 255.0;
-                col = clamp(col + dither, 0.0, 0.92);
+                col = clamp(col + dither, 0.0, 0.52);
 
-                float outA = clamp((b0 * 0.46 + b1 * 0.42 + b2 * 0.38 + bA * 0.28) * (0.62 + uRms * 0.38), 0.0, 0.88) * uAlpha;
+                float outA = clamp((0.38 + (b0 + b1 + b2 + b3) * 0.14 + edgeWeight * 0.22) * (0.86 + uRms * 0.14), 0.0, 0.62) * uAlpha;
                 return half4(half3(col * outA), half(outA));
             }
         """
@@ -133,10 +138,10 @@ internal class BassPulseBackdropShader {
     fun brush(
         width: Float,
         height: Float,
-        centerX: Float,
-        centerY: Float,
+        timeSec: Float,
         bass: Float,
         midHigh: Float,
+        rms: Float,
         accent: Color,
         alpha: Float,
     ): ShaderBrush {
@@ -145,9 +150,10 @@ internal class BassPulseBackdropShader {
             cachedH = height
             shader.setFloatUniform("uRes", width.coerceAtLeast(1f), height.coerceAtLeast(1f))
         }
-        shader.setFloatUniform("uCenter", centerX, centerY)
+        shader.setFloatUniform("uTime", timeSec)
         shader.setFloatUniform("uBass", bass)
         shader.setFloatUniform("uMidHigh", midHigh)
+        shader.setFloatUniform("uRms", rms)
         shader.setFloatUniform("uAccent", accent.red, accent.green, accent.blue)
         shader.setFloatUniform("uAlpha", alpha)
         return cachedBrush
@@ -156,9 +162,10 @@ internal class BassPulseBackdropShader {
     companion object {
         private const val BASS_PULSE_AGSL = """
             uniform float2 uRes;
-            uniform float2 uCenter;
+            uniform float uTime;
             uniform float uBass;
             uniform float uMidHigh;
+            uniform float uRms;
             uniform float3 uAccent;
             uniform float uAlpha;
 
@@ -169,33 +176,38 @@ internal class BassPulseBackdropShader {
             }
 
             half4 main(float2 fragCoord) {
-                float minSide = max(min(uRes.x, uRes.y), 1.0);
-                float2 d = (fragCoord - uCenter) / minSide;
-                float r = length(d);
+                float2 uv = fragCoord / uRes;
+                float aspect = uRes.x / max(uRes.y, 1.0);
+                float2 centered = float2((uv.x - 0.5) * aspect, uv.y - 0.5);
 
-                // 평소 딥 톤 고대비 암전 + bassImpact에 맞춘 중앙->외곽 빠른 팽창·수축 펄스
-                float pulseRadius = 0.24 + uBass * 0.68;
-                float nr = r / max(pulseRadius, 0.15);
-                float core = exp(-(nr * nr) * 1.9);
-                float ringPos = 0.22 + uBass * 0.56;
-                float dr = (r - ringPos) / 0.16;
-                float ring = exp(-(dr * dr)) * uBass * 0.45;
+                // 깊은 우주 공간 톤 베이스 + 화면 전체 4면 가장자리에서 은은히 스며드는 강조색 아우라
+                float edgeX = min(uv.x, 1.0 - uv.x);
+                float edgeY = min(uv.y, 1.0 - uv.y);
+                float edgeWave = 0.88 + 0.12 * sin(uTime * 0.9 + (uv.x + uv.y) * 5.0);
+                float rimX = exp(-edgeX * 4.4);
+                float rimY = exp(-edgeY * 4.2);
+                float perimeterGlow = clamp((rimX + rimY * 0.92) * 0.52 * edgeWave, 0.0, 1.0);
 
-                float energy = clamp(core * (0.20 + uBass * 0.92) + ring + core * uMidHigh * 0.12, 0.0, 1.0);
-                float3 col = uAccent * energy * 1.15;
+                // 화면 전체를 부드럽게 감싸는 저대비 성운(Nebula) 워시 — 최하단까지 균일하게 연결
+                float2 drift = float2(sin(uTime * 0.35) * 0.14, cos(uTime * 0.28) * 0.16);
+                float nebula = exp(-dot(centered - drift, centered - drift) * 1.15);
 
-                // 하단 영역 부드러운 감쇠
-                float uvY = fragCoord.y / max(uRes.y, 1.0);
-                col *= (1.0 - smoothstep(0.62, 1.0, uvY) * 0.48);
+                // 절제된 반응 강도: 평상시에도 고급스러운 기본 발광 유지 + 비트 시 눈부시지 않게 은은한 리프트만 추가
+                float energy = 0.24 + uRms * 0.10 + uBass * 0.16 + uMidHigh * 0.06;
+                float field = clamp(perimeterGlow * (0.76 + uBass * 0.28) + nebula * (0.36 + uBass * 0.16), 0.0, 1.0);
+
+                float3 col = uAccent * (field * energy * 1.35);
+                // 소프트 톤매핑으로 눈뽕 완벽 차단
+                col = col / (1.0 + col * 1.25);
 
                 float dither = (hash12(fragCoord) - 0.5) / 255.0;
-                col = clamp(col + dither, 0.0, 0.95);
+                col = clamp(col + dither, 0.0, 0.44);
 
-                // 고대비 딥 톤 베이스(어두운 베일) + 강조색 펄스 합성
-                float veilAlpha = (0.44 - uBass * 0.08) * uAlpha;
-                float pulseAlpha = clamp(energy * 0.72, 0.0, 0.78) * uAlpha;
-                float outAlpha = clamp(max(veilAlpha, pulseAlpha), 0.0, 0.88);
-                return half4(half3(col * pulseAlpha), half(outAlpha));
+                // 부드러운 딥 스페이스 베일 + 균일한 가장자리/전체 강조색 합성
+                float veilAlpha = 0.36 * uAlpha;
+                float glowAlpha = clamp(field * (0.42 + uBass * 0.14), 0.0, 0.56) * uAlpha;
+                float outAlpha = clamp(max(veilAlpha, glowAlpha), 0.0, 0.68);
+                return half4(half3(col * glowAlpha), half(outAlpha));
             }
         """
     }
@@ -208,7 +220,7 @@ internal class BassChromaEffect {
     fun renderEffectOrNull(width: Float, height: Float, shiftPx: Float): androidx.compose.ui.graphics.RenderEffect? {
         if (shiftPx <= 0.06f || width <= 1f || height <= 1f) return null
         shader.setFloatUniform("uRes", width, height)
-        shader.setFloatUniform("uShift", shiftPx.coerceIn(0f, 2.4f))
+        shader.setFloatUniform("uShift", shiftPx.coerceIn(0f, 2.0f))
         return RenderEffect.createRuntimeShaderEffect(shader, "uContent").asComposeRenderEffect()
     }
 
