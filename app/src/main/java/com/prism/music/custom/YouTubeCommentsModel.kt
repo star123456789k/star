@@ -174,4 +174,37 @@ object CustomCommentIcons {
             }
         }.build()
     }
+
+    val Sparkle: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Sparkle",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(11f, 2f)
+                lineTo(13.2f, 8.8f)
+                lineTo(20f, 11f)
+                lineTo(13.2f, 13.2f)
+                lineTo(11f, 20f)
+                lineTo(8.8f, 13.2f)
+                lineTo(2f, 11f)
+                lineTo(8.8f, 8.8f)
+                close()
+            }
+            path(fill = SolidColor(Color.White)) {
+                moveTo(19f, 2f)
+                lineTo(19.9f, 4.6f)
+                lineTo(22.5f, 5.5f)
+                lineTo(19.9f, 6.4f)
+                lineTo(19f, 9f)
+                lineTo(18.1f, 6.4f)
+                lineTo(15.5f, 5.5f)
+                lineTo(18.1f, 4.6f)
+                close()
+            }
+        }.build()
+    }
 }

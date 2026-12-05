@@ -279,6 +279,25 @@ Return ONLY a JSON array of objects with "id" (number) and "t" (string translati
     }
 
     /**
+     * 범용 AI 텍스트 생성 요청 (댓글 요약, 가사/노래 해석 등에 공용 사용)
+     */
+    suspend fun generateText(
+        http: OkHttpClient,
+        config: AiConfig,
+        systemPrompt: String,
+        userContent: String,
+        temperature: Double = 0.35,
+        maxTokens: Int = 2048,
+        jsonOutput: Boolean = false
+    ): String = withContext(Dispatchers.IO) {
+        val client = aiClient(http)
+        when (config.provider) {
+            AiProvider.OPENAI -> requestOpenAi(client, config, systemPrompt, userContent, temperature, maxTokens)
+            AiProvider.GEMINI -> requestGemini(client, config, systemPrompt, userContent, temperature, maxTokens, jsonOutput)
+        }
+    }
+
+    /**
      * 설정 화면에서 API 연결 및 응답 확인 테스트
      */
     suspend fun testConnection(http: OkHttpClient, config: AiConfig): Result<String> = withContext(Dispatchers.IO) {
@@ -412,20 +431,31 @@ Return ONLY a JSON array of objects with "id" (number) and "t" (string translati
         val sysPrompt = promptTemplate
             .replace("{target_lang}", getReadableLang(targetLang))
             .replace("{count}", inputJsonArray.length().toString())
+        return requestOpenAi(http, config, sysPrompt, inputJsonArray.toString(), temperature = 0.25, maxTokens = 4096)
+    }
+
+    private suspend fun requestOpenAi(
+        http: OkHttpClient,
+        config: AiConfig,
+        systemPrompt: String,
+        userContent: String,
+        temperature: Double,
+        maxTokens: Int
+    ): String {
         val payload = JSONObject().apply {
             put("model", config.model.trim().ifBlank { AiConfig.DEFAULT_OPENAI_MODEL })
             put("messages", JSONArray().apply {
                 put(JSONObject().apply {
                     put("role", "system")
-                    put("content", sysPrompt)
+                    put("content", systemPrompt)
                 })
                 put(JSONObject().apply {
                     put("role", "user")
-                    put("content", inputJsonArray.toString())
+                    put("content", userContent)
                 })
             })
-            put("temperature", 0.25)
-            put("max_tokens", 4096)
+            put("temperature", temperature)
+            put("max_tokens", maxTokens)
         }
 
         val endpoint = config.endpoint.trim().ifBlank { AiConfig.DEFAULT_OPENAI_ENDPOINT }
@@ -455,8 +485,28 @@ Return ONLY a JSON array of objects with "id" (number) and "t" (string translati
         val promptWithTarget = promptTemplate
             .replace("{target_lang}", getReadableLang(targetLang))
             .replace("{count}", inputJsonArray.length().toString())
-        val fullPrompt = "$promptWithTarget\n\nInput Lyrics (JSON Array):\n$inputJsonArray"
+        val userContent = "Input Lyrics (JSON Array):\n$inputJsonArray"
+        return requestGemini(
+            http = http,
+            config = config,
+            systemPrompt = promptWithTarget,
+            userContent = userContent,
+            temperature = 0.25,
+            maxTokens = 8192,
+            jsonOutput = true
+        )
+    }
 
+    private suspend fun requestGemini(
+        http: OkHttpClient,
+        config: AiConfig,
+        systemPrompt: String,
+        userContent: String,
+        temperature: Double,
+        maxTokens: Int,
+        jsonOutput: Boolean
+    ): String {
+        val fullPrompt = if (userContent.isBlank()) systemPrompt else "$systemPrompt\n\n$userContent"
         val url = buildGeminiUrl(config.endpoint, config.model, config.apiKey)
 
         val payload = JSONObject().apply {
@@ -470,9 +520,11 @@ Return ONLY a JSON array of objects with "id" (number) and "t" (string translati
                 })
             })
             put("generationConfig", JSONObject().apply {
-                put("temperature", 0.25)
-                put("maxOutputTokens", 8192)
-                put("responseMimeType", "application/json")
+                put("temperature", temperature)
+                put("maxOutputTokens", maxTokens)
+                if (jsonOutput) {
+                    put("responseMimeType", "application/json")
+                }
             })
             put("safetySettings", JSONArray().apply {
                 listOf(

@@ -17,11 +17,14 @@ import okhttp3.OkHttpClient
 object CustomTranslationManager {
 
     private val commentCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val commentSummaryCache = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     @Volatile
     private var lastErrorToastAt = 0L
 
     fun getCachedCommentTranslation(commentId: String): String? = commentCache[commentId]
+
+    fun getCachedCommentSummary(cacheKey: String): String? = commentSummaryCache[cacheKey]
 
     fun isKorean(text: String): Boolean {
         var hangulCount = 0
@@ -172,6 +175,87 @@ object CustomTranslationManager {
                 }
             }
             fallback()
+        }
+    }
+
+    suspend fun summarizeComments(
+        context: Context,
+        http: OkHttpClient,
+        cacheKey: String,
+        songTitle: String,
+        comments: List<YouTubeComment>,
+        forceRefresh: Boolean = false
+    ): Result<String> = withContext(Dispatchers.IO) {
+        if (!forceRefresh) {
+            commentSummaryCache[cacheKey]?.let { return@withContext Result.success(it) }
+        }
+
+        val config = AiTranslationConfigStore.getConfig(context)
+        if (config.apiKey.isBlank()) {
+            return@withContext Result.failure(
+                IllegalStateException("AI API 키가 설정되지 않았습니다.\n설정 → 가사 및 노래 → AI 번역 설정에서 API 키를 입력해 주세요.")
+            )
+        }
+
+        val sample = comments.filter { it.text.isNotBlank() }.take(40)
+        if (sample.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("요약할 댓글이 없습니다."))
+        }
+
+        val commentsPayload = buildString {
+            if (songTitle.isNotBlank()) {
+                appendLine("곡/영상 제목: $songTitle")
+                appendLine()
+            }
+            sample.forEachIndexed { idx, c ->
+                val badges = buildList {
+                    if (c.isPinned) add("고정")
+                    if (c.isCreator || c.isArtist) add("작성자")
+                    if (!c.likeCount.isNullOrBlank()) add("좋아요 ${c.likeCount}")
+                }.joinToString(", ")
+                val badgeTag = if (badges.isNotEmpty()) " [$badges]" else ""
+                val body = c.text.replace(Regex("\\s+"), " ").trim().take(280)
+                appendLine("${idx + 1}. ${c.authorName}$badgeTag: $body")
+            }
+        }
+
+        val systemPrompt = """당신은 유튜브 음악 영상의 댓글 반응 요약 전문가입니다.
+주어진 댓글들을 분석해 한국어로 간결하고 읽기 쉽게 요약하세요.
+
+출력 형식 (마크다운 특수기호 #, ** 등은 쓰지 말고 깔끔한 텍스트와 • 불릿만 사용):
+한 줄 분위기: (이 곡에 대한 전반적 반응과 감상 분위기를 1~2문장으로 요약)
+
+주요 포인트:
+• (사람들이 가장 많이 공감하거나 언급하는 내용 1)
+• (노래/음원 감상평, 추억, OST/출연작 정보 등 핵심 내용 2)
+• (유용한 타임스탬프, TMI, 밈이나 인상적인 반응 3 — 없으면 생략)
+
+분위기 키워드: #키워드1 #키워드2 #키워드3
+
+규칙:
+- 댓글에 없는 사실은 추측하거나 지어내지 마세요.
+- 외국어 댓글도 자연스럽게 한국어로 녹여서 요약하세요.
+- 모바일 화면에서 한눈에 읽히도록 전체 길이는 350~500자 내외로 유지하세요."""
+
+        try {
+            val summary = AiLyricsTranslator.generateText(
+                http = http,
+                config = config,
+                systemPrompt = systemPrompt,
+                userContent = commentsPayload,
+                temperature = 0.35,
+                maxTokens = 1024,
+                jsonOutput = false
+            ).trim()
+            if (summary.isBlank()) {
+                return@withContext Result.failure(IllegalStateException("AI 요약 결과가 비어 있습니다."))
+            }
+            commentSummaryCache[cacheKey] = summary
+            Result.success(summary)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 }

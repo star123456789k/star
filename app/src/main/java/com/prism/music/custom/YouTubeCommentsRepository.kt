@@ -10,8 +10,8 @@ import com.prism.music.data.innertube.str
 import com.prism.music.data.innertube.text
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -103,6 +103,28 @@ object YouTubeCommentsRepository {
         }
     }
 
+    private fun extractContinuationToken(cir: JsonObject): String? {
+        return cir.obj("continuationEndpoint", "continuationCommand")?.str("token")
+            ?: cir.obj("button", "buttonRenderer", "command", "continuationCommand")?.str("token")
+            ?: cir.findFirst("continuationCommand")?.str("token")
+    }
+
+    private fun extractContinuationItems(res: JsonObject): List<JsonObject> {
+        val out = mutableListOf<JsonObject>()
+        val endpoints = res.arr("onResponseReceivedEndpoints") ?: return out
+        for (ep in endpoints) {
+            val epObj = ep as? JsonObject ?: continue
+            val cmd = epObj.obj("reloadContinuationItemsCommand")
+                ?: epObj.obj("appendContinuationItemsAction")
+                ?: continue
+            val items = cmd.arr("continuationItems") ?: continue
+            for (item in items) {
+                (item as? JsonObject)?.let { out.add(it) }
+            }
+        }
+        return out
+    }
+
     private fun parseCommentsPage(res: JsonObject): CommentsPage {
         // 1. 헤더(총 댓글 수, 정렬 메뉴) 추출
         var countText: String? = null
@@ -127,23 +149,41 @@ object YouTubeCommentsRepository {
         res.obj("frameworkUpdates", "entityBatchUpdate")?.arr("mutations")?.forEach { mut ->
             (mut as? JsonObject)?.obj("payload", "commentEntityPayload")?.let { payload ->
                 val cid = payload.str("properties", "commentId")
-                if (cid != null) {
+                if (!cid.isNullOrBlank()) {
                     entityMap[cid] = payload
                 }
             }
         }
 
-        // 3. 댓글 스레드 목록 파싱
+        // 3. 최상위 continuationItems 에서 댓글 스레드와 다음 페이지 continuation 토큰 분리 추출
+        //    (대댓글 내부의 continuationItemRenderer와 혼동하지 않도록 최상위 항목만 검사)
+        val topItems = extractContinuationItems(res)
+        val threadRenderers = if (topItems.isNotEmpty()) {
+            topItems.mapNotNull { it.obj("commentThreadRenderer") }
+                .ifEmpty { res.findAll("commentThreadRenderer") }
+        } else {
+            res.findAll("commentThreadRenderer")
+        }
+
+        val nextToken = if (topItems.isNotEmpty()) {
+            topItems.mapNotNull { it.obj("continuationItemRenderer") }
+                .lastNotNullOfOrNull { extractContinuationToken(it) }
+        } else {
+            null
+        }
+
         val comments = mutableListOf<YouTubeComment>()
-        val threadRenderers = res.findAll("commentThreadRenderer")
+        val seenIds = HashSet<String>()
 
         for (thread in threadRenderers) {
-            val commentId = thread.obj("commentViewModel", "commentViewModel")?.str("commentId")
-                ?: thread.obj("comment", "commentRenderer")?.str("commentId")
+            val cvm = thread.obj("commentViewModel", "commentViewModel")
+            val cr = thread.obj("comment", "commentRenderer")
+            val commentId = cvm?.str("commentId")
+                ?: cr?.str("commentId")
                 ?: continue
+            if (commentId.isBlank() || !seenIds.add(commentId)) continue
 
             val entity = entityMap[commentId]
-            val cr = thread.obj("comment", "commentRenderer")
 
             val author = entity?.str("author", "displayName")
                 ?: entity?.str("properties", "authorButtonA11y")
@@ -173,7 +213,8 @@ object YouTubeCommentsRepository {
                 || cr?.str("authorIsChannelOwner") == "true"
             val isArtist = entity?.str("author", "isArtist") == "true"
             val isHearted = entity?.obj("toolbar")?.get("heartActiveTooltip") != null
-            val isPinned = thread.obj("comment", "commentRenderer", "pinnedCommentBadge") != null
+            val isPinned = cvm?.str("pinnedText") != null
+                || cr?.obj("pinnedCommentBadge") != null
 
             // 대댓글 정보 추출
             val repliesObj = thread.obj("replies", "commentRepliesRenderer")
@@ -189,7 +230,7 @@ object YouTubeCommentsRepository {
                     text = text,
                     publishedTime = publishedTime,
                     likeCount = likes,
-                    replyCountText = replyCount?.takeIf { it != "0" && it != "답글 0개" },
+                    replyCountText = replyCount?.takeIf { it.isNotBlank() && it != "0" && it != "답글 0개" },
                     isCreator = isCreator,
                     isArtist = isArtist,
                     isHearted = isHearted,
@@ -198,10 +239,6 @@ object YouTubeCommentsRepository {
                 )
             )
         }
-
-        // 4. 다음 페이지 continuation 토큰 찾기 (댓글 목록의 마지막 continuationItemRenderer)
-        val allCont = res.findAll("continuationItemRenderer")
-        val nextToken = allCont.lastOrNull()?.findAll("continuationCommand")?.firstOrNull()?.str("token")
 
         return CommentsPage(
             totalCountText = countText,
@@ -216,47 +253,64 @@ object YouTubeCommentsRepository {
         res.obj("frameworkUpdates", "entityBatchUpdate")?.arr("mutations")?.forEach { mut ->
             (mut as? JsonObject)?.obj("payload", "commentEntityPayload")?.let { payload ->
                 val cid = payload.str("properties", "commentId")
-                if (cid != null) {
+                if (!cid.isNullOrBlank()) {
                     entityMap[cid] = payload
                 }
             }
         }
 
+        val topItems = extractContinuationItems(res)
         val replies = mutableListOf<YouTubeComment>()
+        val seenIds = HashSet<String>()
 
-        // 1. entityMap 기반 파싱
-        if (entityMap.isNotEmpty()) {
-            entityMap.values.forEach { entity ->
-                val cid = entity.str("properties", "commentId") ?: ""
-                val author = entity.str("author", "displayName") ?: entity.str("properties", "authorButtonA11y") ?: "익명"
-                val avatar = entity.str("author", "avatarThumbnailUrl")
-                val text = entity.str("properties", "content", "content") ?: ""
-                val publishedTime = entity.str("properties", "publishedTime") ?: ""
-                val likes = entity.str("toolbar", "likeCountNotliked") ?: entity.str("toolbar", "likeCountLiked")
-                val isCreator = entity.str("author", "isCreator") == "true"
-                val isArtist = entity.str("author", "isArtist") == "true"
-                val isHearted = entity.obj("toolbar")?.get("heartActiveTooltip") != null
+        fun entityToComment(cid: String, entity: JsonObject): YouTubeComment {
+            val author = entity.str("author", "displayName")
+                ?: entity.str("properties", "authorButtonA11y")
+                ?: "익명"
+            val avatar = entity.str("author", "avatarThumbnailUrl")
+            val text = entity.str("properties", "content", "content") ?: ""
+            val publishedTime = entity.str("properties", "publishedTime") ?: ""
+            val likes = entity.str("toolbar", "likeCountNotliked") ?: entity.str("toolbar", "likeCountLiked")
+            val isCreator = entity.str("author", "isCreator") == "true"
+            val isArtist = entity.str("author", "isArtist") == "true"
+            val isHearted = entity.obj("toolbar")?.get("heartActiveTooltip") != null
+            return YouTubeComment(
+                id = cid,
+                authorName = author,
+                authorAvatarUrl = avatar,
+                text = text,
+                publishedTime = publishedTime,
+                likeCount = likes,
+                replyCountText = null,
+                isCreator = isCreator,
+                isArtist = isArtist,
+                isHearted = isHearted
+            )
+        }
 
-                replies.add(
-                    YouTubeComment(
-                        id = cid,
-                        authorName = author,
-                        authorAvatarUrl = avatar,
-                        text = text,
-                        publishedTime = publishedTime,
-                        likeCount = likes,
-                        replyCountText = null,
-                        isCreator = isCreator,
-                        isArtist = isArtist,
-                        isHearted = isHearted
-                    )
-                )
+        // 1. continuationItems 순서 기반 commentViewModel + entityMap 파싱
+        val itemViewIds = topItems.mapNotNull { item ->
+            item.obj("commentViewModel")?.str("commentId")?.takeIf { it.isNotBlank() }
+        }
+        if (itemViewIds.isNotEmpty() && entityMap.isNotEmpty()) {
+            for (cid in itemViewIds) {
+                val entity = entityMap[cid] ?: continue
+                if (seenIds.add(cid)) {
+                    replies.add(entityToComment(cid, entity))
+                }
+            }
+        } else if (entityMap.isNotEmpty()) {
+            entityMap.forEach { (cid, entity) ->
+                if (seenIds.add(cid)) {
+                    replies.add(entityToComment(cid, entity))
+                }
             }
         } else {
             // 2. 레거시 commentRenderer 기반 파싱
             val commentRenderers = res.findAll("commentRenderer")
             for (cr in commentRenderers) {
-                val cid = cr.str("commentId") ?: ""
+                val cid = cr.str("commentId") ?: continue
+                if (cid.isBlank() || !seenIds.add(cid)) continue
                 val author = cr.obj("authorText")?.text() ?: cr.str("authorText", "simpleText") ?: "익명"
                 val avatar = cr.bestThumbnail()
                 val text = cr.obj("contentText")?.text().orEmpty()
@@ -279,8 +333,13 @@ object YouTubeCommentsRepository {
             }
         }
 
-        val nextReplyToken = res.findAll("continuationItemRenderer").lastOrNull()
-            ?.findAll("continuationCommand")?.firstOrNull()?.str("token")
+        val nextReplyToken = if (topItems.isNotEmpty()) {
+            topItems.mapNotNull { it.obj("continuationItemRenderer") }
+                .lastNotNullOfOrNull { extractContinuationToken(it) }
+        } else {
+            res.findAll("continuationItemRenderer").lastOrNull()
+                ?.let { extractContinuationToken(it) }
+        }
 
         return replies to nextReplyToken
     }
