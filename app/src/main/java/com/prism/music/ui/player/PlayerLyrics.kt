@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -515,6 +516,7 @@ fun CurrentLyricStrip(state: LyricsState, isPlaying: Boolean, overScrubber: Bool
     // As the lyrics page draws them (1.8.0: always; "Same look everywhere" is gone).
     val settings = LocalAppSettings.current
     val look = rememberLyricsLook(settings, com.prism.music.data.PlaylistCovers.artOf(state.song))
+        .withoutCard(settings.lyricsOthersAlpha)
     val lines = remember(state.lines, roman, instead, look.uppercase) {
         (if (instead && roman != null) state.lines.mapIndexed { i, l -> roman.getOrNull(i) ?: l } else state.lines).map(look::shown)
     }
@@ -640,6 +642,7 @@ fun CanvasLyricLine(state: LyricsState, isPlaying: Boolean, modifier: Modifier =
     val instead = romanizeMode(state.song.id) == com.prism.music.data.prefs.RomanizeMode.INSTEAD
     val settings = LocalAppSettings.current
     val look = rememberLyricsLook(settings, com.prism.music.data.PlaylistCovers.artOf(state.song))
+        .withoutCard(settings.lyricsOthersAlpha)
     val lines = remember(state.lines, roman, instead, look.uppercase) {
         (if (instead && roman != null) state.lines.mapIndexed { i, l -> roman.getOrNull(i) ?: l } else state.lines).map(look::shown)
     }
@@ -676,6 +679,127 @@ fun CanvasLyricLine(state: LyricsState, isPlaying: Boolean, modifier: Modifier =
 }
 
 private const val CANVAS_LYRIC_ROWS = 3
+
+/**
+ * 전체화면 가로 유튜브 뮤직비디오 위에 현재 싱크 가사 + 번역 가사를 자막 형태로 표시합니다.
+ * 원어 가사는 단어 단위 스윕(카라오케)을 유지하고, 아래에 AI/Google 번역 가사를 함께 띄웁니다.
+ */
+@Composable
+fun FullscreenVideoLyricsOverlay(
+    state: LyricsState,
+    isPlaying: Boolean,
+    showLyrics: Boolean,
+    showTranslation: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    if (!showLyrics || state.song.isEpisode) return
+    val roman = rememberRomanized(state)
+    val instead = romanizeMode(state.song.id) == com.prism.music.data.prefs.RomanizeMode.INSTEAD
+    val settings = LocalAppSettings.current
+    val look = rememberLyricsLook(settings, com.prism.music.data.PlaylistCovers.artOf(state.song))
+        .withoutCard(settings.lyricsOthersAlpha)
+    val lines = remember(state.lines, roman, instead, look.uppercase) {
+        (if (instead && roman != null) state.lines.mapIndexed { i, l -> roman.getOrNull(i) ?: l } else state.lines).map(look::shown)
+    }
+    if (lines.none { it.timeMs >= 0 }) return
+
+    val customTranslation = com.prism.music.custom.CustomLyricsTranslation.rememberStripTranslation(
+        state = state,
+        enabled = showTranslation
+    )
+    val stripScale = com.prism.music.custom.CustomSettings.rememberStripLyricsScale()
+    val transScale = com.prism.music.custom.CustomSettings.rememberStripTransScale()
+
+    val clock = rememberLyricClock(isPlaying, CALM_LYRIC_MS)
+    val index by remember(lines) { derivedStateOf { lines.indexAt(clock.value) } }
+    val current = lines.getOrNull(index)
+    val instrumental = current == null || current.isGap
+    val rawText = if (instrumental) "" else current!!.text
+
+    val subtitleShadow = remember {
+        androidx.compose.ui.graphics.Shadow(
+            color = Color.Black.copy(alpha = 0.85f),
+            offset = Offset(0f, 1.5f),
+            blurRadius = 6f
+        )
+    }
+    val baseFontSize = 18.sp * stripScale.coerceIn(0.8f, 1.35f)
+    val origStyle = MaterialTheme.typography.titleMedium.copy(
+        fontSize = baseFontSize,
+        lineHeight = baseFontSize * 1.32f,
+        fontWeight = FontWeight.SemiBold,
+        shadow = look.shadow ?: subtitleShadow,
+        textDirection = androidx.compose.ui.text.style.TextDirection.Content
+    ).withLyricsFont()
+
+    Box(modifier = modifier, contentAlignment = Alignment.BottomCenter) {
+        AnimatedContent(
+            targetState = index to rawText,
+            transitionSpec = {
+                (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                    slideInVertically(tween(260, easing = FastOutSlowInEasing)) { (it * 0.25f).toInt() }) togetherWith
+                    (fadeOut(tween(220, easing = FastOutSlowInEasing)) +
+                        slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { -(it * 0.25f).toInt() }) using
+                    SizeTransform(clip = false)
+            },
+            contentAlignment = Alignment.BottomCenter,
+            label = "fullscreenVideoLyric",
+        ) { (i, text) ->
+            val line = lines.getOrNull(i)
+            if (line == null || line.isGap || text.isBlank()) {
+                Spacer(Modifier.height(1.dp))
+            } else {
+                val trans = if (showTranslation) translatedLine(customTranslation, i, text) else null
+                val transFontSize = baseFontSize * transScale.coerceIn(0.65f, 1.15f)
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 640.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.Black.copy(alpha = 0.58f))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    if (line.isWordSynced || !look.plainWhenLineTimed) {
+                        SungLine(
+                            line = line,
+                            clock = clock,
+                            style = origStyle,
+                            look = look,
+                            axis = null,
+                            maxLines = 2,
+                            strip = true
+                        )
+                    } else {
+                        Text(
+                            text = text,
+                            style = origStyle,
+                            color = Color.White,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    if (!trans.isNullOrBlank()) {
+                        Text(
+                            text = trans,
+                            style = origStyle.copy(
+                                fontSize = transFontSize,
+                                lineHeight = transFontSize * 1.32f,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = Color.White.copy(alpha = 0.88f),
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 3.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun StripRow(onClick: () -> Unit, note: Boolean, rtl: Boolean = false, centered: Boolean = false, content: @Composable () -> Unit) {

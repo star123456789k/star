@@ -18,6 +18,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -378,9 +379,15 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
     // Settings → Player → Layout (1.7.4); a wide player (tablet, landscape) keeps its own.
     val wideNow = com.prism.music.ui.theme.LocalWindowLayout.current.let { it.twoPanePlayer || it.shortLandscape || it.tabletop }
     val layout = if (wideNow) com.prism.music.data.prefs.PlayerLayout.STANDARD else settings.player.layout
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val sidewaysFull = SidewaysVideo.fills(landscape, settings.behavior.sidewaysVideoFull, SidewaysVideo.stayInPlayer)
+    val inPip = LocalPip.current
     // Q0 (1.8.8.5): the lyrics of the song shown, asked for at a skip-blend's press, so the lyric line never shows the
     // song fading out under the chosen one's cover; the time they follow is the shown song's too ([rememberPositionState]).
-    val lyricsState = rememberLyricsState(song, opened = lyricsOpen || settings.immersivePlayer || showProviders || layout == com.prism.music.data.prefs.PlayerLayout.LYRICS)
+    val lyricsState = rememberLyricsState(
+        song,
+        opened = lyricsOpen || settings.immersivePlayer || showProviders || layout == com.prism.music.data.prefs.PlayerLayout.LYRICS || (videoMode && (fullscreenVideo || sidewaysFull) && !inPip)
+    )
     // With the lyrics in, the best part can start where a line does (or come from the chorus, without a heat curve).
     LaunchedEffect(song.id, lyricsState.lyrics) { if (lyricsState.lyrics?.synced == true) c.bestParts.refine(song) }
     // The playhead is read only where it's shown (the scrubber), so the player isn't recomposed as the song plays.
@@ -483,12 +490,10 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         if (layout == com.prism.music.data.prefs.PlayerLayout.LYRICS && hasLyrics && !queueOpen && !statsOpen && !lyricsOpen) openLyrics()
     }
 
-    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     // Sideways, a video fills the screen; its exit (or Back) keeps it in the player instead, until the phone turns upright
     // (#245: on a Fold held sideways it went straight back to full screen, no way out but turning it). #422 (1.8.8.5): that
     // choice is no longer forgotten with each video, and "Videos go full screen when sideways" off never fills it by itself.
     LaunchedEffect(landscape) { SidewaysVideo.stayInPlayer = SidewaysVideo.keeps(SidewaysVideo.stayInPlayer, landscape) }
-    val sidewaysFull = SidewaysVideo.fills(landscape, settings.behavior.sidewaysVideoFull, SidewaysVideo.stayInPlayer)
     fun leaveFullscreenVideo() {
         fullscreenVideo = false
         SidewaysVideo.stayInPlayer = SidewaysVideo.afterLeaving(SidewaysVideo.stayInPlayer, landscape)
@@ -541,7 +546,6 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
     }
     // Picture-in-picture: a music video playing here floats over other apps when the listener
     // leaves Prism (or taps the PiP button); the window then shows just the video.
-    val inPip = LocalPip.current
     val activity = view.context as? com.prism.music.MainActivity
     DisposableEffect(videoMode, isPlaying, activity) {
         val size = pc.player?.videoSize
@@ -552,7 +556,13 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         onDispose { activity?.setPipEligible(false) }
     }
     if (videoMode && (fullscreenVideo || sidewaysFull || inPip)) {
-        FullscreenVideo(playing, forceLandscape = fullscreenVideo && !inPip, pip = inPip, onExit = { leaveFullscreenVideo() })
+        FullscreenVideo(
+            song = song,
+            lyricsState = lyricsState,
+            forceLandscape = fullscreenVideo && !inPip,
+            pip = inPip,
+            onExit = { leaveFullscreenVideo() }
+        )
         return
     }
 
@@ -1759,12 +1769,21 @@ val LocalPip = androidx.compose.runtime.compositionLocalOf { false }
  * video alone: Android draws the window's own controls (from the media session) over it.
  */
 @Composable
-private fun FullscreenVideo(song: Song, forceLandscape: Boolean, pip: Boolean = false, onExit: () -> Unit) {
+private fun FullscreenVideo(
+    song: Song,
+    lyricsState: LyricsState,
+    forceLandscape: Boolean,
+    pip: Boolean = false,
+    onExit: () -> Unit,
+) {
     val pc = LocalContainer.current.player
     val view = LocalView.current
+    val context = LocalContext.current
     val activity = view.context as? Activity
     val isPlaying by pc.isPlaying.collectAsState()
     var controls by remember { mutableStateOf(true) }
+    var showVideoLyrics by rememberSaveable { mutableStateOf(true) }
+    val showVideoTranslation = com.prism.music.custom.CustomSettings.rememberStripTranslationEnabled()
     val position = rememberPositionState(fast = false)
     val prefs = LocalContainer.current.settings
     DisposableEffect(forceLandscape) {
@@ -1784,6 +1803,7 @@ private fun FullscreenVideo(song: Song, forceLandscape: Boolean, pip: Boolean = 
     // #422: a swipe down leaves full screen, as its exit button does (not in picture-in-picture, which has no gestures).
     val leaveAfter = with(androidx.compose.ui.platform.LocalDensity.current) { SidewaysVideo.SWIPE_DOWN_DP.dp.toPx() }
     val exit by androidx.compose.runtime.rememberUpdatedState(onExit)
+    val lyricsBottomPad by animateDpAsState(if (controls && !pip) 78.dp else 18.dp, tween(240), label = "fsLyricsBottom")
     Box(
         Modifier.fillMaxSize().background(Color.Black)
             .pointerInput(Unit) { detectTapGestures(onTap = { controls = !controls }, onDoubleTap = { pc.togglePlay() }) }
@@ -1802,10 +1822,42 @@ private fun FullscreenVideo(song: Song, forceLandscape: Boolean, pip: Boolean = 
                     Text(song.title, color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 1)
                     Text(song.artistText, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                 }
-                Box(
-                    Modifier.align(Alignment.TopEnd).padding(16.dp).size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f)).clickable(onClick = onExit),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(PrismIcons.FullscreenExit, tr(R.string.exit_full_screen), tint = Color.White) }
+                Row(
+                    modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (lyricsState.lines.any { it.timeMs >= 0 }) {
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (showVideoLyrics) Color.White.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.4f))
+                                .clickable { showVideoLyrics = !showVideoLyrics }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(PrismIcons.Lyrics, "가사 표시", tint = Color.White, modifier = Modifier.size(18.dp))
+                            Text("가사", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                        if (showVideoLyrics) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (showVideoTranslation) Color.White.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.4f))
+                                    .clickable { com.prism.music.custom.CustomSettings.setStripTranslationEnabled(context, !showVideoTranslation) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("번역", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    Box(
+                        Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f)).clickable(onClick = onExit),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(PrismIcons.FullscreenExit, tr(R.string.exit_full_screen), tint = Color.White) }
+                }
                 Box(
                     Modifier.align(Alignment.Center).size(72.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f))
                         .clickable(remember { MutableInteractionSource() }, indication = null) { pc.togglePlay() },
@@ -1815,6 +1867,19 @@ private fun FullscreenVideo(song: Song, forceLandscape: Boolean, pip: Boolean = 
                     PlayheadScrubber(position, pc.shownDuration)
                 }
             }
+        }
+        if (!pip) {
+            FullscreenVideoLyricsOverlay(
+                state = lyricsState,
+                isPlaying = isPlaying,
+                showLyrics = showVideoLyrics,
+                showTranslation = showVideoTranslation,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 36.dp)
+                    .padding(bottom = lyricsBottomPad)
+            )
         }
     }
 }
