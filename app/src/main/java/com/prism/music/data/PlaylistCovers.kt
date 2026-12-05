@@ -82,7 +82,7 @@ class PlaylistCovers(private val context: Context) {
     private fun put(id: String, value: String) {
         val old = covers[id]
         covers[id] = value
-        prefs.edit().putString(id, value).apply()
+        prefs.edit().putString(id, value).commit()
         old?.let(::deleteIfOurs)
     }
 

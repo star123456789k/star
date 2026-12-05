@@ -1617,6 +1617,8 @@ private fun CoverSheet(key: String, title: String, songs: List<Song>, onDismiss:
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var making by remember { mutableStateOf(false) }
+    var aesthetic by remember { mutableStateOf(false) }
+    if (aesthetic) { com.prism.music.custom.AestheticCoverStudioSheet(key, title) { aesthetic = false; onDismiss() }; return }
     if (making) { CoverMakerSheet(key, title) { making = false; onDismiss() }; return }
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
@@ -1629,6 +1631,14 @@ private fun CoverSheet(key: String, title: String, songs: List<Song>, onDismiss:
         Column(Modifier.padding(bottom = 28.dp)) {
             Text(tr(R.string.playlist_picture), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp))
             Spacer(Modifier.height(8.dp))
+            // Apple Music 스타일 에스테틱 그래픽 커버 스튜디오 (12종 그래픽 · 14종 팔레트 · 커스텀 색상)
+            androidx.compose.material3.ListItem(
+                headlineContent = { Text("에스테틱 그래픽 커버") },
+                supportingContent = { Text("Apple Music 스타일 12종 그래픽 · 14종 색상 테마로 커버 생성") },
+                leadingContent = { Icon(com.prism.music.custom.CustomCommentIcons.Sparkle, null, tint = MaterialTheme.colorScheme.primary) },
+                colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = Color.Transparent),
+                modifier = Modifier.clickable { aesthetic = true },
+            )
             androidx.compose.material3.ListItem(
                 headlineContent = { Text(tr(R.string.choose_a_photo)) },
                 supportingContent = { Text(tr(R.string.from_your_phone_s_photos)) },
