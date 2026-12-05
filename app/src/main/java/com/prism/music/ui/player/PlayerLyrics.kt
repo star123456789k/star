@@ -21,6 +21,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.shape.CircleShape
@@ -729,6 +730,7 @@ fun FullscreenVideoLyricsOverlay(
         lineHeight = baseFontSize * 1.32f,
         fontWeight = FontWeight.SemiBold,
         shadow = look.shadow ?: subtitleShadow,
+        textAlign = TextAlign.Center,
         textDirection = androidx.compose.ui.text.style.TextDirection.Content
     ).withLyricsFont()
 
@@ -749,14 +751,16 @@ fun FullscreenVideoLyricsOverlay(
             if (line == null || line.isGap || text.isBlank()) {
                 Spacer(Modifier.height(1.dp))
             } else {
-                val trans = if (showTranslation) translatedLine(customTranslation, i, text) else null
+                val origForCompare = state.lines.getOrNull(i)?.text ?: text
+                val trans = if (showTranslation) translatedLine(customTranslation, i, origForCompare) else null
                 val transFontSize = baseFontSize * transScale.coerceIn(0.65f, 1.15f)
                 Column(
                     modifier = Modifier
                         .widthIn(max = 640.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color.Black.copy(alpha = 0.58f))
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 18.dp, vertical = 9.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     if (line.isWordSynced || !look.plainWhenLineTimed) {

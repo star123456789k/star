@@ -17,6 +17,8 @@ object CustomSettings {
     private const val KEY_STRIP_LYRICS_SCALE = "strip_lyrics_scale"
     private const val KEY_STRIP_TRANS_SCALE = "strip_trans_scale"
     private const val KEY_STRIP_TOP_GAP = "strip_top_gap_dp"
+    private const val KEY_FS_VIDEO_LYRICS = "fs_video_lyrics_enabled"
+    private const val KEY_FS_VIDEO_TRANSLATION = "fs_video_translation_enabled"
 
     const val DEFAULT_STRIP_SCALE = 1.0f
     const val DEFAULT_STRIP_TRANS_SCALE = 0.85f
@@ -26,6 +28,8 @@ object CustomSettings {
     private var _stripLyricsScaleFlow: MutableStateFlow<Float>? = null
     private var _stripTransScaleFlow: MutableStateFlow<Float>? = null
     private var _stripTopGapFlow: MutableStateFlow<Float>? = null
+    private var _fsVideoLyricsFlow: MutableStateFlow<Boolean>? = null
+    private var _fsVideoTranslationFlow: MutableStateFlow<Boolean>? = null
 
     private fun getTranslationFlow(context: Context): MutableStateFlow<Boolean> {
         return _stripTranslationFlow ?: synchronized(this) {
@@ -55,6 +59,22 @@ object CustomSettings {
         return _stripTopGapFlow ?: synchronized(this) {
             _stripTopGapFlow ?: MutableStateFlow(getStripTopGap(context)).also {
                 _stripTopGapFlow = it
+            }
+        }
+    }
+
+    private fun getFsVideoLyricsFlow(context: Context): MutableStateFlow<Boolean> {
+        return _fsVideoLyricsFlow ?: synchronized(this) {
+            _fsVideoLyricsFlow ?: MutableStateFlow(isFullscreenVideoLyricsEnabled(context)).also {
+                _fsVideoLyricsFlow = it
+            }
+        }
+    }
+
+    private fun getFsVideoTranslationFlow(context: Context): MutableStateFlow<Boolean> {
+        return _fsVideoTranslationFlow ?: synchronized(this) {
+            _fsVideoTranslationFlow ?: MutableStateFlow(isFullscreenVideoTranslationEnabled(context)).also {
+                _fsVideoTranslationFlow = it
             }
         }
     }
@@ -103,6 +123,28 @@ object CustomSettings {
         getTopGapFlow(context).value = gapDp
     }
 
+    fun isFullscreenVideoLyricsEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_FS_VIDEO_LYRICS, true)
+    }
+
+    fun setFullscreenVideoLyricsEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_FS_VIDEO_LYRICS, enabled).apply()
+        getFsVideoLyricsFlow(context).value = enabled
+    }
+
+    fun isFullscreenVideoTranslationEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_FS_VIDEO_TRANSLATION, isStripTranslationEnabled(context))
+    }
+
+    fun setFullscreenVideoTranslationEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_FS_VIDEO_TRANSLATION, enabled).apply()
+        getFsVideoTranslationFlow(context).value = enabled
+    }
+
     @Composable
     fun rememberStripTranslationEnabled(): Boolean {
         val context = LocalContext.current
@@ -131,6 +173,22 @@ object CustomSettings {
     fun rememberStripTopGap(): Float {
         val context = LocalContext.current
         val flow = remember(context) { getTopGapFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberFullscreenVideoLyricsEnabled(): Boolean {
+        val context = LocalContext.current
+        val flow = remember(context) { getFsVideoLyricsFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberFullscreenVideoTranslationEnabled(): Boolean {
+        val context = LocalContext.current
+        val flow = remember(context) { getFsVideoTranslationFlow(context) }
         val state by flow.collectAsState()
         return state
     }

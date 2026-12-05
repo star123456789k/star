@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,6 +62,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -75,6 +77,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -105,6 +108,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrain
 import androidx.compose.ui.unit.constrainHeight
@@ -1782,8 +1786,9 @@ private fun FullscreenVideo(
     val activity = view.context as? Activity
     val isPlaying by pc.isPlaying.collectAsState()
     var controls by remember { mutableStateOf(true) }
-    var showVideoLyrics by rememberSaveable { mutableStateOf(true) }
-    val showVideoTranslation = com.prism.music.custom.CustomSettings.rememberStripTranslationEnabled()
+    var controlsTick by remember { mutableIntStateOf(0) }
+    val showVideoLyrics = com.prism.music.custom.CustomSettings.rememberFullscreenVideoLyricsEnabled()
+    val showVideoTranslation = com.prism.music.custom.CustomSettings.rememberFullscreenVideoTranslationEnabled()
     val position = rememberPositionState(fast = false)
     val prefs = LocalContainer.current.settings
     DisposableEffect(forceLandscape) {
@@ -1799,11 +1804,11 @@ private fun FullscreenVideo(
             if (forceLandscape) activity?.requestedOrientation = previousOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
-    LaunchedEffect(controls, isPlaying) { if (controls && isPlaying) { delay(3500); controls = false } }
+    LaunchedEffect(controls, isPlaying, controlsTick) { if (controls && isPlaying) { delay(3500); controls = false } }
     // #422: a swipe down leaves full screen, as its exit button does (not in picture-in-picture, which has no gestures).
     val leaveAfter = with(androidx.compose.ui.platform.LocalDensity.current) { SidewaysVideo.SWIPE_DOWN_DP.dp.toPx() }
     val exit by androidx.compose.runtime.rememberUpdatedState(onExit)
-    val lyricsBottomPad by animateDpAsState(if (controls && !pip) 78.dp else 18.dp, tween(240), label = "fsLyricsBottom")
+    val lyricsBottomPad by animateDpAsState(if (controls && !pip) 96.dp else 20.dp, tween(240), label = "fsLyricsBottom")
     Box(
         Modifier.fillMaxSize().background(Color.Black)
             .pointerInput(Unit) { detectTapGestures(onTap = { controls = !controls }, onDoubleTap = { pc.togglePlay() }) }
@@ -1818,52 +1823,88 @@ private fun FullscreenVideo(
         MusicVideoSurface(Modifier.fillMaxSize(), fill = false)
         AnimatedVisibility(controls && !pip, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))) {
-                Column(Modifier.align(Alignment.TopStart).padding(24.dp)) {
-                    Text(song.title, color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 1)
-                    Text(song.artistText, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-                }
                 Row(
-                    modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .displayCutoutPadding()
+                        .padding(horizontal = 24.dp, vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    if (lyricsState.lines.any { it.timeMs >= 0 }) {
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(if (showVideoLyrics) Color.White.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.4f))
-                                .clickable { showVideoLyrics = !showVideoLyrics }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(PrismIcons.Lyrics, "가사 표시", tint = Color.White, modifier = Modifier.size(18.dp))
-                            Text("가사", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                        }
-                        if (showVideoLyrics) {
-                            Box(
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            song.title,
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            song.artistText,
+                            color = Color.White.copy(alpha = 0.72f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val hasSyncedLyrics = lyricsState.lines.any { it.timeMs >= 0 }
+                        if (!song.isEpisode && (hasSyncedLyrics || lyricsState.loading)) {
+                            Row(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(if (showVideoTranslation) Color.White.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.4f))
-                                    .clickable { com.prism.music.custom.CustomSettings.setStripTranslationEnabled(context, !showVideoTranslation) }
+                                    .background(if (showVideoLyrics) Color.White.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.45f))
+                                    .clickable {
+                                        controlsTick++
+                                        com.prism.music.custom.CustomSettings.setFullscreenVideoLyricsEnabled(context, !showVideoLyrics)
+                                    }
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
-                                contentAlignment = Alignment.Center
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Text("번역", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                if (lyricsState.loading && !hasSyncedLyrics) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 1.8.dp,
+                                        color = Color.White
+                                    )
+                                } else {
+                                    Icon(PrismIcons.Lyrics, "가사 표시", tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
+                                Text("가사", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            }
+                            if (showVideoLyrics && hasSyncedLyrics) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (showVideoTranslation) Color.White.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.45f))
+                                        .clickable {
+                                            controlsTick++
+                                            com.prism.music.custom.CustomSettings.setFullscreenVideoTranslationEnabled(context, !showVideoTranslation)
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("번역", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
+                        Box(
+                            Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)).clickable(onClick = onExit),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(PrismIcons.FullscreenExit, tr(R.string.exit_full_screen), tint = Color.White) }
                     }
-                    Box(
-                        Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f)).clickable(onClick = onExit),
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(PrismIcons.FullscreenExit, tr(R.string.exit_full_screen), tint = Color.White) }
                 }
                 Box(
                     Modifier.align(Alignment.Center).size(72.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f))
-                        .clickable(remember { MutableInteractionSource() }, indication = null) { pc.togglePlay() },
+                        .clickable(remember { MutableInteractionSource() }, indication = null) { controlsTick++; pc.togglePlay() },
                     contentAlignment = Alignment.Center,
                 ) { Icon(if (isPlaying) PrismIcons.Pause else PrismIcons.Play, tr(R.string.play_pause), tint = Color.White, modifier = Modifier.size(44.dp)) }
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 32.dp, vertical = 16.dp)) {
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().displayCutoutPadding().padding(horizontal = 32.dp, vertical = 16.dp)) {
                     PlayheadScrubber(position, pc.shownDuration)
                 }
             }
@@ -1877,6 +1918,7 @@ private fun FullscreenVideo(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    .displayCutoutPadding()
                     .padding(horizontal = 36.dp)
                     .padding(bottom = lyricsBottomPad)
             )
