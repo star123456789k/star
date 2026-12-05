@@ -430,10 +430,14 @@ private fun LineAtATime(song: Song, state: LyricsState, translation: com.prism.m
         (if (instead && roman != null) state.lines.mapIndexed { i, l -> roman.getOrNull(i) ?: l } else state.lines).map(look::shown)
     }
     val synced = lines.any { it.timeMs >= 0 }
-    val lineStyle = MaterialTheme.typography.headlineMedium.copy(
+    val lyricsScale = com.prism.music.ui.theme.LocalAppSettings.current.lyrics.scale.coerceIn(0.65f, 1.60f)
+    val extraBaseStyle = MaterialTheme.typography.headlineMedium.copy(
         fontSize = 31.sp * look.sizeScale, lineHeight = 38.sp * look.sizeScale, fontWeight = FontWeight(look.weight),
         textAlign = TextAlign.Center, textDirection = TextDirection.Content, shadow = lineShadow,
     ).withLyricsFont()
+    val lineStyle = extraBaseStyle.copy(
+        fontSize = 31.sp * look.sizeScale * lyricsScale, lineHeight = 38.sp * look.sizeScale * lyricsScale,
+    )
     val axis = lyricsAxis()
     if (lines.isEmpty() || !synced) {
         // Plain lyrics can't be followed along: the song's name stays up, as at the start of a lyric video.
@@ -460,7 +464,7 @@ private fun LineAtATime(song: Song, state: LyricsState, translation: com.prism.m
         val translationLine = @Composable { padTop: Boolean ->
             translated?.let { t ->
                 Text(
-                    t, style = look.extraStyle(lineStyle, 0.52f, 0.56f), color = look.extraColor.copy(alpha = 0.8f), maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    t, style = look.extraStyle(extraBaseStyle, 0.52f, 0.56f), color = look.extraColor.copy(alpha = 0.8f), maxLines = 3, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth().padding(top = if (padTop) 6.dp else 0.dp, bottom = if (padTop) 0.dp else 6.dp),
                 )
             }
@@ -614,10 +618,14 @@ private fun LyricsOverAll(song: Song, state: LyricsState, translation: com.prism
     val clock = rememberLyricClock(active)
     val index by remember(lines) { derivedStateOf { lines.indexAtOrBefore(clock.value) } }
     val list = rememberLazyListState()
-    val style = MaterialTheme.typography.headlineMedium.copy(
+    val lyricsScale = com.prism.music.ui.theme.LocalAppSettings.current.lyrics.scale.coerceIn(0.65f, 1.60f)
+    val extraBaseStyle = MaterialTheme.typography.headlineMedium.copy(
         fontSize = 28.sp * look.sizeScale, lineHeight = 34.sp * look.sizeScale, fontWeight = FontWeight(look.weight),
         textAlign = TextAlign.Center, textDirection = TextDirection.Content, shadow = lineShadow,
     ).withLyricsFont()
+    val style = extraBaseStyle.copy(
+        fontSize = 28.sp * look.sizeScale * lyricsScale, lineHeight = 34.sp * look.sizeScale * lyricsScale,
+    )
     val axis = lyricsAxis()
     LaunchedEffect(lines, index) {
         val target = index.coerceAtLeast(0)
@@ -669,7 +677,7 @@ private fun LyricsOverAll(song: Song, state: LyricsState, translation: com.prism
                         val translationLine = @Composable { padTop: Boolean ->
                             translated?.let { t ->
                                 Text(
-                                    t, style = look.extraStyle(style, 0.52f, 0.56f), color = look.extraColor.copy(alpha = 0.8f),
+                                    t, style = look.extraStyle(extraBaseStyle, 0.52f, 0.56f), color = look.extraColor.copy(alpha = 0.8f),
                                     modifier = Modifier.fillMaxWidth().padding(top = if (padTop) 4.dp else 0.dp, bottom = if (padTop) 0.dp else 4.dp),
                                 )
                             }

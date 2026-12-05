@@ -19,10 +19,14 @@ object CustomSettings {
     private const val KEY_STRIP_TOP_GAP = "strip_top_gap_dp"
     private const val KEY_FS_VIDEO_LYRICS = "fs_video_lyrics_enabled"
     private const val KEY_FS_VIDEO_TRANSLATION = "fs_video_translation_enabled"
+    private const val KEY_FS_VIDEO_ORIG_SCALE = "fs_video_orig_scale"
+    private const val KEY_FS_VIDEO_TRANS_SCALE = "fs_video_trans_scale"
 
     const val DEFAULT_STRIP_SCALE = 1.0f
     const val DEFAULT_STRIP_TRANS_SCALE = 0.85f
     const val DEFAULT_STRIP_TOP_GAP = 4.0f
+    const val DEFAULT_FS_VIDEO_ORIG_SCALE = 1.0f
+    const val DEFAULT_FS_VIDEO_TRANS_SCALE = 0.85f
 
     private var _stripTranslationFlow: MutableStateFlow<Boolean>? = null
     private var _stripLyricsScaleFlow: MutableStateFlow<Float>? = null
@@ -30,6 +34,8 @@ object CustomSettings {
     private var _stripTopGapFlow: MutableStateFlow<Float>? = null
     private var _fsVideoLyricsFlow: MutableStateFlow<Boolean>? = null
     private var _fsVideoTranslationFlow: MutableStateFlow<Boolean>? = null
+    private var _fsVideoOrigScaleFlow: MutableStateFlow<Float>? = null
+    private var _fsVideoTransScaleFlow: MutableStateFlow<Float>? = null
 
     private fun getTranslationFlow(context: Context): MutableStateFlow<Boolean> {
         return _stripTranslationFlow ?: synchronized(this) {
@@ -75,6 +81,22 @@ object CustomSettings {
         return _fsVideoTranslationFlow ?: synchronized(this) {
             _fsVideoTranslationFlow ?: MutableStateFlow(isFullscreenVideoTranslationEnabled(context)).also {
                 _fsVideoTranslationFlow = it
+            }
+        }
+    }
+
+    private fun getFsVideoOrigScaleFlow(context: Context): MutableStateFlow<Float> {
+        return _fsVideoOrigScaleFlow ?: synchronized(this) {
+            _fsVideoOrigScaleFlow ?: MutableStateFlow(getFullscreenVideoOrigScale(context)).also {
+                _fsVideoOrigScaleFlow = it
+            }
+        }
+    }
+
+    private fun getFsVideoTransScaleFlow(context: Context): MutableStateFlow<Float> {
+        return _fsVideoTransScaleFlow ?: synchronized(this) {
+            _fsVideoTransScaleFlow ?: MutableStateFlow(getFullscreenVideoTransScale(context)).also {
+                _fsVideoTransScaleFlow = it
             }
         }
     }
@@ -145,6 +167,30 @@ object CustomSettings {
         getFsVideoTranslationFlow(context).value = enabled
     }
 
+    fun getFullscreenVideoOrigScale(context: Context): Float {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getFloat(KEY_FS_VIDEO_ORIG_SCALE, DEFAULT_FS_VIDEO_ORIG_SCALE).coerceIn(0.65f, 1.60f)
+    }
+
+    fun setFullscreenVideoOrigScale(context: Context, scale: Float) {
+        val clamped = scale.coerceIn(0.65f, 1.60f)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putFloat(KEY_FS_VIDEO_ORIG_SCALE, clamped).apply()
+        getFsVideoOrigScaleFlow(context).value = clamped
+    }
+
+    fun getFullscreenVideoTransScale(context: Context): Float {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getFloat(KEY_FS_VIDEO_TRANS_SCALE, DEFAULT_FS_VIDEO_TRANS_SCALE).coerceIn(0.55f, 1.50f)
+    }
+
+    fun setFullscreenVideoTransScale(context: Context, scale: Float) {
+        val clamped = scale.coerceIn(0.55f, 1.50f)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putFloat(KEY_FS_VIDEO_TRANS_SCALE, clamped).apply()
+        getFsVideoTransScaleFlow(context).value = clamped
+    }
+
     fun reload(context: Context) {
         _stripTranslationFlow?.value = isStripTranslationEnabled(context)
         _stripLyricsScaleFlow?.value = getStripLyricsScale(context)
@@ -152,6 +198,8 @@ object CustomSettings {
         _stripTopGapFlow?.value = getStripTopGap(context)
         _fsVideoLyricsFlow?.value = isFullscreenVideoLyricsEnabled(context)
         _fsVideoTranslationFlow?.value = isFullscreenVideoTranslationEnabled(context)
+        _fsVideoOrigScaleFlow?.value = getFullscreenVideoOrigScale(context)
+        _fsVideoTransScaleFlow?.value = getFullscreenVideoTransScale(context)
     }
 
     @Composable
@@ -198,6 +246,22 @@ object CustomSettings {
     fun rememberFullscreenVideoTranslationEnabled(): Boolean {
         val context = LocalContext.current
         val flow = remember(context) { getFsVideoTranslationFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberFullscreenVideoOrigScale(): Float {
+        val context = LocalContext.current
+        val flow = remember(context) { getFsVideoOrigScaleFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberFullscreenVideoTransScale(): Float {
+        val context = LocalContext.current
+        val flow = remember(context) { getFsVideoTransScaleFlow(context) }
         val state by flow.collectAsState()
         return state
     }

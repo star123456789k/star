@@ -1,9 +1,36 @@
 package com.prism.music.custom
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.prism.music.ui.screens.settings.SliderRow
 import com.prism.music.ui.screens.settings.SwitchRow
+import com.prism.music.ui.theme.LocalAppSettings
+import com.prism.music.ui.theme.LocalContainer
 import kotlin.math.roundToInt
 
 object CustomSettingsUi {
@@ -25,11 +52,11 @@ object CustomSettingsUi {
         val context = LocalContext.current
         val scale = CustomSettings.rememberStripLyricsScale()
         SliderRow(
-            title = "플레이어 가사 글자 크기",
+            title = "재생바 원문 가사 크기",
             value = scale,
-            range = 0.7f..1.5f,
+            range = 0.65f..1.60f,
             valueText = { "${(it * 100).roundToInt()}%" },
-            info = "플레이어 재생바 위 원어 가사의 글자 크기를 조절합니다",
+            info = "번역문과 독립적으로 플레이어 재생바 위 원문 가사 크기만 조절합니다",
             onSave = { CustomSettings.setStripLyricsScale(context, it) }
         )
     }
@@ -41,14 +68,37 @@ object CustomSettingsUi {
         if (enabled) {
             val scale = CustomSettings.rememberStripTransScale()
             SliderRow(
-                title = "플레이어 번역 글자 크기",
+                title = "재생바 번역 가사 크기",
                 value = scale,
-                range = 0.6f..1.3f,
+                range = 0.55f..1.50f,
                 valueText = { "${(it * 100).roundToInt()}%" },
-                info = "플레이어 재생바 위 번역어의 글자 크기를 조절합니다",
+                info = "원문과 독립적으로 플레이어 재생바 위 번역 가사 크기만 조절합니다",
                 onSave = { CustomSettings.setStripTransScale(context, it) }
             )
         }
+    }
+
+    @Composable
+    fun FullscreenVideoLyricsScaleRows() {
+        val context = LocalContext.current
+        val origScale = CustomSettings.rememberFullscreenVideoOrigScale()
+        val transScale = CustomSettings.rememberFullscreenVideoTransScale()
+        SliderRow(
+            title = "전체화면 영상 원문 가사 크기",
+            value = origScale,
+            range = 0.65f..1.60f,
+            valueText = { "${(it * 100).roundToInt()}%" },
+            info = "가로 전체화면 뮤직비디오에 표시되는 원문 가사 크기를 독립 조절합니다",
+            onSave = { CustomSettings.setFullscreenVideoOrigScale(context, it) }
+        )
+        SliderRow(
+            title = "전체화면 영상 번역 가사 크기",
+            value = transScale,
+            range = 0.55f..1.50f,
+            valueText = { "${(it * 100).roundToInt()}%" },
+            info = "가로 전체화면 뮤직비디오에 표시되는 번역 가사 크기를 원문과 독립 조절합니다",
+            onSave = { CustomSettings.setFullscreenVideoTransScale(context, it) }
+        )
     }
 
     @Composable
@@ -63,5 +113,121 @@ object CustomSettingsUi {
             info = "플레이어에서 앨범 표지(제목)와 아래 가사 사이의 여백을 조절합니다",
             onSave = { CustomSettings.setStripTopGap(context, it) }
         )
+    }
+}
+
+/**
+ * 전체 가사 화면 하단 '가/A' 버튼으로 즉시 원문 크기 · 번역 크기를 독립 조절하는 시트
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LyricsQuickSizeSheet(onDismiss: () -> Unit) {
+    val s = LocalAppSettings.current
+    val prefs = LocalContainer.current.settings
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val origScale = s.lyrics.scale.coerceIn(0.65f, 1.60f)
+    val transScale = s.lyricsExtraSize.coerceIn(0.55f, 1.80f)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "가사 글자 크기 조절",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "원문과 번역문 크기를 서로 영향 없이 따로 조절합니다",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TextButton(
+                    onClick = {
+                        prefs.setLyricsScale(1.0f)
+                        prefs.setLyricsExtraSize(1.0f)
+                    }
+                ) {
+                    Text("기본값")
+                }
+            }
+
+            // 실시간 미리보기 카드
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF14151D))
+                    .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "Shine bright like a diamond",
+                    color = Color.White,
+                    fontSize = (22f * origScale).sp,
+                    lineHeight = (27f * origScale).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "다이아몬드처럼 환하게 빛나",
+                    color = Color.White.copy(alpha = 0.78f),
+                    fontSize = (13.5f * transScale).sp,
+                    lineHeight = (17.5f * transScale).sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            // 원문 크기 슬라이더
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("원문 가사 크기", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Text("${(origScale * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
+                Slider(
+                    value = origScale,
+                    onValueChange = { prefs.setLyricsScale(it) },
+                    valueRange = 0.65f..1.60f
+                )
+            }
+
+            // 번역문 크기 슬라이더
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("번역 가사 크기", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Text("${(transScale * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
+                Slider(
+                    value = transScale,
+                    onValueChange = { prefs.setLyricsExtraSize(it) },
+                    valueRange = 0.55f..1.80f
+                )
+            }
+        }
     }
 }

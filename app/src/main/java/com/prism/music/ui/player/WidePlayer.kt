@@ -112,6 +112,8 @@ internal fun WidePlayerContent(
     onSing: () -> Unit = {},
     onSingNeedsDownload: () -> Unit = onSing,
     onComments: () -> Unit = {},
+    onAnalyze: () -> Unit = {},
+    onLyricsSize: () -> Unit = {},
     /** The bottom row's buttons that open something over the player. */
     onButton: (com.prism.music.data.prefs.PlayerButton) -> Unit = {},
 ) {
@@ -222,7 +224,7 @@ internal fun WidePlayerContent(
                 when (p) {
                     PlayerPane.LYRICS -> Column(Modifier.fillMaxSize()) {
                         LyricsPanel(lyricsState, isPlaying && !covered, controlsOpen = true, onRevealControls = {}, onHideControls = {}, modifier = Modifier.weight(1f).fillMaxWidth(), lyricsGround = false, onChangeSource = onLyricsSource)
-                        LyricsButtonsRow(song, lyricsState, onChangeSource = onLyricsSource, onNeedsDownload = onSingNeedsDownload)
+                        LyricsButtonsRow(song, lyricsState, onChangeSource = onLyricsSource, onNeedsDownload = onSingNeedsDownload, onAnalyze = onAnalyze, onLyricsSize = onLyricsSize)
                         Spacer(Modifier.height(10.dp))
                     }
                     PlayerPane.QUEUE -> InlineQueue(onRevealPlayer = {}, onHidePlayer = {}, modifier = Modifier.fillMaxSize())

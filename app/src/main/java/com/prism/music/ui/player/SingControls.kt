@@ -116,15 +116,23 @@ internal fun lyricsShowSing(singable: Boolean, row: List<com.prism.music.data.pr
  * end) the source at the lower left.
  */
 @Composable
-fun LyricsButtonsRow(song: Song, state: LyricsState, onChangeSource: () -> Unit, onNeedsDownload: () -> Unit, modifier: Modifier = Modifier) {
+fun LyricsButtonsRow(
+    song: Song,
+    state: LyricsState,
+    onChangeSource: () -> Unit,
+    onNeedsDownload: () -> Unit,
+    modifier: Modifier = Modifier,
+    onAnalyze: (() -> Unit)? = null,
+    onLyricsSize: (() -> Unit)? = null,
+) {
     val c = LocalContainer.current
     // Every phone sings (1.8.x): one Sing's engine doesn't run on uses the quick way.
     val settings = LocalAppSettings.current
     val singable = lyricsShowSing(c.sing.canSing(song), settings.rowButtons(), settings.lyrics.singButton)
     val source = settings.lyrics.sourceButton
     val canAnalyze = !song.isEpisode && state.lines.any { !it.isGap && it.text.isNotBlank() }
-    var showAnalysis by remember(song.id) { mutableStateOf(false) }
-    if (!singable && !source && !canAnalyze) return
+    var localShowAnalysis by remember(song.id) { mutableStateOf(false) }
+    if (!singable && !source && !canAnalyze && onLyricsSize == null) return
     Row(
         modifier.fillMaxWidth().padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -133,14 +141,41 @@ fun LyricsButtonsRow(song: Song, state: LyricsState, onChangeSource: () -> Unit,
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (source) LyricsSourceButton(state, onChangeSource)
         }
-        if (canAnalyze) LyricsAnalyzeButton { showAnalysis = true }
+        if (onLyricsSize != null) LyricsSizeQuickButton(onLyricsSize)
+        if (canAnalyze) LyricsAnalyzeButton {
+            if (onAnalyze != null) onAnalyze() else localShowAnalysis = true
+        }
         if (singable) SingButton(song, onNeedsDownload)
     }
-    if (showAnalysis) {
+    if (onAnalyze == null && localShowAnalysis) {
         com.prism.music.custom.AiSongAnalysisSheet(
             song = song,
             lyricsLines = state.lines,
-            onDismiss = { showAnalysis = false },
+            onDismiss = { localShowAnalysis = false },
+        )
+    }
+}
+
+@Composable
+private fun LyricsSizeQuickButton(onClick: () -> Unit) {
+    val shape = LocalUi.current.button
+    val haptics = rememberHaptics()
+    Row(
+        Modifier
+            .height(SING_BUTTON)
+            .clip(shape)
+            .background(Color.White.copy(alpha = 0.12f))
+            .border(1.dp, Color.White.copy(alpha = 0.20f), shape)
+            .clickable(onClickLabel = "가사 크기 조절") { haptics.tick(); onClick() }
+            .padding(horizontal = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            "가/A",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = Color.White,
+            maxLines = 1,
         )
     }
 }

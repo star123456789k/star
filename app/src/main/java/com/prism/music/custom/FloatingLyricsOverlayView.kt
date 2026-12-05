@@ -354,9 +354,11 @@ class FloatingLyricsOverlayView(
         }
         artPlaceholder.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f * s)
 
-        // 텍스트 크기
-        primaryText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f * s)
-        secondaryText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.4f * s)
+        // 원문 · 번역 텍스트 크기 (원문과 번역문 완전 독립 조절)
+        val origS = config.origTextScale.coerceIn(FloatingLyricsConfig.ORIG_TEXT_SCALE_RANGE)
+        val transS = config.transTextScale.coerceIn(FloatingLyricsConfig.TRANS_TEXT_SCALE_RANGE)
+        primaryText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f * origS)
+        secondaryText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f * transS)
         (secondaryText.layoutParams as? LinearLayout.LayoutParams)?.topMargin = dp(2f * s)
 
         // 우측 파형 인디케이터 크기

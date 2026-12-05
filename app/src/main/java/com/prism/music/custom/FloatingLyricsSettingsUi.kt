@@ -74,6 +74,15 @@ object FloatingLyricsSettingsUi {
             }
         )
 
+        SwitchRow(
+            title = "알림창에서 플로팅 가사 ON/OFF",
+            checked = config.showNotificationControl,
+            info = "음악 재생 중 상단 알림창에 빠른 켜기/끄기 컨트롤을 표시합니다 (상단 빠른 설정 타일 편집에서 '플로팅 가사' 타일도 추가할 수 있습니다)",
+            onChange = { show ->
+                FloatingLyricsSettings.update(context) { it.copy(showNotificationControl = show) }
+            }
+        )
+
         if (config.enabled) {
             Column(
                 modifier = Modifier
@@ -178,15 +187,39 @@ object FloatingLyricsSettingsUi {
                 )
 
                 SliderRow(
-                    title = "크기 (글자 · 높이)",
+                    title = "아일랜드 프레임 크기 (여백 · 높이)",
                     value = config.scale,
                     range = FloatingLyricsConfig.SCALE_RANGE,
                     valueText = { "${(it * 100).roundToInt()}%" },
-                    info = "가사 글자 크기와 아일랜드 전체 비율을 조절합니다",
+                    info = "아일랜드 캡슐의 여백과 앨범 아트, 파형 비율을 조절합니다",
                     onSave = { v ->
                         FloatingLyricsSettings.update(context) { it.copy(scale = v) }
                     }
                 )
+
+                SliderRow(
+                    title = "플로팅 원문 가사 크기",
+                    value = config.origTextScale,
+                    range = FloatingLyricsConfig.ORIG_TEXT_SCALE_RANGE,
+                    valueText = { "${(it * 100).roundToInt()}%" },
+                    info = "번역문과 독립적으로 아일랜드 원문 가사의 글자 크기만 조절합니다",
+                    onSave = { v ->
+                        FloatingLyricsSettings.update(context) { it.copy(origTextScale = v) }
+                    }
+                )
+
+                if (config.showTranslation) {
+                    SliderRow(
+                        title = "플로팅 번역 가사 크기",
+                        value = config.transTextScale,
+                        range = FloatingLyricsConfig.TRANS_TEXT_SCALE_RANGE,
+                        valueText = { "${(it * 100).roundToInt()}%" },
+                        info = "원문과 독립적으로 아일랜드 번역 가사의 글자 크기만 조절합니다",
+                        onSave = { v ->
+                            FloatingLyricsSettings.update(context) { it.copy(transTextScale = v) }
+                        }
+                    )
+                }
 
                 SliderRow(
                     title = "가로 너비",
@@ -278,6 +311,8 @@ object FloatingLyricsSettingsUi {
         modifier: Modifier = Modifier
     ) {
         val s = config.scale.coerceIn(FloatingLyricsConfig.SCALE_RANGE)
+        val origS = config.origTextScale.coerceIn(FloatingLyricsConfig.ORIG_TEXT_SCALE_RANGE)
+        val transS = config.transTextScale.coerceIn(FloatingLyricsConfig.TRANS_TEXT_SCALE_RANGE)
         val connected = config.style == FloatingIslandStyle.NOTCH_CONNECTED
         val islandShape = if (connected) {
             RoundedCornerShape(bottomStart = (20 * s).dp, bottomEnd = (20 * s).dp)
@@ -360,8 +395,8 @@ object FloatingLyricsSettingsUi {
                         Text(
                             text = "Shine bright like a diamond",
                             color = Color.White,
-                            fontSize = (12.5f * s).sp,
-                            lineHeight = (15.5f * s).sp,
+                            fontSize = (12.5f * origS).sp,
+                            lineHeight = (15.5f * origS).sp,
                             fontWeight = FontWeight.SemiBold,
                             textAlign = TextAlign.Center,
                             maxLines = 1,
@@ -371,8 +406,8 @@ object FloatingLyricsSettingsUi {
                             Text(
                                 text = "다이아몬드처럼 환하게 빛나",
                                 color = Color(0xFFCEE0FF).copy(alpha = 0.88f),
-                                fontSize = (10.5f * s).sp,
-                                lineHeight = (13.5f * s).sp,
+                                fontSize = (12.5f * transS).sp,
+                                lineHeight = (15.5f * transS).sp,
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis

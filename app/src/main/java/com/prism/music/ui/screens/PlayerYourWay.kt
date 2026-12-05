@@ -423,6 +423,7 @@ internal fun sessionIcon(b: SessionButton): ImageVector = when (b) {
     SessionButton.DISLIKE -> PrismIcons.ThumbDown
     SessionButton.BACK_10 -> PrismIcons.Backward
     SessionButton.AHEAD_30 -> PrismIcons.Forward
+    SessionButton.FLOATING_LYRICS -> PrismIcons.Lyrics
 }
 
 internal fun deckIcon(p: DeckPart): ImageVector = when (p) {

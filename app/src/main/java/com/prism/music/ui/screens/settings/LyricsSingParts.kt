@@ -218,7 +218,8 @@ internal fun LsTextRows(d: AppSettings) {
     val q = d.lyricsLook
     val prefs = LocalContainer.current.settings
     LsFontRow(d)
-    SliderRow(tr(R.string.lyrics_size), s.lyrics.scale, 0.75f..1.4f, ::lsPercent, changed = s.lyrics.scale != d.lyrics.scale) { prefs.setLyricsScale(it) }
+    SliderRow(tr(R.string.lyrics_size), s.lyrics.scale, 0.65f..1.60f, ::lsPercent, info = "번역문과 독립적으로 원문 가사 글자 크기를 조절합니다", changed = s.lyrics.scale != d.lyrics.scale) { prefs.setLyricsScale(it) }
+    SliderRow(tr(R.string.translation_size), s.lyricsExtraSize, 0.55f..1.80f, ::lsPercent, info = "원문과 독립적으로 번역 가사 글자 크기를 조절합니다", changed = s.lyricsExtraSize != d.lyricsExtraSize) { prefs.setLyricsExtraSize(it) }
     ChoiceRow(tr(R.string.alignment), LyricsAlign.entries, s.lyrics.align, { it.label }, changed = s.lyrics.align != d.lyrics.align) { prefs.setLyricsAlign(it) }
     ChoiceRow(tr(R.string.weight), LyricsWeight.entries, p.weightNow, { it.label }, changed = p.weightNow != q.weightNow) { prefs.setLyricsWeight(it) }
     SliderRow(tr(R.string.line_spacing), p.spacing, 0.6f..1.8f, ::lsSpacingText, changed = p.spacing != q.spacing) { prefs.setLyricsSpacing(it) }
@@ -382,6 +383,7 @@ internal fun LsLanguageRows(d: AppSettings) {
     com.prism.music.custom.CustomSettingsUi.StripLyricsScaleRow()
     com.prism.music.custom.CustomSettingsUi.StripTranslationScaleRow()
     com.prism.music.custom.CustomSettingsUi.StripTopGapRow()
+    com.prism.music.custom.CustomSettingsUi.FullscreenVideoLyricsScaleRows()
     com.prism.music.custom.FloatingLyricsSettingsUi.FloatingLyricsSection()
     val romanize = romanizeToMerged(s.romanize, s.romanizeAll)
     PickListRow(
@@ -395,7 +397,7 @@ internal fun LsLanguageRows(d: AppSettings) {
         tr(R.string.translation_place), LyricsExtraPlace.entries, s.lyricsExtraPlace, { it.label }, info = tr(R.string.how_a_translation_or_a_line),
         changed = s.lyricsExtraPlace != d.lyricsExtraPlace,
     ) { prefs.setLyricsExtraPlace(it) }
-    SliderRow(tr(R.string.translation_size), s.lyricsExtraSize, 0.7f..1.4f, ::lsPercent, changed = s.lyricsExtraSize != d.lyricsExtraSize) { prefs.setLyricsExtraSize(it) }
+    SliderRow(tr(R.string.translation_size), s.lyricsExtraSize, 0.55f..1.80f, ::lsPercent, info = "원문과 독립적으로 전체 가사·몰입형 화면의 번역 글자 크기를 조절합니다", changed = s.lyricsExtraSize != d.lyricsExtraSize) { prefs.setLyricsExtraSize(it) }
     ChoiceRow(
         tr(R.string.translation_color), LyricsColor.entries, s.lyricsExtraColor, { it.label },
         info = if (s.lyricsExtraColor == LyricsColor.CUSTOM) tr(R.string.your_color_here_is_the_one) else null,

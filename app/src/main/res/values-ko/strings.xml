@@ -4,6 +4,7 @@
     <string name="app_name">YT music</string>
     <string name="tile_recognize">노래 인식</string>
     <string name="tile_play">Prism</string>
+    <string name="tile_floating_lyrics">플로팅 가사</string>
     <string name="downloads">다운로드</string>
     <string name="playback">재생</string>
     <string name="open_in_prism">Prism에서 재생</string>

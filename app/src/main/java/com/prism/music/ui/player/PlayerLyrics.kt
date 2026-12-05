@@ -526,10 +526,12 @@ fun CurrentLyricStrip(state: LyricsState, isPlaying: Boolean, overScrubber: Bool
     // player doesn't move up and down as lines change length; the line sits at the bottom of it, over the scrubber.
     val centered = settings.lyrics.stripAlign == com.prism.music.data.prefs.LyricsAlign.CENTER
     val rows = if (settings.lyrics.stripTwoLines) 2 else 1
-    val stripScale = com.prism.music.custom.CustomSettings.rememberStripLyricsScale()
-    val transScale = com.prism.music.custom.CustomSettings.rememberStripTransScale()
+    val stripScale = com.prism.music.custom.CustomSettings.rememberStripLyricsScale().coerceIn(0.65f, 1.60f)
+    val transScale = com.prism.music.custom.CustomSettings.rememberStripTransScale().coerceIn(0.55f, 1.50f)
     val baseFontSize = 16.sp * stripScale
     val baseLineHeight = baseFontSize * 1.35f
+    val transFontSize = 16.sp * transScale
+    val transLineHeight = transFontSize * 1.35f
     val baseStyle = MaterialTheme.typography.titleMedium.copy(
         fontSize = baseFontSize,
         lineHeight = baseLineHeight
@@ -538,9 +540,8 @@ fun CurrentLyricStrip(state: LyricsState, isPlaying: Boolean, overScrubber: Bool
     val room = if (compactMulti) {
         val density = androidx.compose.ui.platform.LocalDensity.current
         val line = baseStyle.lineHeight.takeIf { it.isSp } ?: (baseFontSize * 1.35f)
-        val transLine = baseFontSize * transScale * 1.35f
         val origHeight = with(density) { line.toDp() } * rows
-        val transHeight = if (stripTranslationEnabled) with(density) { transLine.toDp() } else 0.dp
+        val transHeight = if (stripTranslationEnabled) with(density) { transLineHeight.toDp() } else 0.dp
         Modifier.heightIn(min = origHeight + transHeight + 4.dp).animateContentSize(tween(150))
     } else Modifier
     val place = when {
@@ -592,13 +593,11 @@ fun CurrentLyricStrip(state: LyricsState, isPlaying: Boolean, overScrubber: Bool
                                 )
                             }
                             if (trans != null) {
-                                val transFont = baseFontSize * transScale
-                                val transLine = transFont * 1.35f
                                 Text(
                                     trans,
                                     style = stripStyle.copy(
-                                        fontSize = transFont,
-                                        lineHeight = transLine,
+                                        fontSize = transFontSize,
+                                        lineHeight = transLineHeight,
                                         shadow = look.shadow
                                     ),
                                     textAlign = if (centered) TextAlign.Center else null,
@@ -708,8 +707,8 @@ fun FullscreenVideoLyricsOverlay(
         state = state,
         enabled = showTranslation
     )
-    val stripScale = com.prism.music.custom.CustomSettings.rememberStripLyricsScale()
-    val transScale = com.prism.music.custom.CustomSettings.rememberStripTransScale()
+    val fsOrigScale = com.prism.music.custom.CustomSettings.rememberFullscreenVideoOrigScale().coerceIn(0.65f, 1.60f)
+    val fsTransScale = com.prism.music.custom.CustomSettings.rememberFullscreenVideoTransScale().coerceIn(0.55f, 1.50f)
 
     val clock = rememberLyricClock(isPlaying, CALM_LYRIC_MS)
     val index by remember(lines) { derivedStateOf { lines.indexAt(clock.value) } }
@@ -724,7 +723,8 @@ fun FullscreenVideoLyricsOverlay(
             blurRadius = 6f
         )
     }
-    val baseFontSize = 18.sp * stripScale.coerceIn(0.8f, 1.35f)
+    val baseFontSize = 18.sp * fsOrigScale
+    val transFontSize = 18.sp * fsTransScale
     val origStyle = MaterialTheme.typography.titleMedium.copy(
         fontSize = baseFontSize,
         lineHeight = baseFontSize * 1.32f,
@@ -753,7 +753,6 @@ fun FullscreenVideoLyricsOverlay(
             } else {
                 val origForCompare = state.lines.getOrNull(i)?.text ?: text
                 val trans = if (showTranslation) translatedLine(customTranslation, i, origForCompare) else null
-                val transFontSize = baseFontSize * transScale.coerceIn(0.65f, 1.15f)
                 Column(
                     modifier = Modifier
                         .widthIn(max = 640.dp)
@@ -1568,12 +1567,16 @@ fun LyricsPanel(
                 val lineAlpha = if (synced && !isActive) alpha * look.othersAlpha else alpha
                 val extraAlpha = if (isActive) 0.8f else lineAlpha * 0.8f
                 val textAlign = if (rtl && !centred) TextAlign.End else style.textAlign
-                // A translation, as the look sets it.
+                // A translation, as the look sets it (size decoupled from original lyrics scale so both adjust independently).
+                val extraBaseStyle = style.copy(
+                    fontSize = ((if (synced) 34f else 30f) * look.sizeScale).sp,
+                    lineHeight = ((if (synced) 41f else 38f) * look.sizeScale * tall).sp,
+                )
                 val translated = translatedLine(translation, index, line.text)
                 val translationLine = @Composable { padTop: Boolean ->
                     translated?.let { t ->
                         Text(
-                            t, style = look.extraStyle(style, 0.52f, 0.56f),
+                            t, style = look.extraStyle(extraBaseStyle, 0.52f, 0.56f),
                             color = (if (onCard) Color.Black else look.extraColor).copy(alpha = if (onCard) 0.7f else extraAlpha.coerceAtMost(0.75f)),
                             modifier = Modifier.fillMaxWidth().padding(top = if (padTop) 4.dp else 0.dp, bottom = if (padTop) 0.dp else 4.dp),
                         )
@@ -1582,7 +1585,7 @@ fun LyricsPanel(
                 // "Under each line": the line in Latin letters, smaller, lit word by word with it (or over it, as picked).
                 val romanised = @Composable { padTop: Boolean ->
                     if (!romanInstead && romanLine != null) {
-                        val romanStyle = look.extraStyle(style, 0.56f, 0.62f).copy(
+                        val romanStyle = look.extraStyle(extraBaseStyle, 0.56f, 0.62f).copy(
                             // Under a right-to-left line it keeps to that line's side.
                             textAlign = textAlign, textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
                         )

@@ -153,7 +153,8 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
     // 1.7.4: buttons the listener can put beside play (Settings → Player → Buttons → Notification and car).
     private val back10Command = SessionCommand("prism.BACK_10", Bundle.EMPTY)
     private val ahead30Command = SessionCommand("prism.AHEAD_30", Bundle.EMPTY)
-    private val customCommands get() = listOf(likeCommand, shuffleCommand, repeatCommand, lyricsCommand, radioCommand, dislikeCommand, back10Command, ahead30Command)
+    private val floatingLyricsCommand = SessionCommand("prism.FLOATING_LYRICS", Bundle.EMPTY)
+    private val customCommands get() = listOf(likeCommand, shuffleCommand, repeatCommand, lyricsCommand, radioCommand, dislikeCommand, back10Command, ahead30Command, floatingLyricsCommand)
     /** What the media session (Android Auto, the notification) sees: the player, with lyrics laid over the title and cover. */
     private lateinit var sessionPlayer: LyricsOverlayPlayer
     private lateinit var carLyrics: CarLyrics
@@ -303,7 +304,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
         mainTap?.let { OutputTap.recorder?.watch(it, player) { 0L } }
         applySkipSilence()
         lockScreen = com.prism.music.ui.lockscreen.LockScreenGate(this, c.settings.flow, player, scope).also { it.start() }
-        floatingLyrics = com.prism.music.custom.FloatingLyricsController(this, c, player, scope).also { it.start() }
+        floatingLyrics = com.prism.music.custom.FloatingLyricsController(this, c, player, scope, onStateChanged = { updateButtons() }).also { it.start() }
 
         sessionPlayer = LyricsOverlayPlayer(player)
         carLyrics = CarLyrics(this, c, player, sessionPlayer, scope)
@@ -2730,6 +2731,15 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
                 SessionButton.DISLIKE -> button(CommandButton.ICON_THUMB_DOWN_UNFILLED, tr(R.string.not_for_me), dislikeCommand)
                 SessionButton.BACK_10 -> button(CommandButton.ICON_SKIP_BACK_10, tr(R.string.back_10_seconds), back10Command)
                 SessionButton.AHEAD_30 -> button(CommandButton.ICON_SKIP_FORWARD_30, tr(R.string.ahead_30_seconds), ahead30Command)
+                SessionButton.FLOATING_LYRICS -> {
+                    val on = com.prism.music.custom.FloatingLyricsSettings.get(this).enabled &&
+                        com.prism.music.custom.FloatingLyricsSettings.canDrawOverlays(this)
+                    button(
+                        if (on) CommandButton.ICON_SUBTITLES else CommandButton.ICON_SUBTITLES_OFF,
+                        if (on) "플로팅 가사 끄기" else "플로팅 가사 켜기",
+                        floatingLyricsCommand,
+                    )
+                }
             }
         }
         // Previous/next named for their slots outright: with only custom buttons, a controller that lays out by slots (the
@@ -3056,6 +3066,20 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
                 ahead30Command.customAction -> {
                     val end = player.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
                     player.seekTo((player.currentPosition + 30_000).coerceAtMost((end - 1_000).coerceAtLeast(0)))
+                }
+                floatingLyricsCommand.customAction -> {
+                    val cur = com.prism.music.custom.FloatingLyricsSettings.get(this)
+                    val hasPerm = com.prism.music.custom.FloatingLyricsSettings.canDrawOverlays(this)
+                    if (!cur.enabled || !hasPerm) {
+                        com.prism.music.custom.FloatingLyricsSettings.update(this) { it.copy(enabled = true) }
+                        if (!hasPerm) {
+                            runCatching { com.prism.music.ui.lockscreen.LockScreenGate.openPermissionPage(this) }
+                            android.widget.Toast.makeText(this, "다른 앱 위에 표시 권한을 허용해 주세요", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        com.prism.music.custom.FloatingLyricsSettings.update(this) { it.copy(enabled = false) }
+                    }
+                    updateButtons()
                 }
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))

@@ -1338,7 +1338,7 @@ enum class PlayerButton(val label: String) {
  */
 enum class SessionButton(val label: String) {
     LIKE(tr(R.string.widget_like)), SHUFFLE(tr(R.string.shuffle)), REPEAT(tr(R.string.repeat)), CAR_LYRICS(tr(R.string.lyrics)), RADIO(tr(R.string.start_radio)),
-    DISLIKE(tr(R.string.not_for_me)), BACK_10(tr(R.string.back_10_s)), AHEAD_30(tr(R.string.ahead_30_s));
+    DISLIKE(tr(R.string.not_for_me)), BACK_10(tr(R.string.back_10_s)), AHEAD_30(tr(R.string.ahead_30_s)), FLOATING_LYRICS("플로팅 가사");
 
     companion object {
         /** As 1.7 had them (like and shuffle beside play on the phone). */
@@ -3248,7 +3248,7 @@ class SettingsRepository(
                 uppercase = p[K.lyricsUppercase] ?: d.lyricsUppercase,
                 ahead = p.enum(K.lyricsAhead, d.lyricsAhead),
                 position = p.enum(K.lyricsPosition, d.lyricsPosition),
-                extraSize = (p[K.lyricsExtraSize] ?: d.lyricsExtraSize).coerceIn(0.7f, 1.4f),
+                extraSize = (p[K.lyricsExtraSize] ?: d.lyricsExtraSize).coerceIn(0.55f, 1.8f),
                 extraColor = p.enum(K.lyricsExtraColor, d.lyricsExtraColor),
                 extraItalic = p[K.lyricsExtraItalic] ?: d.lyricsExtraItalic,
                 extraPlace = p.enum(K.lyricsExtraPlace, d.lyricsExtraPlace),

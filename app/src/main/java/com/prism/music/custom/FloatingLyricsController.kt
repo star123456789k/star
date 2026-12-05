@@ -58,6 +58,7 @@ class FloatingLyricsController(
     private val c: AppContainer,
     private val player: Player,
     private val scope: CoroutineScope,
+    private val onStateChanged: () -> Unit = {},
 ) {
     private val wm = context.getSystemService(WindowManager::class.java)
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
@@ -119,6 +120,10 @@ class FloatingLyricsController(
                 if (next.showTranslation && !prev.showTranslation && currentLyrics != null) {
                     currentSong?.let { song -> currentLyrics?.let { startTranslation(song, it) } }
                 }
+                if (next.enabled != prev.enabled) {
+                    onStateChanged()
+                }
+                syncNotification()
                 updateVisibility(forceRelayout = true)
             }
         }
@@ -132,6 +137,8 @@ class FloatingLyricsController(
 
         permissionJob = scope.launch(Dispatchers.Main) {
             FloatingLyricsSettings.permissionPulse.collect {
+                syncNotification()
+                onStateChanged()
                 updateVisibility(forceRelayout = true)
             }
         }
@@ -169,6 +176,7 @@ class FloatingLyricsController(
         pauseHideJob?.cancel()
         unregisterScreenReceiver()
         detachOverlay()
+        FloatingLyricsNotification.cancel(context)
         currentSongId = null
         currentSong = null
         currentLyrics = null
@@ -187,10 +195,12 @@ class FloatingLyricsController(
             currentArtwork = null
             loadJob?.cancel()
             translateJob?.cancel()
+            syncNotification()
             updateVisibility()
             return
         }
         if (song.id == currentSongId) {
+            syncNotification()
             updateVisibility()
             return
         }
@@ -215,7 +225,18 @@ class FloatingLyricsController(
         if (config.enabled) {
             loadSongResources(song)
         }
+        syncNotification()
         updateVisibility()
+    }
+
+    private fun syncNotification() {
+        if (TvDevice.isTv(context)) return
+        FloatingLyricsNotification.sync(
+            context = context,
+            config = config,
+            songTitle = currentSong?.title,
+            hasSong = currentSong != null && player.mediaItemCount > 0,
+        )
     }
 
     fun onPlaybackChanged() {

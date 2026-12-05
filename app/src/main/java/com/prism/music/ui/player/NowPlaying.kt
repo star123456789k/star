@@ -28,6 +28,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -371,13 +372,15 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
     var showShare by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
     var showComments by remember { mutableStateOf(false) }
+    var showAnalysis by remember { mutableStateOf(false) }
+    var showLyricsSize by remember { mutableStateOf(false) }
     var fullscreenVideo by rememberSaveable { mutableStateOf(false) }
     var videoFill by rememberSaveable { mutableStateOf(true) }
 
     // A sheet over the player (⋯, lyrics source, sleep timer): what moves underneath it every frame (the animated
     // cover, the word sweep, the title marquee) holds still, since both windows draw on the same thread and dragging
     // the sheet stuttered. The timing sheet isn't counted: the lyrics are what's being lined up there.
-    val covered = showActions || showProviders || showSleep || showSing || showOutputs || showPlaylists || showShare || showSpeed || showComments
+    val covered = showActions || showProviders || showSleep || showSing || showOutputs || showPlaylists || showShare || showSpeed || showComments || showAnalysis
     // Where the lyrics are on show (the lyrics view, immersive mode, the source sheet): with "Lyrics on mobile data"
     // off, that's when they're looked up on mobile data (#95).
     // Settings → Player → Layout (1.7.4); a wide player (tablet, landscape) keeps its own.
@@ -471,8 +474,8 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
     // Sing's button held as a slider (1.7.8, V): the deck stays up while it's in use.
     val singControls = singing && SingUi.holding
     LaunchedEffect(singControls) { if (singControls) lyricsControlsOpen = true }
-    LaunchedEffect(lyricsOpen, lyricsControlsOpen, volume.dragging, singControls, controlsStay) {
-        if (lyricsOpen && lyricsControlsOpen && !volume.dragging && !singControls && !controlsStay) { delay(5000); lyricsControlsOpen = false }
+    LaunchedEffect(lyricsOpen, lyricsControlsOpen, volume.dragging, singControls, controlsStay, showAnalysis, showLyricsSize) {
+        if (lyricsOpen && lyricsControlsOpen && !volume.dragging && !singControls && !controlsStay && !showAnalysis && !showLyricsSize) { delay(5000); lyricsControlsOpen = false }
     }
     // Cover layout: a tap on the cover brings the controls up; they go again after a few seconds of music.
     var coverDeck by remember { mutableStateOf(false) }
@@ -866,6 +869,8 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         if (showShare) com.prism.music.ui.components.ShareSheet(song.shareTarget()) { showShare = false }
         if (showSpeed) SpeedPitchSheet(song) { showSpeed = false }
         if (showComments) com.prism.music.custom.YouTubeCommentsSheet(song.id, song.title) { showComments = false }
+        if (showAnalysis) com.prism.music.custom.AiSongAnalysisSheet(song, lyricsState.lines) { showAnalysis = false }
+        if (showLyricsSize) com.prism.music.custom.LyricsQuickSizeSheet { showLyricsSize = false }
     }
 
     // ------------------------------------------------ Immersive mode (⋯ menu): the cover fills the screen, lyrics over it
@@ -1180,6 +1185,8 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
             onSingNeedsDownload = { showSing = true },
             onButton = onButton,
             onComments = { showComments = true },
+            onAnalyze = { showAnalysis = true },
+            onLyricsSize = { showLyricsSize = true },
         ) else
         Column(Modifier.fillMaxSize().windowInsetsPadding(statusBarRoom()).navigationBarsPadding().then(skipGesture), horizontalAlignment = Alignment.CenterHorizontally) {
             // ------------------------------------------------ Handle + caption
@@ -1590,7 +1597,15 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                         val deckGap = if (tightDeck) 8.dp else if (roomyCover) 12.dp else 18.dp
                         // With the lyrics open: Sing's one button at their lower right (1.7.8, V; their source is a line
                         // at their end), and the source as a button at the lower left when asked for (1.7.9).
-                        if (lyricsOpen) LyricsButtonsRow(song, lyricsState, onChangeSource = { showProviders = true }, onNeedsDownload = { showSing = true }, modifier = Modifier.padding(bottom = 6.dp))
+                        if (lyricsOpen) LyricsButtonsRow(
+                            song,
+                            lyricsState,
+                            onChangeSource = { showProviders = true },
+                            onNeedsDownload = { showSing = true },
+                            modifier = Modifier.padding(bottom = 6.dp),
+                            onAnalyze = { showAnalysis = true },
+                            onLyricsSize = { showLyricsSize = true },
+                        )
                         // Minimal: play, and gestures for the rest (the lyrics and queue still have the whole deck).
                         if (layout == com.prism.music.data.prefs.PlayerLayout.MINIMAL && !lyricsOpen && !queueOpen && !statsOpen) {
                             MinimalPlay(isPlaying, buffering)
@@ -1787,8 +1802,11 @@ private fun FullscreenVideo(
     val isPlaying by pc.isPlaying.collectAsState()
     var controls by remember { mutableStateOf(true) }
     var controlsTick by remember { mutableIntStateOf(0) }
+    var showVideoSizePanel by remember { mutableStateOf(false) }
     val showVideoLyrics = com.prism.music.custom.CustomSettings.rememberFullscreenVideoLyricsEnabled()
     val showVideoTranslation = com.prism.music.custom.CustomSettings.rememberFullscreenVideoTranslationEnabled()
+    val fsOrigScale = com.prism.music.custom.CustomSettings.rememberFullscreenVideoOrigScale()
+    val fsTransScale = com.prism.music.custom.CustomSettings.rememberFullscreenVideoTransScale()
     val position = rememberPositionState(fast = false)
     val prefs = LocalContainer.current.settings
     DisposableEffect(forceLandscape) {
@@ -1804,7 +1822,10 @@ private fun FullscreenVideo(
             if (forceLandscape) activity?.requestedOrientation = previousOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
-    LaunchedEffect(controls, isPlaying, controlsTick) { if (controls && isPlaying) { delay(3500); controls = false } }
+    LaunchedEffect(controls, isPlaying, controlsTick, showVideoSizePanel) {
+        if (controls && isPlaying && !showVideoSizePanel) { delay(3500); controls = false }
+    }
+    LaunchedEffect(controls) { if (!controls) showVideoSizePanel = false }
     // #422: a swipe down leaves full screen, as its exit button does (not in picture-in-picture, which has no gestures).
     val leaveAfter = with(androidx.compose.ui.platform.LocalDensity.current) { SidewaysVideo.SWIPE_DOWN_DP.dp.toPx() }
     val exit by androidx.compose.runtime.rememberUpdatedState(onExit)
@@ -1891,12 +1912,49 @@ private fun FullscreenVideo(
                                 ) {
                                     Text("번역", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                                 }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (showVideoSizePanel) Color.White.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.45f))
+                                        .clickable {
+                                            controlsTick++
+                                            showVideoSizePanel = !showVideoSizePanel
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("가/A", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                         Box(
                             Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)).clickable(onClick = onExit),
                             contentAlignment = Alignment.Center,
                         ) { Icon(PrismIcons.FullscreenExit, tr(R.string.exit_full_screen), tint = Color.White) }
+                    }
+                }
+                if (showVideoSizePanel && showVideoLyrics) {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .displayCutoutPadding()
+                            .padding(top = 68.dp, end = 24.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xE6101218))
+                            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FullscreenVideoSizeStepRow("원문", fsOrigScale) { d ->
+                            controlsTick++
+                            com.prism.music.custom.CustomSettings.setFullscreenVideoOrigScale(context, fsOrigScale + d)
+                        }
+                        if (showVideoTranslation) {
+                            FullscreenVideoSizeStepRow("번역", fsTransScale) { d ->
+                                controlsTick++
+                                com.prism.music.custom.CustomSettings.setFullscreenVideoTransScale(context, fsTransScale + d)
+                            }
+                        }
                     }
                 }
                 Box(
@@ -1923,6 +1981,31 @@ private fun FullscreenVideo(
                     .padding(bottom = lyricsBottomPad)
             )
         }
+    }
+}
+
+@Composable
+private fun FullscreenVideoSizeStepRow(label: String, value: Float, onDelta: (Float) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(label, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(34.dp))
+        Box(
+            Modifier.size(28.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).clickable { onDelta(-0.05f) },
+            contentAlignment = Alignment.Center
+        ) { Text("−", color = Color.White, fontWeight = FontWeight.Bold) }
+        Text(
+            "${(value * 100).roundToInt()}%",
+            color = Color.White,
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.width(42.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+        Box(
+            Modifier.size(28.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).clickable { onDelta(+0.05f) },
+            contentAlignment = Alignment.Center
+        ) { Text("+", color = Color.White, fontWeight = FontWeight.Bold) }
     }
 }
 

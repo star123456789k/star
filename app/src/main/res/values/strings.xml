@@ -3,6 +3,7 @@
     <string name="app_name">YT music</string>
     <string name="tile_recognize">Recognize song</string>
     <string name="tile_play">Prism</string>
+    <string name="tile_floating_lyrics">Floating lyrics</string>
     <string name="downloads">Downloads</string>
     <string name="playback">Playback</string>
     <!-- In other apps' share sheets, for YouTube and YouTube Music links. -->
