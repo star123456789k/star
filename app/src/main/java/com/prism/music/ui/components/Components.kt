@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -76,9 +77,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.prism.music.data.model.AlbumItem
 import com.prism.music.data.model.ArtistItem
@@ -197,6 +200,9 @@ fun SongRow(
     val pickable = selection != null && selectScope != null && onLongClick == null
     val pick by remember(song.id, selection, pickable) { derivedStateOf { if (pickable) selection?.picked?.let { song.id in it } else null } }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val shownSong = com.prism.music.data.SongVersions.shownOf(song)
+    val translatedTitle = com.prism.music.custom.CustomTitleTranslator.rememberListTranslatedTitle(shownSong)
+    val titleTransScale = com.prism.music.custom.CustomSettings.rememberTitleTranslationScale()
     SongRowLayout(
         song, modifier, index, playing, trailingInfo, starred,
         liked = liked, downloaded = downloaded, videoSaved = videoSaved, showAlbum = showAlbum,
@@ -207,6 +213,8 @@ fun SongRow(
         },
         onMore = { menu = true }, onClick = if (pick != null) ({ selection!!.toggle(song) }) else onClick,
         pick = pick, position = position,
+        translatedTitle = translatedTitle,
+        titleTransScale = titleTransScale,
     )
     if (menu) SongActionsSheet(song, extraActions) { menu = false }
 }
@@ -265,6 +273,8 @@ fun SongRowLayout(
     pick: Boolean? = null,
     /** #488, #559: the row's place in its list, for "Rows in lists" (null: plain). */
     position: Int? = null,
+    translatedTitle: String? = null,
+    titleTransScale: Float = 1f,
 ) {
     val scheme = MaterialTheme.colorScheme
     val ui = com.prism.music.ui.theme.LocalUi.current
@@ -313,17 +323,59 @@ fun SongRowLayout(
                 },
                 color = if (playing && pageMark != null) pageMark else scheme.onSurface,
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val mark = Modifier.size(13.dp).padding(end = 3.dp)
-                if (song.explicit) Icon(PrismIcons.Explicit, tr(R.string.explicit), mark, tint = scheme.ink3)
-                if (liked) Icon(PrismIcons.HeartFilled, tr(R.string.liked), mark, tint = scheme.ink3)
-                if (downloaded) Icon(PrismIcons.DownloadDone, tr(R.string.downloaded), mark, tint = scheme.ink3)
-                if (videoSaved) Icon(PrismIcons.Video, tr(R.string.video_saved), mark, tint = scheme.ink3)
-                Text(
-                    listOfNotNull(song.artistText, trailingInfo ?: song.album?.title?.takeIf { showAlbum }).joinToString(" · "),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-                )
+            if (!translatedTitle.isNullOrBlank()) {
+                val listTransSize = (12.5f * titleTransScale.coerceIn(0.75f, 1.35f)).sp
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 1.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val mark = Modifier.size(13.dp).padding(end = 3.dp)
+                    if (song.explicit) Icon(PrismIcons.Explicit, tr(R.string.explicit), mark, tint = scheme.ink3)
+                    if (liked) Icon(PrismIcons.HeartFilled, tr(R.string.liked), mark, tint = scheme.ink3)
+                    if (downloaded) Icon(PrismIcons.DownloadDone, tr(R.string.downloaded), mark, tint = scheme.ink3)
+                    if (videoSaved) Icon(PrismIcons.Video, tr(R.string.video_saved), mark, tint = scheme.ink3)
+                    Text(
+                        translatedTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = listTransSize,
+                            lineHeight = listTransSize * 1.25f,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = scheme.onSurface.copy(alpha = 0.78f),
+                        modifier = Modifier.weight(1f),
+                    )
+                    val rightLabel = listOfNotNull(
+                        song.artistText.takeIf { it.isNotBlank() },
+                        trailingInfo,
+                    ).joinToString(" · ")
+                    if (rightLabel.isNotBlank()) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            rightLabel,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.widthIn(max = 128.dp),
+                        )
+                    }
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val mark = Modifier.size(13.dp).padding(end = 3.dp)
+                    if (song.explicit) Icon(PrismIcons.Explicit, tr(R.string.explicit), mark, tint = scheme.ink3)
+                    if (liked) Icon(PrismIcons.HeartFilled, tr(R.string.liked), mark, tint = scheme.ink3)
+                    if (downloaded) Icon(PrismIcons.DownloadDone, tr(R.string.downloaded), mark, tint = scheme.ink3)
+                    if (videoSaved) Icon(PrismIcons.Video, tr(R.string.video_saved), mark, tint = scheme.ink3)
+                    Text(
+                        listOfNotNull(song.artistText, trailingInfo ?: song.album?.title?.takeIf { showAlbum }).joinToString(" · "),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         if (playing) PlayingBars(

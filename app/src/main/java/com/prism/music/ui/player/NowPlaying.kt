@@ -31,6 +31,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -61,6 +63,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -99,6 +102,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -109,6 +113,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrain
@@ -1203,6 +1208,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
             }
 
             val stripTopGapDp = com.prism.music.custom.CustomSettings.rememberStripTopGap().dp
+            val pillBarShown = !lyricsOpen && !queueOpen && !statsOpen && layout != com.prism.music.data.prefs.PlayerLayout.MINIMAL
             Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = PLAYER_GUTTER), horizontalAlignment = Alignment.CenterHorizontally) {
                 BoxWithConstraints(
                     Modifier.weight(1f).fillMaxWidth()
@@ -1211,7 +1217,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                         // on it (the cover, the title's buttons) takes its own drags first.
                         .then(if (lyricsOpen || queueOpen || statsOpen) Modifier else dismissGesture)
                         .testTag("playerArtBox")
-                        .padding(top = ART_BOX_TOP_PAD, bottom = if (settings.lyrics.onPlayer) stripTopGapDp else if (roomyCover) 12.dp else 18.dp),
+                        .padding(top = ART_BOX_TOP_PAD, bottom = if (pillBarShown) 10.dp else if (settings.lyrics.onPlayer) stripTopGapDp else if (roomyCover) 12.dp else 18.dp),
                 ) {
                     // Settings → Player → Cover size: Large and Full width reach into the side margins (still square).
                     // The Cover layout's cover is at least Large (its controls are out of the way).
@@ -1224,13 +1230,21 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                     val shownSong = com.prism.music.data.SongVersions.shownOf(song)
                     val titleStyle = playerTitleStyle(MaterialTheme.typography, settings)
                     val artistStyle = playerArtistStyle(MaterialTheme.typography, settings)
-                    val headerHeight = playerHeaderHeight(shownSong.title, titleStyle, shownSong.artistText, artistStyle)
+                    val titleTransEnabled = com.prism.music.custom.CustomSettings.rememberTitleTranslationEnabled()
+                    val titleTransScale = com.prism.music.custom.CustomSettings.rememberTitleTranslationScale()
+                    val effectiveSubStyle = if (titleTransEnabled) {
+                        val transFontVal = 14f * titleTransScale
+                        val maxFont = maxOf(artistStyle.fontSize.value, transFontVal).sp
+                        val maxLine = maxOf(artistStyle.lineHeight.value, transFontVal * 1.32f).sp
+                        artistStyle.copy(fontSize = maxFont, lineHeight = maxLine)
+                    } else artistStyle
+                    val headerHeight = playerHeaderHeight(shownSong.title, titleStyle, shownSong.artistText, effectiveSubStyle) + 4.dp
                     val (artWidth, fullArt) = coverBox(maxWidth, maxHeight, extra.dp, fullWidth, titleRoom = ART_TITLE_GAP + headerHeight)
                     // Room the cover can't use (a tall screen) is shared above and below it, as before 1.6.4 (all of it
                     // above pushed the whole player down). The title drops into part of the room below, so no blank
                     // band opens up between the artist and the scrubber (issue #9).
                     val slack = (maxHeight - fullArt - ART_TITLE_GAP - headerHeight).coerceAtLeast(0.dp)
-                    val topFraction = if (settings.lyrics.onPlayer && !bleedRoomy) (0.85f - (stripTopGapDp.value / 24f) * 0.35f).coerceIn(0.5f, 0.85f) else 0.5f
+                    val topFraction = if ((pillBarShown || settings.lyrics.onPlayer) && !bleedRoomy) (0.85f - (stripTopGapDp.value / 24f) * 0.35f).coerceIn(0.5f, 0.85f) else 0.5f
                     val groupTop = slack * topFraction
                     // #293: the title sits right above the controls, and the picture runs down to it.
                     val titleDrop = if (bleedRoomy) slack - groupTop else minOf(slack - groupTop, TITLE_DROP_MAX)
@@ -1403,6 +1417,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                     ) {
                         // Settings → Player → Title (1.7.4): centred titles sit in the middle of the screen (a space as wide
                         // as the buttons on the right balances them), until the cover shrinks into the header.
+                        val showInlineButtons = collapsePastHalf || layout == com.prism.music.data.prefs.PlayerLayout.MINIMAL
                         val centred = settings.player.titleAlign == com.prism.music.data.prefs.PlayerTitleAlign.CENTER && !collapsePastHalf
                         // Like picked for the buttons row: one heart is enough while that row is on screen (the
                         // header keeps its own over the lyrics and the queue, and with Cover / Minimal, which hide the row).
@@ -1410,7 +1425,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                             settings.shows(PlayerPart.BUTTONS) &&
                             layout != com.prism.music.data.prefs.PlayerLayout.MINIMAL && layout != com.prism.music.data.prefs.PlayerLayout.COVER &&
                             !lyricsOpen && !queueOpen && !statsOpen
-                        if (centred) Spacer(Modifier.width(if (heartBelow) TITLE_BUTTONS_WIDTH - LIKE_GLYPH_ROOM else TITLE_BUTTONS_WIDTH))
+                        if (centred && showInlineButtons) Spacer(Modifier.width(if (heartBelow) TITLE_BUTTONS_WIDTH - LIKE_GLYPH_ROOM else TITLE_BUTTONS_WIDTH))
                         val scrolls = playerTitleScrolls(collapse.value < 0.01f, covered, settings.player.titleScroll, isPlaying)
                         // "Cover and title blend too" (1.8.8): the song before's title and artist fade out over the new ones.
                         val titleFrom = blendingFrom(song.id)
@@ -1439,68 +1454,101 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                 },
                             )
                             val translatedTitle = com.prism.music.custom.CustomTitleTranslator.rememberTranslatedTitle(song)
-                            val titleTransScale = com.prism.music.custom.CustomSettings.rememberTitleTranslationScale()
-                            if (inHeader(PlayerPart.TITLE) && !translatedTitle.isNullOrBlank()) {
-                                val transSize = (13.5f * titleTransScale).sp
-                                PlayerMarquee(
-                                    translatedTitle,
-                                    MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = transSize,
-                                        lineHeight = transSize * 1.28f,
-                                        fontWeight = FontWeight.Medium,
-                                        textAlign = if (centred) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Unspecified,
-                                    ),
-                                    Color.White.copy(alpha = 0.78f),
-                                    scrolls,
-                                    Modifier.padding(top = 1.dp, bottom = 2.dp),
-                                    delayMs = 4500,
-                                )
-                            }
                             // With more than one artist, the name asks which one to open (#42).
                             // Artists YouTube names without a link open by name (#78).
                             val linked = com.prism.music.ui.components.openableArtists(song)
                             var pickArtist by remember(song.id) { mutableStateOf(false) }
-                            if (inHeader(PlayerPart.ARTIST)) Box {
-                                // #289 (1.8.1): each name its own link, if asked for; a tap between them still asks.
-                                val artistLine = artistLinkText(song.artistText, linked, settings.view.artistLinks) { a -> onCollapse(); nav.go(Routes.artist(a)) }
-                                PlayerMarquee(
-                                    artistLine, artistStyle, Color.White.copy(alpha = 0.6f), scrolls,
-                                    Modifier.testTag("playerArtist").combinedClickable(enabled = linked.isNotEmpty() || menuHeld != null, onLongClick = menuHeld) {
-                                        if (linked.size > 1) pickArtist = true else linked.firstOrNull()?.let { onCollapse(); nav.go(Routes.artist(it)) }
-                                    },
-                                    delayMs = 5500,
-                                )
-                                androidx.compose.material3.DropdownMenu(pickArtist, { pickArtist = false }) {
-                                    linked.forEach { a ->
-                                        androidx.compose.material3.DropdownMenuItem(
-                                            { Text(a.name) }, { pickArtist = false; onCollapse(); nav.go(Routes.artist(a)) },
-                                            leadingIcon = { androidx.compose.material3.Icon(PrismIcons.Person, null) },
-                                        )
+                            val showTranslatedLine = inHeader(PlayerPart.TITLE) && !translatedTitle.isNullOrBlank()
+                            if (showTranslatedLine) {
+                                val transSize = (14f * titleTransScale).sp
+                                val pairedArtistSize = minOf(artistStyle.fontSize.value, 15f).sp
+                                Row(
+                                    Modifier.fillMaxWidth().padding(top = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    PlayerMarquee(
+                                        translatedTitle!!,
+                                        MaterialTheme.typography.bodyMedium.copy(
+                                            fontSize = transSize,
+                                            lineHeight = transSize * 1.28f,
+                                            fontWeight = FontWeight.Medium,
+                                        ),
+                                        Color.White.copy(alpha = 0.86f),
+                                        scrolls,
+                                        Modifier.weight(1f),
+                                        delayMs = 4500,
+                                    )
+                                    if (inHeader(PlayerPart.ARTIST)) {
+                                        Spacer(Modifier.width(12.dp))
+                                        Box(Modifier.widthIn(max = if (collapsePastHalf) 110.dp else 150.dp)) {
+                                            val artistLine = artistLinkText(song.artistText, linked, settings.view.artistLinks) { a -> onCollapse(); nav.go(Routes.artist(a)) }
+                                            PlayerMarquee(
+                                                artistLine,
+                                                artistStyle.copy(
+                                                    fontSize = pairedArtistSize,
+                                                    lineHeight = pairedArtistSize * 1.28f,
+                                                    textAlign = TextAlign.End,
+                                                ),
+                                                Color.White.copy(alpha = 0.62f),
+                                                scrolls,
+                                                Modifier.testTag("playerArtist").combinedClickable(enabled = linked.isNotEmpty() || menuHeld != null, onLongClick = menuHeld) {
+                                                    if (linked.size > 1) pickArtist = true else linked.firstOrNull()?.let { onCollapse(); nav.go(Routes.artist(it)) }
+                                                },
+                                                delayMs = 5500,
+                                            )
+                                            DropdownMenu(pickArtist, { pickArtist = false }) {
+                                                linked.forEach { a ->
+                                                    DropdownMenuItem(
+                                                        { Text(a.name) }, { pickArtist = false; onCollapse(); nav.go(Routes.artist(a)) },
+                                                        leadingIcon = { Icon(PrismIcons.Person, null) },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (inHeader(PlayerPart.ARTIST)) {
+                                Box {
+                                    // #289 (1.8.1): each name its own link, if asked for; a tap between them still asks.
+                                    val artistLine = artistLinkText(song.artistText, linked, settings.view.artistLinks) { a -> onCollapse(); nav.go(Routes.artist(a)) }
+                                    PlayerMarquee(
+                                        artistLine, artistStyle, Color.White.copy(alpha = 0.6f), scrolls,
+                                        Modifier.testTag("playerArtist").combinedClickable(enabled = linked.isNotEmpty() || menuHeld != null, onLongClick = menuHeld) {
+                                            if (linked.size > 1) pickArtist = true else linked.firstOrNull()?.let { onCollapse(); nav.go(Routes.artist(it)) }
+                                        },
+                                        delayMs = 5500,
+                                    )
+                                    DropdownMenu(pickArtist, { pickArtist = false }) {
+                                        linked.forEach { a ->
+                                            DropdownMenuItem(
+                                                { Text(a.name) }, { pickArtist = false; onCollapse(); nav.go(Routes.artist(a)) },
+                                                leadingIcon = { Icon(PrismIcons.Person, null) },
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
-                        // The title's buttons go with the controls over a full-screen canvas; the title and the artist stay.
-                        Row(Modifier.graphicsLayer { alpha = ctl() }, verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(Modifier.width(10.dp))
-                        // A Smart Shuffle pick: keep it in the playlist, or turn it down.
-                        val smartPicks by c.queue.smartPicks.collectAsState()
-                        if (song.id in smartPicks) {
-                            SmartPickButton(song)
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        val isLiked = song.id in liked
-                        if (!heartBelow && inHeader(PlayerPart.LIKE) && !song.isRss) {
-                            CircleGlyph(if (isLiked) PrismIcons.HeartFilled else PrismIcons.Heart, if (isLiked) tr(R.string.remove_from_liked) else tr(R.string.widget_like), isLiked, com.prism.music.ui.tour.TourAnchor.PLAYER_LIKE.mark) {
-                                c.library.toggleLike(song)
+                        // 기본 플레이어에서는 하트·댓글·가사·더보기 버튼이 제목 아래 알약 바로 이동하여 제목 가로 폭을 넓게 확보합니다.
+                        // 가사/대기열 축소 헤더 또는 미니멀 레이아웃에서는 우측 콤팩트 버튼을 유지합니다.
+                        if (showInlineButtons) {
+                            Row(Modifier.graphicsLayer { alpha = ctl() }, verticalAlignment = Alignment.CenterVertically) {
+                                Spacer(Modifier.width(10.dp))
+                                // A Smart Shuffle pick: keep it in the playlist, or turn it down.
+                                val smartPicks by c.queue.smartPicks.collectAsState()
+                                if (song.id in smartPicks) {
+                                    SmartPickButton(song)
+                                    Spacer(Modifier.width(8.dp))
+                                }
+                                val isLiked = song.id in liked
+                                if (!heartBelow && inHeader(PlayerPart.LIKE) && !song.isRss) {
+                                    CircleGlyph(if (isLiked) PrismIcons.HeartFilled else PrismIcons.Heart, if (isLiked) tr(R.string.remove_from_liked) else tr(R.string.widget_like), isLiked, com.prism.music.ui.tour.TourAnchor.PLAYER_LIKE.mark) {
+                                        c.library.toggleLike(song)
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                }
+                                if (settings.showsMenuButton() || collapsePastHalf) CircleGlyph(PrismIcons.More, tr(R.string.song_options)) { showActions = true }
                             }
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        if (!song.isLocal && !song.isRss) {
-                            CircleGlyph(com.prism.music.custom.CustomCommentIcons.Comment, "유튜브 댓글") { showComments = true }
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        if (settings.showsMenuButton() || collapsePastHalf) CircleGlyph(PrismIcons.More, tr(R.string.song_options)) { showActions = true }
                         }
                     }
                     // The thin progress line kept under the title while the controls are away.
@@ -1617,6 +1665,25 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                             onAnalyze = { showAnalysis = true },
                             onLyricsSize = { showLyricsSize = true },
                         )
+                        // YT Music 스타일 하단 빠른 액션 알약 바 (하트 · 댓글 · 가사 · 더보기)
+                        val deckSmartPicks by c.queue.smartPicks.collectAsState()
+                        if (pillBarShown) {
+                            PlayerQuickPillRow(
+                                song = song,
+                                isLiked = song.id in liked,
+                                showLike = inHeader(PlayerPart.LIKE) && !song.isRss,
+                                showComments = !song.isLocal && !song.isRss,
+                                showLyrics = !song.isEpisode,
+                                showMore = settings.showsMenuButton(),
+                                isSmartPick = song.id in deckSmartPicks,
+                                onToggleLike = { c.library.toggleLike(song) },
+                                onComments = { showComments = true },
+                                onLyrics = openLyrics,
+                                onMore = { showActions = true },
+                            )
+                            val hasStripNext = settings.lyrics.onPlayer && com.prism.music.data.prefs.DeckPart.STRIP in settings.player.deck
+                            Spacer(Modifier.height(if (hasStripNext) stripTopGapDp.coerceAtLeast(4.dp) else if (tightDeck) 8.dp else 12.dp))
+                        }
                         // Minimal: play, and gestures for the rest (the lyrics and queue still have the whole deck).
                         if (layout == com.prism.music.data.prefs.PlayerLayout.MINIMAL && !lyricsOpen && !queueOpen && !statsOpen) {
                             MinimalPlay(isPlaying, buffering)
@@ -2206,4 +2273,103 @@ internal fun playerHeaderHeight(
         with(density) { (line(title, titleStyle) + line(artist, artistStyle)).toDp() }
     }
     return maxOf(HEADER_HEIGHT, needed)
+}
+
+/** YT Music 스타일 재생화면 제목 아래 빠른 액션 알약 바 (좋아요 · 댓글 · 가사 · 더보기). */
+@Composable
+private fun PlayerQuickPillRow(
+    song: Song,
+    isLiked: Boolean,
+    showLike: Boolean,
+    showComments: Boolean,
+    showLyrics: Boolean,
+    showMore: Boolean,
+    isSmartPick: Boolean,
+    onToggleLike: () -> Unit,
+    onComments: () -> Unit,
+    onLyrics: () -> Unit,
+    onMore: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (isSmartPick) SmartPickButton(song)
+        if (showLike) {
+            PlayerQuickPill(
+                icon = if (isLiked) PrismIcons.HeartFilled else PrismIcons.Heart,
+                label = tr(R.string.widget_like),
+                contentDescription = if (isLiked) tr(R.string.remove_from_liked) else tr(R.string.widget_like),
+                active = isLiked,
+                modifier = com.prism.music.ui.tour.TourAnchor.PLAYER_LIKE.mark,
+                onClick = onToggleLike,
+            )
+        }
+        if (showComments) {
+            PlayerQuickPill(
+                icon = com.prism.music.custom.CustomCommentIcons.Comment,
+                label = "댓글",
+                contentDescription = "유튜브 댓글",
+                onClick = onComments,
+            )
+        }
+        if (showLyrics) {
+            PlayerQuickPill(
+                icon = PrismIcons.Lyrics,
+                label = tr(R.string.lyrics),
+                contentDescription = tr(R.string.lyrics),
+                onClick = onLyrics,
+            )
+        }
+        if (showMore) {
+            PlayerQuickPill(
+                icon = PrismIcons.More,
+                label = null,
+                contentDescription = tr(R.string.song_options),
+                onClick = onMore,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun PlayerQuickPill(
+    icon: ImageVector,
+    label: String?,
+    contentDescription: String,
+    active: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val haptics = com.prism.music.ui.theme.rememberHaptics()
+    val bgAlpha by animateFloatAsState(if (active) 0.22f else 0.12f, label = "pillBg")
+    val inkAlpha by animateFloatAsState(if (active) 1f else 0.90f, label = "pillInk")
+    Row(
+        modifier
+            .height(34.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = bgAlpha))
+            .border(1.dp, Color.White.copy(alpha = if (active) 0.24f else 0.14f), CircleShape)
+            .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = contentDescription) {
+                haptics.click()
+                onClick()
+            }
+            .padding(horizontal = if (label != null) 13.dp else 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription, tint = Color.White.copy(alpha = inkAlpha), modifier = Modifier.size(17.dp))
+        if (label != null) {
+            Text(
+                label,
+                color = Color.White.copy(alpha = inkAlpha),
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
 }

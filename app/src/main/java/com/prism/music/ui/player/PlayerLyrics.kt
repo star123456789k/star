@@ -549,7 +549,14 @@ fun CurrentLyricStrip(state: LyricsState, isPlaying: Boolean, overScrubber: Bool
         centered -> Alignment.BottomCenter
         else -> Alignment.BottomStart
     }
-    Box(Modifier.fillMaxWidth().then(room).offset(y = if (overScrubber && !compactMulti) 6.dp else 0.dp), contentAlignment = place) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .then(room)
+            .padding(bottom = if (compactMulti) 4.dp else 0.dp)
+            .offset(y = if (overScrubber && !compactMulti) 6.dp else 0.dp),
+        contentAlignment = place,
+    ) {
         when {
             // A podcast episode has no lyrics to look for: the line keeps its room, empty.
             state.song.isEpisode -> Text(" ", style = baseStyle, modifier = Modifier.padding(vertical = 4.dp))

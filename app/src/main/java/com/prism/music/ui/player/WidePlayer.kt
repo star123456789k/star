@@ -11,6 +11,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import com.prism.music.data.prefs.PlayerPart
 import com.prism.music.data.prefs.shows
 import com.prism.music.data.prefs.showsMenuButton
@@ -33,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
@@ -59,6 +62,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -342,39 +346,63 @@ internal fun PlayerCredits(song: Song, onMore: () -> Unit, onCollapse: () -> Uni
     // Scroll long titles only while playing (C25: a paused player draws nothing).
     val playing by c.player.isPlaying.collectAsState()
     val scrolls = playerTitleScrolls(open = true, covered = false, setting = settings.player.titleScroll, playing = playing)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            // #328: the title, artists and album of the version picked to play in its place, if any.
-            @Suppress("NAME_SHADOWING") val song = com.prism.music.data.SongVersions.shownOf(song)
-            if (settings.shows(PlayerPart.TITLE)) PlayerMarquee(
-                song.title, MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp), Color.White, scrolls,
-                Modifier.combinedClickable(enabled = song.album?.id != null || menuHeld != null, onLongClick = menuHeld) {
-                    song.album?.id?.let { onCollapse(); nav.go(Routes.album(it)) }
-                },
-            )
-            val translatedTitle = com.prism.music.custom.CustomTitleTranslator.rememberTranslatedTitle(song)
-            val titleTransScale = com.prism.music.custom.CustomSettings.rememberTitleTranslationScale()
-            if (settings.shows(PlayerPart.TITLE) && !translatedTitle.isNullOrBlank()) {
-                val transSize = (13.5f * titleTransScale).sp
+    Column(Modifier.fillMaxWidth()) {
+        // #328: the title, artists and album of the version picked to play in its place, if any.
+        val shown = com.prism.music.data.SongVersions.shownOf(song)
+        if (settings.shows(PlayerPart.TITLE)) PlayerMarquee(
+            shown.title, MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp), Color.White, scrolls,
+            Modifier.combinedClickable(enabled = shown.album?.id != null || menuHeld != null, onLongClick = menuHeld) {
+                shown.album?.id?.let { onCollapse(); nav.go(Routes.album(it)) }
+            },
+        )
+        val translatedTitle = com.prism.music.custom.CustomTitleTranslator.rememberTranslatedTitle(shown)
+        val titleTransScale = com.prism.music.custom.CustomSettings.rememberTitleTranslationScale()
+        val linked = com.prism.music.ui.components.openableArtists(shown)
+        var pickArtist by remember(shown.id) { mutableStateOf(false) }
+        val showTranslatedLine = settings.shows(PlayerPart.TITLE) && !translatedTitle.isNullOrBlank()
+        if (showTranslatedLine) {
+            val transSize = (14f * titleTransScale).sp
+            Row(
+                Modifier.fillMaxWidth().padding(top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 PlayerMarquee(
-                    translatedTitle,
+                    translatedTitle!!,
                     MaterialTheme.typography.bodyMedium.copy(
                         fontSize = transSize,
                         lineHeight = transSize * 1.28f,
                         fontWeight = FontWeight.Medium,
                     ),
-                    Color.White.copy(alpha = 0.78f),
+                    Color.White.copy(alpha = 0.86f),
                     scrolls,
-                    Modifier.padding(top = 1.dp, bottom = 2.dp),
+                    Modifier.weight(1f),
                     delayMs = 4500,
                 )
+                if (settings.shows(PlayerPart.ARTIST)) {
+                    Spacer(Modifier.width(12.dp))
+                    Box(Modifier.widthIn(max = 150.dp)) {
+                        PlayerMarquee(
+                            artistLinkText(shown.artistText, linked, settings.view.artistLinks) { a -> onCollapse(); nav.go(Routes.artist(a)) },
+                            MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.W500, fontSize = 15.sp, lineHeight = 20.sp, textAlign = TextAlign.End),
+                            Color.White.copy(alpha = 0.62f), scrolls,
+                            Modifier.combinedClickable(enabled = linked.isNotEmpty() || menuHeld != null, onLongClick = menuHeld) {
+                                if (linked.size > 1) pickArtist = true else linked.firstOrNull()?.let { onCollapse(); nav.go(Routes.artist(it)) }
+                            },
+                            delayMs = 5500,
+                        )
+                        DropdownMenu(pickArtist, { pickArtist = false }) {
+                            linked.forEach { a ->
+                                DropdownMenuItem({ Text(a.name) }, { pickArtist = false; onCollapse(); nav.go(Routes.artist(a)) }, leadingIcon = { Icon(PrismIcons.Person, null) })
+                            }
+                        }
+                    }
+                }
             }
-            val linked = com.prism.music.ui.components.openableArtists(song)
-            var pickArtist by remember(song.id) { mutableStateOf(false) }
-            if (settings.shows(PlayerPart.ARTIST)) Box {
+        } else if (settings.shows(PlayerPart.ARTIST)) {
+            Box {
                 PlayerMarquee(
                     // #289: each name its own link, if asked for.
-                    artistLinkText(song.artistText, linked, settings.view.artistLinks) { a -> onCollapse(); nav.go(Routes.artist(a)) },
+                    artistLinkText(shown.artistText, linked, settings.view.artistLinks) { a -> onCollapse(); nav.go(Routes.artist(a)) },
                     MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.W500, fontSize = 17.sp, lineHeight = 22.sp),
                     Color.White.copy(alpha = 0.6f), scrolls,
                     Modifier.combinedClickable(enabled = linked.isNotEmpty() || menuHeld != null, onLongClick = menuHeld) {
@@ -389,16 +417,38 @@ internal fun PlayerCredits(song: Song, onMore: () -> Unit, onCollapse: () -> Uni
                 }
             }
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.height(10.dp))
         val isLiked = song.id in liked
-        if (heart) {
-            CircleGlyph(if (isLiked) PrismIcons.HeartFilled else PrismIcons.Heart, if (isLiked) tr(R.string.remove_from_liked) else tr(R.string.widget_like), isLiked) { c.library.toggleLike(song) }
-            Spacer(Modifier.width(8.dp))
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (heart && !song.isRss) {
+                PlayerQuickPill(
+                    icon = if (isLiked) PrismIcons.HeartFilled else PrismIcons.Heart,
+                    label = tr(R.string.widget_like),
+                    contentDescription = if (isLiked) tr(R.string.remove_from_liked) else tr(R.string.widget_like),
+                    active = isLiked,
+                    onClick = { c.library.toggleLike(song) },
+                )
+            }
+            if (!song.isLocal && !song.isRss) {
+                PlayerQuickPill(
+                    icon = com.prism.music.custom.CustomCommentIcons.Comment,
+                    label = "댓글",
+                    contentDescription = "유튜브 댓글",
+                    onClick = onComments,
+                )
+            }
+            if (settings.showsMenuButton(wide = true)) {
+                PlayerQuickPill(
+                    icon = PrismIcons.More,
+                    label = null,
+                    contentDescription = tr(R.string.song_options),
+                    onClick = onMore,
+                )
+            }
         }
-        if (!song.isLocal && !song.isRss) {
-            CircleGlyph(com.prism.music.custom.CustomCommentIcons.Comment, "유튜브 댓글", onClick = onComments)
-            Spacer(Modifier.width(8.dp))
-        }
-        if (settings.showsMenuButton(wide = true)) CircleGlyph(PrismIcons.More, tr(R.string.song_options), onClick = onMore)
     }
 }
