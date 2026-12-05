@@ -77,7 +77,7 @@ object FloatingLyricsSettingsUi {
         SwitchRow(
             title = "미디어 알림창에 플로팅 가사 버튼 표시",
             checked = config.showMediaButton,
-            info = "알림창·잠금화면의 미디어 재생 카드(이전/재생/다음 옆)에 플로팅 가사 ON/OFF 버튼을 바로 배치합니다",
+            info = "알림창·잠금화면의 미디어 재생 카드 좌측(이전 곡 왼쪽)에 플로팅 가사 ON/OFF 버튼을 배치하고 우측 셔플 버튼은 유지합니다",
             onChange = { show ->
                 FloatingLyricsSettings.update(context) { it.copy(showMediaButton = show) }
             }

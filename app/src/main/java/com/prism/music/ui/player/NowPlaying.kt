@@ -1438,6 +1438,24 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                     song.album?.id?.let { onCollapse(); nav.go(Routes.album(it)) }
                                 },
                             )
+                            val translatedTitle = com.prism.music.custom.CustomTitleTranslator.rememberTranslatedTitle(song)
+                            val titleTransScale = com.prism.music.custom.CustomSettings.rememberTitleTranslationScale()
+                            if (inHeader(PlayerPart.TITLE) && !translatedTitle.isNullOrBlank()) {
+                                val transSize = (13.5f * titleTransScale).sp
+                                PlayerMarquee(
+                                    translatedTitle,
+                                    MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = transSize,
+                                        lineHeight = transSize * 1.28f,
+                                        fontWeight = FontWeight.Medium,
+                                        textAlign = if (centred) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Unspecified,
+                                    ),
+                                    Color.White.copy(alpha = 0.78f),
+                                    scrolls,
+                                    Modifier.padding(top = 1.dp, bottom = 2.dp),
+                                    delayMs = 4500,
+                                )
+                            }
                             // With more than one artist, the name asks which one to open (#42).
                             // Artists YouTube names without a link open by name (#78).
                             val linked = com.prism.music.ui.components.openableArtists(song)
@@ -1854,6 +1872,22 @@ private fun FullscreenVideo(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        val fsTranslatedTitle = com.prism.music.custom.CustomTitleTranslator.rememberTranslatedTitle(song)
+                        val fsTitleTransScale = com.prism.music.custom.CustomSettings.rememberTitleTranslationScale()
+                        if (!fsTranslatedTitle.isNullOrBlank()) {
+                            val transSize = (13.5f * fsTitleTransScale).sp
+                            Text(
+                                fsTranslatedTitle,
+                                color = Color.White.copy(alpha = 0.85f),
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = transSize,
+                                    lineHeight = transSize * 1.25f,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         Text(
                             song.artistText,
                             color = Color.White.copy(alpha = 0.72f),

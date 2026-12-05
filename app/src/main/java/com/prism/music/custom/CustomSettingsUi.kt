@@ -36,6 +36,35 @@ import kotlin.math.roundToInt
 object CustomSettingsUi {
 
     @Composable
+    fun TitleTranslationSettingRow() {
+        val context = LocalContext.current
+        val enabled = CustomSettings.rememberTitleTranslationEnabled()
+        SwitchRow(
+            title = "곡명 번역 표시",
+            checked = enabled,
+            info = "플레이어에서 외국어 곡명 바로 아래에 번역된 곡명을 함께 표시합니다",
+            onChange = { CustomSettings.setTitleTranslationEnabled(context, it) }
+        )
+    }
+
+    @Composable
+    fun TitleTranslationScaleRow() {
+        val context = LocalContext.current
+        val enabled = CustomSettings.rememberTitleTranslationEnabled()
+        if (enabled) {
+            val scale = CustomSettings.rememberTitleTranslationScale()
+            SliderRow(
+                title = "곡명 번역 글자 크기",
+                value = scale,
+                range = 0.65f..1.60f,
+                valueText = { "${(it * 100).roundToInt()}%" },
+                info = "플레이어 곡명 아래 표시되는 번역 곡명의 글자 크기를 조절합니다",
+                onSave = { CustomSettings.setTitleTranslationScale(context, it) }
+            )
+        }
+    }
+
+    @Composable
     fun StripTranslationSettingRow() {
         val context = LocalContext.current
         val enabled = CustomSettings.rememberStripTranslationEnabled()
@@ -122,11 +151,14 @@ object CustomSettingsUi {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LyricsQuickSizeSheet(onDismiss: () -> Unit) {
+    val context = LocalContext.current
     val s = LocalAppSettings.current
     val prefs = LocalContainer.current.settings
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val origScale = s.lyrics.scale.coerceIn(0.65f, 1.60f)
     val transScale = s.lyricsExtraSize.coerceIn(0.55f, 1.80f)
+    val titleTransEnabled = CustomSettings.rememberTitleTranslationEnabled()
+    val titleTransScale = CustomSettings.rememberTitleTranslationScale().coerceIn(0.65f, 1.60f)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -163,6 +195,7 @@ fun LyricsQuickSizeSheet(onDismiss: () -> Unit) {
                     onClick = {
                         prefs.setLyricsScale(1.0f)
                         prefs.setLyricsExtraSize(1.0f)
+                        CustomSettings.setTitleTranslationScale(context, CustomSettings.DEFAULT_TITLE_TRANS_SCALE)
                     }
                 ) {
                     Text("기본값")
@@ -227,6 +260,24 @@ fun LyricsQuickSizeSheet(onDismiss: () -> Unit) {
                     onValueChange = { prefs.setLyricsExtraSize(it) },
                     valueRange = 0.55f..1.80f
                 )
+            }
+
+            // 곡명 번역 크기 슬라이더
+            if (titleTransEnabled) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("곡명 번역 크기", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Text("${(titleTransScale * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Slider(
+                        value = titleTransScale,
+                        onValueChange = { CustomSettings.setTitleTranslationScale(context, it) },
+                        valueRange = 0.65f..1.60f
+                    )
+                }
             }
         }
     }

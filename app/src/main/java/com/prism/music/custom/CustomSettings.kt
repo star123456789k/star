@@ -21,12 +21,15 @@ object CustomSettings {
     private const val KEY_FS_VIDEO_TRANSLATION = "fs_video_translation_enabled"
     private const val KEY_FS_VIDEO_ORIG_SCALE = "fs_video_orig_scale"
     private const val KEY_FS_VIDEO_TRANS_SCALE = "fs_video_trans_scale"
+    private const val KEY_TITLE_TRANSLATION_ENABLED = "title_translation_enabled"
+    private const val KEY_TITLE_TRANSLATION_SCALE = "title_translation_scale"
 
     const val DEFAULT_STRIP_SCALE = 1.0f
     const val DEFAULT_STRIP_TRANS_SCALE = 0.85f
     const val DEFAULT_STRIP_TOP_GAP = 4.0f
     const val DEFAULT_FS_VIDEO_ORIG_SCALE = 1.0f
     const val DEFAULT_FS_VIDEO_TRANS_SCALE = 0.85f
+    const val DEFAULT_TITLE_TRANS_SCALE = 1.0f
 
     private var _stripTranslationFlow: MutableStateFlow<Boolean>? = null
     private var _stripLyricsScaleFlow: MutableStateFlow<Float>? = null
@@ -36,6 +39,8 @@ object CustomSettings {
     private var _fsVideoTranslationFlow: MutableStateFlow<Boolean>? = null
     private var _fsVideoOrigScaleFlow: MutableStateFlow<Float>? = null
     private var _fsVideoTransScaleFlow: MutableStateFlow<Float>? = null
+    private var _titleTranslationFlow: MutableStateFlow<Boolean>? = null
+    private var _titleTranslationScaleFlow: MutableStateFlow<Float>? = null
 
     private fun getTranslationFlow(context: Context): MutableStateFlow<Boolean> {
         return _stripTranslationFlow ?: synchronized(this) {
@@ -97,6 +102,22 @@ object CustomSettings {
         return _fsVideoTransScaleFlow ?: synchronized(this) {
             _fsVideoTransScaleFlow ?: MutableStateFlow(getFullscreenVideoTransScale(context)).also {
                 _fsVideoTransScaleFlow = it
+            }
+        }
+    }
+
+    private fun getTitleTranslationFlow(context: Context): MutableStateFlow<Boolean> {
+        return _titleTranslationFlow ?: synchronized(this) {
+            _titleTranslationFlow ?: MutableStateFlow(isTitleTranslationEnabled(context)).also {
+                _titleTranslationFlow = it
+            }
+        }
+    }
+
+    private fun getTitleTranslationScaleFlow(context: Context): MutableStateFlow<Float> {
+        return _titleTranslationScaleFlow ?: synchronized(this) {
+            _titleTranslationScaleFlow ?: MutableStateFlow(getTitleTranslationScale(context)).also {
+                _titleTranslationScaleFlow = it
             }
         }
     }
@@ -191,6 +212,29 @@ object CustomSettings {
         getFsVideoTransScaleFlow(context).value = clamped
     }
 
+    fun isTitleTranslationEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_TITLE_TRANSLATION_ENABLED, true)
+    }
+
+    fun setTitleTranslationEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_TITLE_TRANSLATION_ENABLED, enabled).apply()
+        getTitleTranslationFlow(context).value = enabled
+    }
+
+    fun getTitleTranslationScale(context: Context): Float {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getFloat(KEY_TITLE_TRANSLATION_SCALE, DEFAULT_TITLE_TRANS_SCALE).coerceIn(0.65f, 1.60f)
+    }
+
+    fun setTitleTranslationScale(context: Context, scale: Float) {
+        val clamped = scale.coerceIn(0.65f, 1.60f)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putFloat(KEY_TITLE_TRANSLATION_SCALE, clamped).apply()
+        getTitleTranslationScaleFlow(context).value = clamped
+    }
+
     fun reload(context: Context) {
         _stripTranslationFlow?.value = isStripTranslationEnabled(context)
         _stripLyricsScaleFlow?.value = getStripLyricsScale(context)
@@ -200,6 +244,8 @@ object CustomSettings {
         _fsVideoTranslationFlow?.value = isFullscreenVideoTranslationEnabled(context)
         _fsVideoOrigScaleFlow?.value = getFullscreenVideoOrigScale(context)
         _fsVideoTransScaleFlow?.value = getFullscreenVideoTransScale(context)
+        _titleTranslationFlow?.value = isTitleTranslationEnabled(context)
+        _titleTranslationScaleFlow?.value = getTitleTranslationScale(context)
     }
 
     @Composable
@@ -262,6 +308,22 @@ object CustomSettings {
     fun rememberFullscreenVideoTransScale(): Float {
         val context = LocalContext.current
         val flow = remember(context) { getFsVideoTransScaleFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberTitleTranslationEnabled(): Boolean {
+        val context = LocalContext.current
+        val flow = remember(context) { getTitleTranslationFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberTitleTranslationScale(): Float {
+        val context = LocalContext.current
+        val flow = remember(context) { getTitleTranslationScaleFlow(context) }
         val state by flow.collectAsState()
         return state
     }

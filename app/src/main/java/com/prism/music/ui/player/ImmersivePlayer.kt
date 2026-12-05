@@ -515,6 +515,25 @@ private fun TitleCard(song: Song) {
             style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Normal, textAlign = TextAlign.Center, shadow = lineShadow),
             modifier = Modifier.fillMaxWidth(),
         )
+        val translatedTitle = com.prism.music.custom.CustomTitleTranslator.rememberTranslatedTitle(song)
+        val titleTransScale = com.prism.music.custom.CustomSettings.rememberTitleTranslationScale()
+        if (!translatedTitle.isNullOrBlank()) {
+            val transSize = (15f * titleTransScale).sp
+            Text(
+                translatedTitle,
+                color = Color.White.copy(alpha = 0.82f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = transSize,
+                    lineHeight = transSize * 1.28f,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    shadow = lineShadow,
+                ),
+                modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
+            )
+        }
         Spacer(Modifier.height(6.dp))
         Text(
             song.artistText, color = Color.White.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis,

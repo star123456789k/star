@@ -425,20 +425,28 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
     }
     // #216: "Hide them" leaves explicit songs out of the list (they're never played either way).
     val explicit = settings.behavior.explicitContent
-    val visible = remember(songs, genreFilter, sort, sortDirection, query, explicit, downloadKind, savedVideos, if (genreFilter != null || sort == SortMode.GENRE || groupByGenre) genreVersion else 0) {
+    val artistSortVersion = com.prism.music.custom.CustomArtistSortStore.rememberVersion()
+    val visible = remember(songs, genreFilter, sort, sortDirection, query, explicit, downloadKind, savedVideos, artistSortVersion, if (genreFilter != null || sort == SortMode.GENRE || groupByGenre) genreVersion else 0) {
         val words = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
         val filtered = page.songs.filter { s ->
+            val sortArtist = com.prism.music.custom.CustomArtistSortStore.effectiveSortArtist(context, s)
             com.prism.music.data.ExplicitFilter.shows(explicit, s) &&
             downloadKind.shows(s, videoSaved(s)) &&
             (genreFilter == null || genreFilter in genresOf(s.id)) &&
-                // Every word typed has to turn up in the title, the artists or the album.
-                (words.isEmpty() || "${s.title} ${s.artistText} ${s.album?.title.orEmpty()}".lowercase().let { hay -> words.all { it in hay } })
+                // Every word typed has to turn up in the title, the artists (or custom sort artist) or the album.
+                (words.isEmpty() || "${s.title} ${s.artistText} $sortArtist ${s.album?.title.orEmpty()}".lowercase().let { hay -> words.all { it in hay } })
         }
         val sorted = when (sort) {
             SortMode.DEFAULT -> filtered
             SortMode.TITLE -> filtered.sortedBy { it.title.lowercase() }
-            SortMode.ARTIST -> filtered.sortedBy { it.artistText.lowercase() }
-            SortMode.GENRE -> filtered.sortedWith(compareBy<Song> { genres[it.id] ?: "￿" }.thenBy { it.artistText.lowercase() })
+            SortMode.ARTIST -> filtered.sortedWith(
+                compareBy<Song> { com.prism.music.custom.CustomArtistSortStore.sortKey(context, it) }
+                    .thenBy { it.title.lowercase() }
+            )
+            SortMode.GENRE -> filtered.sortedWith(
+                compareBy<Song> { genres[it.id] ?: "\uFFFF" }
+                    .thenBy { com.prism.music.custom.CustomArtistSortStore.sortKey(context, it) }
+            )
             SortMode.DURATION -> filtered.sortedBy { it.durationSec }
             SortMode.ALBUM -> filtered.sortedBy { it.album?.title?.lowercase() ?: "" }
             SortMode.OLDEST -> filtered.asReversed()

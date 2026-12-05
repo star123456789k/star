@@ -352,6 +352,23 @@ internal fun PlayerCredits(song: Song, onMore: () -> Unit, onCollapse: () -> Uni
                     song.album?.id?.let { onCollapse(); nav.go(Routes.album(it)) }
                 },
             )
+            val translatedTitle = com.prism.music.custom.CustomTitleTranslator.rememberTranslatedTitle(song)
+            val titleTransScale = com.prism.music.custom.CustomSettings.rememberTitleTranslationScale()
+            if (settings.shows(PlayerPart.TITLE) && !translatedTitle.isNullOrBlank()) {
+                val transSize = (13.5f * titleTransScale).sp
+                PlayerMarquee(
+                    translatedTitle,
+                    MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = transSize,
+                        lineHeight = transSize * 1.28f,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    Color.White.copy(alpha = 0.78f),
+                    scrolls,
+                    Modifier.padding(top = 1.dp, bottom = 2.dp),
+                    delayMs = 4500,
+                )
+            }
             val linked = com.prism.music.ui.components.openableArtists(song)
             var pickArtist by remember(song.id) { mutableStateOf(false) }
             if (settings.shows(PlayerPart.ARTIST)) Box {

@@ -2719,12 +2719,19 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
         val flCfg = com.prism.music.custom.FloatingLyricsSettings.get(this)
         val configured = c.settings.current.sessionButtons
         val effectiveButtons = if (flCfg.showMediaButton) {
-            if (SessionButton.FLOATING_LYRICS in configured.take(2)) {
-                configured
-            } else {
-                val without = configured.filter { it != SessionButton.FLOATING_LYRICS }
-                val insertAt = minOf(1, without.size)
-                without.toMutableList().apply { add(insertAt, SessionButton.FLOATING_LYRICS) }
+            val rest = configured.filter { it != SessionButton.FLOATING_LYRICS }
+            val withoutLike = rest.filter { it != SessionButton.LIKE }
+            buildList {
+                // 좌측 슬롯(기존 하트 자리): 플로팅 가사 ON/OFF
+                add(SessionButton.FLOATING_LYRICS)
+                // 우측 슬롯: 원래대로 셔플(또는 사용자가 고른 우측 버튼) 유지
+                if (SessionButton.SHUFFLE in withoutLike) {
+                    add(SessionButton.SHUFFLE)
+                    addAll(withoutLike.filter { it != SessionButton.SHUFFLE })
+                } else {
+                    addAll(withoutLike)
+                }
+                if (SessionButton.LIKE in rest) add(SessionButton.LIKE)
             }
         } else {
             configured

@@ -325,11 +325,13 @@ fun LibraryScreen(bottomPadding: Dp) {
         else com.prism.music.data.SongsFrom.merge(liked, songsFrom.playlists.map { id -> prismLists.firstOrNull { it.id == id }?.songs ?: fromLoaded[id].orEmpty() }, songsFrom)
     }
     var choosingFrom by remember { mutableStateOf(false) }
-    val sortedSongs = remember(songsBase, songSort) {
+    val libContext = androidx.compose.ui.platform.LocalContext.current
+    val artistSortVersion = com.prism.music.custom.CustomArtistSortStore.rememberVersion()
+    val sortedSongs = remember(songsBase, songSort, artistSortVersion) {
         when (songSort) {
             SongSort.RECENT -> songsBase
             SongSort.TITLE -> songsBase.sortedBy { it.title.lowercase() }
-            SongSort.ARTIST -> songsBase.sortedWith(compareBy<com.prism.music.data.model.Song> { it.primaryArtist.lowercase() }.thenBy { it.album?.title?.lowercase() ?: "" })
+            SongSort.ARTIST -> songsBase.sortedWith(compareBy<com.prism.music.data.model.Song> { com.prism.music.custom.CustomArtistSortStore.sortKey(libContext, it) }.thenBy { it.album?.title?.lowercase() ?: "" })
             SongSort.ALBUM -> songsBase.sortedWith(compareBy<com.prism.music.data.model.Song> { it.album?.title?.lowercase() ?: "\uFFFF" }.thenBy { it.title.lowercase() })
         }
     }

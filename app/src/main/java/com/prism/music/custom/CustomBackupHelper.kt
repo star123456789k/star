@@ -17,6 +17,7 @@ object CustomBackupHelper {
         FloatingLyricsSettings.PREFS_NAME, // FloatingLyricsSettings (다이나믹 아일랜드 플로팅 가사 설정 전체)
         "star_app_icon_prefs",             // CustomAppIconHelper (선택한 커스텀 앱 아이콘 프리셋)
         "custom_notification_prefs",       // CustomNotificationIconHelper (알림 아이콘 스타일)
+        CustomArtistSortStore.PREFS_NAME,  // CustomArtistSortStore (곡별 플레이리스트 정렬용 아티스트명)
     )
 
     /** filesDir 하위 커스텀 캐시 디렉토리 */
@@ -24,6 +25,7 @@ object CustomBackupHelper {
         "ai_lyrics_cache",                             // AiLyricsTranslator (AI 가사 번역 캐시)
         AiSongAnalyzer.CACHE_DIR_NAME,                 // AiSongAnalyzer (AI 전체 가사 · 노래 해석 캐시)
         CustomTranslationManager.COMMENT_CACHE_DIR_NAME, // CustomTranslationManager (유튜브 댓글 번역 · AI 요약 캐시)
+        CustomTitleTranslator.CACHE_DIR_NAME,          // CustomTitleTranslator (곡명 번역 캐시)
         "translations",                                // LyricsTranslator (Google 가사 번역 캐시)
     )
 
@@ -34,9 +36,11 @@ object CustomBackupHelper {
         runCatching { AiLyricsTranslator.clearMemoryCache() }
         runCatching { AiSongAnalyzer.clearMemoryCache() }
         runCatching { CustomTranslationManager.reloadFromDisk(context) }
+        runCatching { CustomTitleTranslator.reloadFromDisk(context) }
         runCatching { CustomSettings.reload(context) }
         runCatching { AiTranslationConfigStore.init(context) }
         runCatching { FloatingLyricsSettings.reload(context) }
+        runCatching { CustomArtistSortStore.reload(context) }
         runCatching { CustomAppIconHelper.applyRestoredIconIfNeeded(context) }
         runCatching { CustomNotificationIconHelper.onIconChanged?.invoke() }
     }

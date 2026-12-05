@@ -736,6 +736,10 @@ fun SongActionsSheet(song: Song, extra: List<SheetItem> = emptyList(), onDismiss
     // #305: the song's own cover.
     var cover by remember { mutableStateOf(false) }
     if (cover) { CoverPickSheet(CoverFor.OfSong(song, c.covers.songKey(song.id))) { cover = false; onDismiss() }; return }
+    var editSortArtist by remember { mutableStateOf(false) }
+    if (editSortArtist) { com.prism.music.custom.SortArtistEditSheet(song) { editSortArtist = false; onDismiss() }; return }
+    val sortArtistVersion = com.prism.music.custom.CustomArtistSortStore.rememberVersion()
+    val customSortArtist = remember(song.id, sortArtistVersion) { com.prism.music.custom.CustomArtistSortStore.getOverrideDisplay(context, song) }
 
     // #328: as the version picked to play in its place, if any (the actions still act on the song itself).
     val shown = com.prism.music.data.SongVersions.shownOf(song)
@@ -780,6 +784,8 @@ fun SongActionsSheet(song: Song, extra: List<SheetItem> = emptyList(), onDismiss
         // #305: a cover of your choosing (a photo, another version's, or back to its own).
         if (song.isEpisode || song.isLive) null
         else ActionItem(PrismIcons.Photo, tr(R.string.change_cover), active = c.covers.custom(c.covers.songKey(song.id)) != null, keepOpen = true) { cover = true },
+        if (song.isEpisode) null
+        else ActionItem(PrismIcons.Person, "정렬 아티스트명 변경", value = customSortArtist, active = customSortArtist != null, keepOpen = true) { editSortArtist = true },
         if (song.isEpisode || local) null else videoDownloadAction(song, videos[song.id]),
         if (song.isEpisode) null else if (song.id in disliked) ActionItem(PrismIcons.ThumbDownFilled, tr(R.string.not_for_me), active = true, keepOpen = true) { c.library.setDisliked(song, false) }
         else ActionItem(PrismIcons.ThumbDown, tr(R.string.not_for_me)) { c.library.setDisliked(song, true); toast(tr(R.string.got_it_prism_will_steer_clear)) },

@@ -1341,8 +1341,8 @@ enum class SessionButton(val label: String) {
     DISLIKE(tr(R.string.not_for_me)), BACK_10(tr(R.string.back_10_s)), AHEAD_30(tr(R.string.ahead_30_s)), FLOATING_LYRICS("플로팅 가사");
 
     companion object {
-        /** Like and floating lyrics ON/OFF beside play on the phone media card. */
-        val DEFAULT = listOf(LIKE, FLOATING_LYRICS, SHUFFLE, REPEAT, CAR_LYRICS, RADIO, DISLIKE)
+        /** Floating lyrics ON/OFF on the left and shuffle on the right beside play on the phone media card. */
+        val DEFAULT = listOf(FLOATING_LYRICS, SHUFFLE, LIKE, REPEAT, CAR_LYRICS, RADIO, DISLIKE)
     }
 }
 

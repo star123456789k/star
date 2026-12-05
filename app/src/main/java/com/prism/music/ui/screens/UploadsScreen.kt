@@ -136,8 +136,21 @@ fun UploadsScreen(bottomPadding: Dp) {
     var songSort by remember { mutableStateOf(UploadSongSort.entries.firstOrNull { it.name == c.library.sortOf("uploads:songs") } ?: UploadSongSort.LIBRARY) }
     var albumSort by remember { mutableStateOf(UploadAlbumSort.entries.firstOrNull { it.name == c.library.sortOf("uploads:albums") } ?: UploadAlbumSort.LIBRARY) }
     var artistSort by remember { mutableStateOf(UploadArtistSort.entries.firstOrNull { it.name == c.library.sortOf("uploads:artists") } ?: UploadArtistSort.LIBRARY) }
-    val songs = remember(lists.songs, songSort, query) {
-        sortUploadedSongs(lists.songs, songSort.name).filter { s -> matchesWords(query, "${s.title} ${s.artistText} ${s.album?.title.orEmpty()}") }
+    val artistSortVersion = com.prism.music.custom.CustomArtistSortStore.rememberVersion()
+    val songs = remember(lists.songs, songSort, query, artistSortVersion) {
+        val base = if (songSort == UploadSongSort.ARTIST) {
+            lists.songs.sortedWith(
+                compareBy<Song> { com.prism.music.custom.CustomArtistSortStore.sortKey(context, it) }
+                    .thenBy { it.album?.title?.lowercase() ?: "" }
+                    .thenBy { it.title.lowercase() }
+            )
+        } else {
+            sortUploadedSongs(lists.songs, songSort.name)
+        }
+        base.filter { s ->
+            val sa = com.prism.music.custom.CustomArtistSortStore.effectiveSortArtist(context, s)
+            matchesWords(query, "${s.title} ${s.artistText} $sa ${s.album?.title.orEmpty()}")
+        }
     }
     val albums = remember(lists.albums, albumSort, query) { sortUploadedAlbums(lists.albums, albumSort.name).filter { matchesWords(query, "${it.title} ${it.subtitle}") } }
     val artists = remember(lists.artists, lists.songs, artistSort, query) { sortUploadedArtists(lists.artists, lists.songs, artistSort.name).filter { matchesWords(query, it.title) } }

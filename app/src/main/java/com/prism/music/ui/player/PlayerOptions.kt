@@ -128,6 +128,10 @@ fun PlayerOptionsSheet(
     // #305: the song's own cover, in the menu's place.
     var coverPick by remember { mutableStateOf(false) }
     if (coverPick) { com.prism.music.ui.components.CoverPickSheet(com.prism.music.ui.components.CoverFor.OfSong(song, c.covers.songKey(song.id))) { coverPick = false; onDismiss() }; return }
+    var editSortArtist by remember { mutableStateOf(false) }
+    if (editSortArtist) { com.prism.music.custom.SortArtistEditSheet(song) { editSortArtist = false; onDismiss() }; return }
+    val sortArtistVersion = com.prism.music.custom.CustomArtistSortStore.rememberVersion()
+    val customSortArtist = remember(song.id, sortArtistVersion) { com.prism.music.custom.CustomArtistSortStore.getOverrideDisplay(context, song) }
     if (pickPlaylist) { PlaylistPicker(song) { pickPlaylist = false; onDismiss() }; return }
     var tagging by remember { mutableStateOf(false) }
     if (tagging) { com.prism.music.ui.components.TagPicker(listOf(song), song.title) { tagging = false; onDismiss() }; return }
@@ -382,8 +386,15 @@ fun PlayerOptionsSheet(
             if (customize != null) customize(com.prism.music.ui.components.CustomizeTarget.PLAYER, null)
             else { onCollapse(); nav.go(Routes.settings(com.prism.music.ui.screens.SettingsSection.PLAYER.key)) }
         }
+        val sortArtistRow = if (song.isEpisode) null else ActionItem(
+            PrismIcons.Person,
+            "정렬 아티스트명 변경",
+            value = customSortArtist,
+            active = customSortArtist != null,
+            keepOpen = true,
+        ) { editSortArtist = true }
         val editRow = ActionItem(PrismIcons.Edit, tr(R.string.edit_this_menu), keepOpen = true) { editing = true }
-        ActionGroup(null, listOf(settingsRow, editRow)) { runAction(it, close) }
+        ActionGroup(null, listOfNotNull(sortArtistRow, settingsRow, editRow)) { runAction(it, close) }
     }
 }
 
