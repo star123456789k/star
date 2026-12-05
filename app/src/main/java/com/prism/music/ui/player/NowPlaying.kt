@@ -1308,19 +1308,33 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                         // A hidden cover (What's on the player, 1.8.0) isn't drawn at all until it shrinks into the header:
                         // no animated cover decoding, no record or tape turning, no blend or ring around nothing.
                         val coverAway = !settings.drawsCover(collapsePastHalf)
-                        // 표지 뒤쪽 외곽 오디오 반응형 스펙트럼 (멜로디: 후광+실크 웨이브 / 베이스: 대칭 캡슐 바+쇼크웨이브)
+                        // 표지 뒤쪽 외곽 오디오 반응형 스펙트럼 (멜로디: 후광+유려한 큰 실크 웨이브 / 베이스: 통짜 밀착 웨이브)
                         if (reactiveState != null && !collapsePastHalf && !heroMode && !coverAway && !canvasBehind && !videoMode) {
                             val density = LocalDensity.current
-                            val cornerPx = with(density) { if (cassette) 0f else artCorners.toPx() }
+                            val isRoundCover = vinyl || settings.shapes.player == com.prism.music.data.prefs.CoverShape.CIRCLE
+                            val cornerPx = with(density) {
+                                when {
+                                    cassette -> 0f
+                                    settings.shapes.player == com.prism.music.data.prefs.CoverShape.SQUARE -> 1.5.dp.toPx()
+                                    settings.shapes.player == com.prism.music.data.prefs.CoverShape.SQUIRCLE -> artWidth.toPx() * 0.18f
+                                    else -> artCorners.toPx()
+                                }
+                            }
                             val sideRoomDp = (PLAYER_GUTTER + (sleeveMaxWidth - artWidth) / 2f - 2.dp).coerceAtLeast(10.dp)
-                            val maxReachCap = if (vizStyle == com.prism.music.data.prefs.VisualizerStyle.BASS) 28.dp else 26.dp
-                            val maxOutwardPx = with(density) { minOf(maxReachCap, sideRoomDp).toPx() }
+                            val maxOutwardPx = with(density) {
+                                if (vizStyle == com.prism.music.data.prefs.VisualizerStyle.BASS) {
+                                    minOf(28.dp, sideRoomDp).toPx()
+                                } else {
+                                    // 멜로디 모드: 사각형 한계선에 갇히지 않고 크고 시원하게 넘실거리도록 넉넉한 도달 폭 부여
+                                    maxOf(54.dp, sideRoomDp * 2.1f).coerceAtMost(72.dp).toPx()
+                                }
+                            }
                             ReactiveCoverAura(
                                 state = reactiveState,
                                 style = vizStyle,
                                 accent = reactiveAccent,
                                 albumTint = reactiveAlbumColors.c0,
-                                round = vinyl,
+                                round = isRoundCover,
                                 cornerPx = cornerPx,
                                 maxOutwardPx = maxOutwardPx,
                                 visibility = coverReactiveVis,

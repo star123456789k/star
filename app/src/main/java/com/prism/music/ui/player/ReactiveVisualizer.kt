@@ -425,10 +425,10 @@ internal class ReactiveVisualizerState {
                     (2f * v0 - 5f * v1 + 4f * v2 - v3) * f2 +
                     (-v0 + 3f * v1 - 3f * v2 + v3) * f3
                 )).coerceIn(0f, 1f)
-            // 기저 노이즈/평균 레벨을 빼서 표지 위로 붕 뜨는 현상 제거 -> 피크만 시원하게 솟음!
-            val aboveFloor = ((raw - 0.16f) / 0.84f).coerceIn(0f, 1f)
-            val localContrast = ((raw - avgBand * 0.62f) * 1.85f).coerceIn(0f, 1f)
-            return (aboveFloor.pow(1.45f) * 0.42f + localContrast.pow(1.20f) * 0.58f).coerceIn(0f, 1f)
+            // 마스터링된 음원(평균 밴드 0.65~0.85)에서도 기저가 붕 뜨지 않도록 바닥을 낮추고 피크 대비를 극대화
+            val aboveFloor = ((raw - 0.42f) / 0.58f).coerceIn(0f, 1f)
+            val localContrast = ((raw - avgBand * 0.92f) * 2.65f).coerceIn(0f, 1f)
+            return (aboveFloor.pow(2.20f) * 0.22f + localContrast.pow(1.35f) * 0.78f).coerceIn(0f, 1f)
         }
 
         for (side in 0 until 4) {
@@ -441,21 +441,23 @@ internal class ReactiveVisualizerState {
                 else -> 1.6f
             }
             for (i in 0 until BASS_WAVE_POINTS) {
-                val t = i.toFloat() / (BASS_WAVE_POINTS - 1) // 0.0 .. 1.0 (양 끝점은 정확히 0!)
+                val t = i.toFloat() / (BASS_WAVE_POINTS - 1) // 0.0 .. 1.0 (양 끝점은 정확히 0 -> 표지 안쪽으로 매립)
                 if (i == 0 || i == BASS_WAVE_POINTS - 1) {
                     wave[i] = 0f
                     echo[i] = 0f
                     continue
                 }
                 val centerWeight = sin(t * PI).toFloat().coerceIn(0f, 1f)
-                // 양 끝 모서리에서 정확히 0으로 수렴 -> 표지 테두리에 찰싹 붙음
-                val mountainEnv = centerWeight.pow(1.18f)
+                // 라운드 모서리 직전에는 정확히 0으로 매립하고 직선 변 전체를 넓게 쓰면서 중앙 봉우리가 솟는 프로파일
+                val cornerFade = centerWeight.pow(0.42f)
+                val centerMountain = 0.42f + 0.58f * centerWeight.pow(1.35f)
+                val mountainEnv = cornerFade * centerMountain
                 val bandCoord = ((1f - centerWeight).pow(1.15f) * 30f + bandShift)
                 val spec = sampleDynamicBand(bandCoord)
-                val organic = 0.80f +
-                    0.13f * sin(t * 20f + auroraTimeSec * 4.4f + side * 1.15f) +
-                    0.07f * cos(t * 34f - auroraTimeSec * 5.8f)
-                val punch = 0.56f + bass * 0.96f * centerWeight.pow(1.15f) + midHigh * 0.36f * (1f - centerWeight * 0.45f)
+                val organic = 0.82f +
+                    0.12f * sin(t * 20f + auroraTimeSec * 4.4f + side * 1.15f) +
+                    0.06f * cos(t * 34f - auroraTimeSec * 5.8f)
+                val punch = 0.46f + bass * 1.14f * centerWeight.pow(1.10f) + midHigh * 0.38f * (1f - centerWeight * 0.40f)
                 val target = (spec * punch * mountainEnv * organic * pEase).coerceIn(0f, 1f)
 
                 val prev = wave[i]
@@ -1077,8 +1079,27 @@ internal fun ReactiveCoverAura(
     }
 }
 
-private const val SILK_SAMPLES = 60
+private const val SILK_SAMPLES = 72
 private const val MAX_PATH_PTS = 80
+
+/** 부드러운 소프트-니 상한 압축: 사각형 한계선에 깎이지 않고 큰 파동도 둥글고 자연스럽게 넘실거림. */
+private fun softWaveCeiling(value: Float, ceiling: Float): Float {
+    if (value <= 0f) return value
+    val knee = ceiling * 0.68f
+    if (value <= knee) return value
+    val excess = value - knee
+    val head = (ceiling - knee).coerceAtLeast(1f)
+    return knee + head * (1f - exp((-excess / head).toDouble()).toFloat())
+}
+
+private fun sampleSmoothBand(bands: FloatArray, pos: Float): Float {
+    if (bands.isEmpty()) return 0f
+    val clamped = pos.coerceIn(0f, (bands.size - 1).toFloat())
+    val i0 = clamped.toInt()
+    val i1 = (i0 + 1).coerceAtMost(bands.size - 1)
+    val f = clamped - i0
+    return bands[i0] + (bands[i1] - bands[i0]) * f
+}
 
 private fun DrawScope.drawMelodyCoverAura(
     state: ReactiveVisualizerState,
@@ -1103,13 +1124,13 @@ private fun DrawScope.drawMelodyCoverAura(
     val bands = state.frame.bands
 
     // 1. 풍성하고 영롱한 듀얼 톤 후광(Halo) — 사비(rmsEnergy)에 맞춰 부유감 있게 피어오름
-    val haloRadius = halfMin + safeReach * (1.35f + rms * 0.95f)
+    val haloRadius = halfMin + safeReach * (1.15f + rms * 0.70f)
     val haloColor = lerp(accent, albumTint, 0.34f)
     val haloAlpha = (0.22f + rms * 0.22f + bass * 0.08f) * vis
     drawCircle(
         Brush.radialGradient(
-            0.40f to haloColor.copy(alpha = haloAlpha),
-            0.72f to accent.copy(alpha = haloAlpha * 0.48f),
+            0.38f to haloColor.copy(alpha = haloAlpha),
+            0.70f to accent.copy(alpha = haloAlpha * 0.46f),
             1.0f to Color.Transparent,
             center = Offset(cx, cy),
             radius = haloRadius,
@@ -1119,19 +1140,22 @@ private fun DrawScope.drawMelodyCoverAura(
         blendMode = BlendMode.Screen,
     )
 
-    // 2. 4겹 프리즘 실크 베지어 웨이브 (최외곽 반투명 안개 채움 + 3겹 교차 발광 리본 + 궤도 별빛 입자)
-    val baseGap = min(safeReach * 0.08f, 2.dp.toPx())
-    val maxAmp = (safeReach - baseGap).coerceAtLeast(6.dp.toPx())
+    // 2. 4겹 유려한 오로라 실크 베지어 웨이브 (널널한 한계 높이 + 소프트-니 압축 + 비정형 큰 파동, 별가루 입자 없음)
     val pearlAccent = lerp(accent, Color.White, 0.38f)
     val warmTint = lerp(albumTint, accent, 0.45f)
+    val minTroughPx = (-3).dp.toPx()
+    val softCap = safeReach * 1.22f
 
     for (layer in 3 downTo 0) {
         val layerFrac = layer / 3f
         val dir = if (layer % 2 == 0) 1f else -1f
-        val layerOffset = baseGap + layer * min(safeReach * 0.11f, 3.0.dp.toPx())
-        val layerPhase = phase * dir * (0.95f + layer * 0.24f) + layer * 1.57f
-        val layerAmp = maxAmp * (0.34f + bass * 0.52f + rms * 0.16f) * (1f - layerFrac * 0.14f)
-        val rippleAmp = maxAmp * (0.10f + midHigh * 0.32f) * (0.78f + layerFrac * 0.22f)
+        val lobesA = if (layer % 2 == 0) 2f else 3f
+        val lobesB = if (layer % 2 == 0) 3f else 2f
+        val layerPhase = phase * dir * (0.72f + layer * 0.16f) + layer * 1.72f
+        val layerScale = 0.72f + layerFrac * 0.34f
+        val dynamicAmp = safeReach * (0.42f + bass * 0.48f + rms * 0.24f) * layerScale
+        val flutterAmp = safeReach * (0.04f + midHigh * 0.14f) * (0.75f + layerFrac * 0.25f)
+        val baseFloor = (-1.5f + layer * 1.4f).dp.toPx()
 
         for (i in 0 until SILK_SAMPLES) {
             val u = i.toFloat() / SILK_SAMPLES
@@ -1141,30 +1165,55 @@ private fun DrawScope.drawMelodyCoverAura(
             val nx = sampleOut[2]
             val ny = sampleOut[3]
 
+            // 표지 중심 기준 방사 방향을 혼합하고 모서리/변 비율을 유기적으로 보정해 사각형 테두리 느낌 제거
+            val dx = px - cx
+            val dy = py - cy
+            val dist = hypot(dx, dy).coerceAtLeast(1f)
+            val ux = dx / dist
+            val uy = dy / dist
+            val blendX = nx * 0.45f + ux * 0.55f
+            val blendY = ny * 0.45f + uy * 0.55f
+            val bLen = hypot(blendX, blendY).coerceAtLeast(0.001f)
+            val dirX = blendX / bLen
+            val dirY = blendY / bLen
+
+            val cos2t = ux * ux - uy * uy
+            val midWeight = cos2t * cos2t // 변 중앙 1.0, 45도 모서리 0.0
+            val petalLift = if (round) 0f else midWeight * safeReach * (0.14f + rms * 0.12f) * layerScale
+            val cornerScale = if (round) 1f else (0.70f + 0.30f * midWeight)
+
             val sym = if (u <= 0.5f) u * 2f else (1f - u) * 2f
-            val bIdx = (sym * (bands.size - 1)).toInt().coerceIn(0, bands.size - 1)
-            val bandVal = bands[bIdx]
+            val bandVal = sampleSmoothBand(bands, sym * (bands.size - 1))
 
             val angle = u * (2.0 * PI).toFloat()
-            val macroWave = sin(angle * (3f + layer) + layerPhase) * 0.5f + 0.5f
-            val microRipple = sin(angle * (9f + layer * 3f) - layerPhase * 1.7f) * rippleAmp
-            val bandLift = bandVal * maxAmp * (0.28f + bass * 0.26f)
+            val w1 = sin(angle * lobesA + layerPhase)
+            val w2 = sin(angle * lobesB - layerPhase * 0.68f + layer * 2.05f)
+            val billow = ((0.58f * w1 + 0.42f * w2) * 0.5f + 0.5f).coerceIn(0f, 1f)
+            val billowCurve = billow.pow(1.22f)
+            val flutter = sin(angle * (5f + layer) + layerPhase * 1.45f) * flutterAmp * (0.45f + 0.55f * billow)
+            val bandLift = bandVal * safeReach * (0.22f + bass * 0.24f) * layerScale * (0.38f + 0.62f * billow)
 
-            val bottomSoft = if (ny > 0.38f) 1f - ((ny - 0.38f) / 0.62f) * 0.26f else 1f
-            val outward = ((layerOffset + macroWave * layerAmp + bandLift + microRipple) * bottomSoft)
-                .coerceIn(1.2.dp.toPx(), safeReach)
+            val bottomSoft = if (dirY > 0.35f) 1f - ((dirY - 0.35f) / 0.65f) * 0.32f else 1f
+            val rawOutward = (baseFloor + (petalLift + billowCurve * dynamicAmp + bandLift + flutter) * cornerScale) * bottomSoft
+            val outward = if (rawOutward <= 0f) rawOutward.coerceAtLeast(minTroughPx) else softWaveCeiling(rawOutward, softCap)
 
-            ptX[i] = px + nx * outward
-            ptY[i] = py + ny * outward
+            ptX[i] = px + dirX * outward
+            ptY[i] = py + dirY * outward
         }
 
         buildClosedCatmullRomPath(silkPath, ptX, ptY, SILK_SAMPLES)
 
         if (layer == 3) {
-            // 최외곽 레이어: 은은한 반투명 오로라 실크 미스트 채움
+            // 최외곽 레이어: 가장자리로 갈수록 부드럽게 사라지는 반투명 오로라 실크 미스트 채움
             drawPath(
                 path = silkPath,
-                color = warmTint.copy(alpha = (0.13f + rms * 0.11f) * vis),
+                brush = Brush.radialGradient(
+                    0.50f to warmTint.copy(alpha = (0.19f + rms * 0.13f) * vis),
+                    0.82f to accent.copy(alpha = (0.10f + rms * 0.08f) * vis),
+                    1.00f to Color.Transparent,
+                    center = Offset(cx, cy),
+                    radius = halfMin + softCap,
+                ),
                 blendMode = BlendMode.Screen,
             )
             drawPath(
@@ -1193,7 +1242,7 @@ private fun DrawScope.drawMelodyCoverAura(
             else -> 1.35f
         }).dp.toPx()
 
-        // 안쪽 두 리본에 부드러운 글로우 패스 부여 -> 훨씬 입체적이고 화려한 광채
+        // 안쪽 두 리본에 부드러운 글로우 패스 부여 -> 넓고 유려한 오로라 리본 광채
         if (layer <= 1) {
             drawPath(
                 path = silkPath,
@@ -1207,39 +1256,13 @@ private fun DrawScope.drawMelodyCoverAura(
             color = strokeColor.copy(alpha = strokeAlpha),
             style = Stroke(width = widthPx, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
-
-        // 메인 실크 웨이브(layer 0) 궤도 위를 유영하며 반짝이는 12개 마이크로 별빛 스파크
-        if (layer == 0) {
-            val sparkCount = 12
-            val step = SILK_SAMPLES / sparkCount
-            for (k in 0 until sparkCount) {
-                val idx = ((k * step + (phase * 3.2f).toInt()) % SILK_SAMPLES + SILK_SAMPLES) % SILK_SAMPLES
-                val tw = 0.45f + 0.55f * sin(phase * 2.8f + k * 1.7f)
-                val sAlpha = ((0.22f + midHigh * 0.48f + rms * 0.18f) * tw * vis).coerceIn(0f, 0.82f)
-                if (sAlpha <= 0.04f) continue
-                val sx = ptX[idx]; val sy = ptY[idx]
-                val sr = (1.3f + midHigh * 1.4f).dp.toPx()
-                drawCircle(
-                    color = accent.copy(alpha = sAlpha * 0.38f),
-                    radius = sr * 2.8f,
-                    center = Offset(sx, sy),
-                    blendMode = BlendMode.Screen,
-                )
-                drawCircle(
-                    color = pearlAccent.copy(alpha = sAlpha),
-                    radius = sr,
-                    center = Offset(sx, sy),
-                    blendMode = BlendMode.Screen,
-                )
-            }
-        }
     }
 }
 
 /**
  * 베이스 모드 통짜(Solid Seamless Filled) 밀착 스펙트럼:
  * - 선/막대 구분 없이 매끄러운 큐빅 베지어 실루엣으로 통째로 채워지며,
- *   최소 높이 0dp로 앨범 커버 테두리에 빈틈없이 밀착되고 피크 순간에만 역동적으로 솟아오릅니다.
+ *   기저선을 표지 안쪽으로 깊게 매립하고 라운드 모서리 바깥으로 튀어나오지 않도록 직선 구간에 딱 맞춰 렌더링합니다.
  */
 private fun DrawScope.drawBassSolidSpectrum(
     state: ReactiveVisualizerState,
@@ -1277,13 +1300,14 @@ private fun DrawScope.drawBassSolidSpectrum(
     if (round) {
         val cx = w * 0.5f
         val cy = h * 0.5f
-        val baseR = min(w, h) * 0.5f - 1.dp.toPx()
+        val sinkPx = min(safeReach * 0.38f, 9.dp.toPx())
+        val baseR = min(w, h) * 0.5f - sinkPx
         val count = ReactiveVisualizerState.BASS_ROUND_POINTS
         for (i in 0 until count) {
             val angle = (i.toFloat() / count) * (2.0 * PI).toFloat() - (PI * 0.5).toFloat()
             val nx = cos(angle); val ny = sin(angle)
             val bottomSoft = if (ny > 0.45f) 0.80f else 1f
-            val len = state.roundWave[i] * safeReach * bottomSoft
+            val len = state.roundWave[i] * (safeReach * bottomSoft + sinkPx)
             ptX[i] = cx + nx * (baseR + len)
             ptY[i] = cy + ny * (baseR + len)
         }
@@ -1294,87 +1318,92 @@ private fun DrawScope.drawBassSolidSpectrum(
                 0.65f to deepAccent.copy(alpha = 0.78f * vis),
                 1.0f to brightAccent.copy(alpha = 0.92f * vis),
                 center = Offset(cx, cy),
-                radius = baseR + safeReach,
+                radius = min(w, h) * 0.5f + safeReach,
             ),
         )
         drawPath(
             path = fillPath,
             color = accent.copy(alpha = (0.26f + state.bassBounce * 0.20f) * vis),
-            style = Stroke(width = 4.5.dp.toPx(), join = StrokeJoin.Round),
+            style = Stroke(width = 4.0.dp.toPx(), join = StrokeJoin.Round),
             blendMode = BlendMode.Screen,
         )
         drawPath(
             path = fillPath,
             color = brightAccent.copy(alpha = 0.62f * vis),
-            style = Stroke(width = 1.4.dp.toPx(), join = StrokeJoin.Round),
+            style = Stroke(width = 1.3.dp.toPx(), join = StrokeJoin.Round),
         )
         return
     }
 
-    // 사각형/둥근 사각형 표지 4면 통짜(Solid Seamless) 연속 웨이브 (최소 높이 0dp 밀착!)
+    // 사각형/둥근 사각형 표지 4면 통짜(Solid Seamless) 연속 웨이브:
+    // - inset을 라운드 반경(cornerPx + 2dp) 이상으로 잡아 라운드 모서리 뒤에 잔여 조각이 남지 않음
+    // - sinkPx만큼 기저선을 표지 안쪽으로 내려 조용할 때는 완전히 감춰지고 피크에서만 깔끔하게 솟음
     val count = ReactiveVisualizerState.BASS_WAVE_POINTS
-    val inset = min(cornerPx * 0.52f, min(w, h) * 0.06f)
+    val safeCorner = cornerPx.coerceIn(0f, min(w, h) * 0.42f)
+    val inset = maxOf(safeCorner + 1.5.dp.toPx(), 3.dp.toPx()).coerceAtMost(min(w, h) * 0.44f)
     val spanX = (w - inset * 2f).coerceAtLeast(16f)
     val spanY = (h - inset * 2f).coerceAtLeast(16f)
-    val tuck = 2.dp.toPx() // 표지 경계 안쪽으로 살짝 넣어 빈틈 0px 보장
+    val baseSinkPx = min(safeReach * 0.26f, 6.5.dp.toPx())
+    val tuck = (baseSinkPx + 5.dp.toPx()).coerceAtMost(min(w, h) * 0.20f)
 
     for (side in 0 until 4) {
         val wave = state.sideWave[side]
         val echo = state.sideEcho[side]
         val isHorizontal = side == 0 || side == 2
         val span = if (isHorizontal) spanX else spanY
-        val reach = if (side == 2) safeReach * 0.78f else safeReach
+        val reach = if (side == 2) safeReach * 0.76f else safeReach
+        val sinkPx = if (side == 2) baseSinkPx * 0.85f else baseSinkPx
 
-        // 1) 뒤쪽 잔상 에코 통짜 웨이브 (살짝 더 부드럽게 번지는 입체 실루엣)
-        fillSideWaveCoords(side, echo, count, inset, span, w, h, reach * 1.12f, ptX, ptY)
+        // 1) 뒤쪽 잔상 에코 통짜 웨이브 (동일한 매립 기저선으로 조용할 때 떠 보이지 않음)
+        fillSideWaveCoords(side, echo, count, inset, span, w, h, reach * 1.04f, sinkPx, ptX, ptY)
         buildOpenSideSolidPaths(side, ptX, ptY, count, inset, w, h, tuck, echoPath, crestPath)
         drawPath(
             path = echoPath,
-            color = accent.copy(alpha = (0.24f + state.bassBounce * 0.16f) * vis),
+            color = accent.copy(alpha = (0.22f + state.bassBounce * 0.16f) * vis),
             blendMode = BlendMode.Screen,
         )
 
-        // 2) 전면 주 통짜 웨이브 (선 구분 없이 표지에서 외곽 봉우리까지 그라데이션 통짜 채움!)
-        fillSideWaveCoords(side, wave, count, inset, span, w, h, reach, ptX, ptY)
+        // 2) 전면 주 통짜 웨이브 (선 구분 없이 표지 경계에서 외곽 봉우리까지 그라데이션 통짜 채움)
+        fillSideWaveCoords(side, wave, count, inset, span, w, h, reach, sinkPx, ptX, ptY)
         buildOpenSideSolidPaths(side, ptX, ptY, count, inset, w, h, tuck, fillPath, crestPath)
 
         val gradBrush = when (side) {
             0 -> Brush.verticalGradient(
-                listOf(brightAccent.copy(alpha = 0.94f * vis), accent.copy(alpha = 0.88f * vis), deepAccent.copy(alpha = 0.80f * vis)),
+                listOf(brightAccent.copy(alpha = 0.94f * vis), accent.copy(alpha = 0.88f * vis), deepAccent.copy(alpha = 0.82f * vis)),
                 startY = -reach,
-                endY = tuck,
+                endY = 2.dp.toPx(),
             )
             1 -> Brush.horizontalGradient(
-                listOf(deepAccent.copy(alpha = 0.80f * vis), accent.copy(alpha = 0.88f * vis), brightAccent.copy(alpha = 0.94f * vis)),
-                startX = w - tuck,
+                listOf(deepAccent.copy(alpha = 0.82f * vis), accent.copy(alpha = 0.88f * vis), brightAccent.copy(alpha = 0.94f * vis)),
+                startX = w - 2.dp.toPx(),
                 endX = w + reach,
             )
             2 -> Brush.verticalGradient(
-                listOf(deepAccent.copy(alpha = 0.80f * vis), accent.copy(alpha = 0.88f * vis), brightAccent.copy(alpha = 0.94f * vis)),
-                startY = h - tuck,
+                listOf(deepAccent.copy(alpha = 0.82f * vis), accent.copy(alpha = 0.88f * vis), brightAccent.copy(alpha = 0.94f * vis)),
+                startY = h - 2.dp.toPx(),
                 endY = h + reach,
             )
             else -> Brush.horizontalGradient(
-                listOf(brightAccent.copy(alpha = 0.94f * vis), accent.copy(alpha = 0.88f * vis), deepAccent.copy(alpha = 0.80f * vis)),
+                listOf(brightAccent.copy(alpha = 0.94f * vis), accent.copy(alpha = 0.88f * vis), deepAccent.copy(alpha = 0.82f * vis)),
                 startX = -reach,
-                endX = tuck,
+                endX = 2.dp.toPx(),
             )
         }
 
         // 통짜 채움
         drawPath(path = fillPath, brush = gradBrush)
 
-        // 외곽 네온 글로우 + 선명한 림 하이라이트 (매끄럽고 고급스러운 완성도)
+        // 외곽 네온 글로우 + 선명한 림 하이라이트 (기저 매립 덕분에 모서리 돌출 없음)
         drawPath(
             path = crestPath,
-            color = accent.copy(alpha = (0.28f + state.bassBounce * 0.22f) * vis),
-            style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            color = accent.copy(alpha = (0.26f + state.bassBounce * 0.22f) * vis),
+            style = Stroke(width = 4.0.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
             blendMode = BlendMode.Screen,
         )
         drawPath(
             path = crestPath,
             color = brightAccent.copy(alpha = (0.48f + state.bassBounce * 0.26f) * vis),
-            style = Stroke(width = 1.35.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            style = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
     }
 }
@@ -1388,13 +1417,15 @@ private fun fillSideWaveCoords(
     w: Float,
     h: Float,
     reach: Float,
+    sinkPx: Float,
     ptX: FloatArray,
     ptY: FloatArray,
 ) {
     val denom = (count - 1).coerceAtLeast(1)
+    val totalTravel = reach + sinkPx
     for (i in 0 until count) {
         val pos = inset + (i.toFloat() / denom) * span
-        val len = heights[i] * reach
+        val len = heights[i] * totalTravel - sinkPx
         when (side) {
             0 -> { ptX[i] = pos; ptY[i] = -len }
             1 -> { ptX[i] = w + len; ptY[i] = pos }

@@ -317,16 +317,23 @@ private fun WideCover(
         } else {
             if (reactiveState != null) {
                 val density = LocalDensity.current
-                val cornerPx = with(density) { settings.player.artCorners.dp.toPx() }
+                val isRoundCover = settings.shapes.player == com.prism.music.data.prefs.CoverShape.CIRCLE
+                val cornerPx = with(density) {
+                    when (settings.shapes.player) {
+                        com.prism.music.data.prefs.CoverShape.SQUARE -> 1.5.dp.toPx()
+                        com.prism.music.data.prefs.CoverShape.SQUIRCLE -> 48.dp.toPx()
+                        else -> settings.player.artCorners.dp.toPx()
+                    }
+                }
                 val maxOutwardPx = with(density) {
-                    (if (reactiveStyle == com.prism.music.data.prefs.VisualizerStyle.BASS) 24.dp else 18.dp).toPx()
+                    (if (reactiveStyle == com.prism.music.data.prefs.VisualizerStyle.BASS) 24.dp else 48.dp).toPx()
                 }
                 ReactiveCoverAura(
                     state = reactiveState,
                     style = reactiveStyle,
                     accent = reactiveAccent,
                     albumTint = reactiveAlbumTint,
-                    round = false,
+                    round = isRoundCover,
                     cornerPx = cornerPx,
                     maxOutwardPx = maxOutwardPx,
                     visibility = wideVis,
