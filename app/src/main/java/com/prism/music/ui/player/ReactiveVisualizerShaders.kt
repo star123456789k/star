@@ -10,9 +10,9 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 
 /**
  * API 33+ (Android 13+) 경량 AGSL(RuntimeShader) 셰이더 모음.
- * - 눈부심(눈뽕) 방지 설계: 극단적인 명암 점멸 대신 화면 전체와 4면 가장자리에 은은하고 균일한
- *   기본 광채를 유지하고, 오디오 에너지에는 절제된(+12~20%) 호흡만 더해 장시간 감상해도 편안합니다.
- * - 하단 암전 단절 제거: 화면 상단부터 최하단까지 빛과 색감이 끊기지 않고 자연스럽게 이어집니다.
+ * - [MelodyAuroraShader]: 앨범 아트 3색 + 강조색으로 흐르는 실크 오로라 커튼 & 화려한 사비 블룸 (화면 상단~최하단 및 4면 가장자리 균일).
+ * - [BassPulseBackdropShader]: 딥 스페이스 기반의 선명하고 균형 잡힌 4면·전체 강조색 네뷸라 발광 (눈뽕은 억제하면서 한층 화사하고 역동적인 반응).
+ * - [BassChromaEffect]: 강한 킥 타격(>= 0.75) 순간에만 적용되는 1~2px 미세 방사형 색수차.
  */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 internal class MelodyAuroraShader {
@@ -66,7 +66,7 @@ internal class MelodyAuroraShader {
 
             float blob(float2 p, float2 center, float2 radii) {
                 float2 d = (p - center) / radii;
-                return exp(-dot(d, d) * 1.15);
+                return exp(-dot(d, d) * 1.12);
             }
 
             float hash12(float2 p) {
@@ -80,48 +80,51 @@ internal class MelodyAuroraShader {
                 float aspect = uRes.x / max(uRes.y, 1.0);
                 float2 p = float2((uv.x - 0.5) * aspect, uv.y - 0.5);
 
-                float t = uTime * 0.22;
-                float spread = 1.05 + uRms * 0.16 + uBass * 0.04;
+                float t = uTime * 0.28;
+                float spread = 1.04 + uRms * 0.20 + uBass * 0.06;
 
-                // 상단·중앙·하단·가장자리 전체에 고르게 유영하는 4개 실크 오로라 블롭
-                float2 o0 = float2(sin(t * 0.78) * 0.34 - 0.12, cos(t * 0.55) * 0.22 - 0.28);
-                float2 o1 = float2(cos(t * 0.65 + 1.9) * 0.36 + 0.14, sin(t * 0.49 + 1.1) * 0.24 - 0.02);
-                float2 o2 = float2(sin(t * 0.52 + 3.8) * 0.32 - 0.06, cos(t * 0.68 + 2.4) * 0.20 + 0.30);
-                float2 o3 = float2(cos(t * 0.42 + 0.6) * 0.30 + 0.10, sin(t * 0.58 + 4.5) * 0.18 + 0.36);
+                // 유려하게 흐르는 실크 오로라 커튼 폴드(물결 리본)
+                float ribbonA = sin(p.x * 3.1 + p.y * 1.9 + t * 1.45) * 0.5 + 0.5;
+                float ribbonB = cos(p.x * 2.2 - p.y * 2.8 - t * 1.15 + 1.4) * 0.5 + 0.5;
+                float curtain = pow(ribbonA * 0.55 + ribbonB * 0.45, 1.35);
 
-                float b0 = blob(p, o0, float2(0.72, 0.58) * spread);
-                float b1 = blob(p, o1, float2(0.68, 0.62) * spread);
-                float b2 = blob(p, o2, float2(0.76, 0.58) * spread);
-                float b3 = blob(p, o3, float2(0.70, 0.56) * (1.0 + uMidHigh * 0.12));
+                // 화면 상단~중앙~최하단까지 풍성하게 유영하는 4개 오로라 블롭
+                float2 o0 = float2(sin(t * 0.85) * 0.36 - 0.10, cos(t * 0.58) * 0.22 - 0.28);
+                float2 o1 = float2(cos(t * 0.72 + 1.9) * 0.38 + 0.14, sin(t * 0.52 + 1.1) * 0.24 - 0.02);
+                float2 o2 = float2(sin(t * 0.60 + 3.8) * 0.34 - 0.08, cos(t * 0.70 + 2.4) * 0.22 + 0.28);
+                float2 o3 = float2(cos(t * 0.48 + 0.7) * 0.32 + 0.12, sin(t * 0.62 + 4.4) * 0.18 + 0.36);
 
-                // 4면 가장자리(상/하/좌/우) 은은한 테두리 광채 — 화면 전체에 균형 잡힌 분위기
+                float b0 = blob(p, o0, float2(0.74, 0.56) * spread);
+                float b1 = blob(p, o1, float2(0.70, 0.60) * spread);
+                float b2 = blob(p, o2, float2(0.78, 0.58) * spread);
+                float b3 = blob(p, o3, float2(0.72, 0.56) * (1.0 + uMidHigh * 0.18));
+
+                // 4면 가장자리(상/하/좌/우)에 흐르는 프리즘 엣지 글로우
                 float2 edgeDist = min(uv, 1.0 - uv);
-                float edgeBand = exp(-min(edgeDist.x, edgeDist.y) * 5.2);
-                float cornerGlow = exp(-length(edgeDist) * 3.0) * 0.35;
-                float edgeWeight = clamp(edgeBand * 0.65 + cornerGlow, 0.0, 1.0);
+                float edgeBand = exp(-min(edgeDist.x, edgeDist.y) * 4.5);
+                float cornerGlow = exp(-length(edgeDist) * 2.6) * 0.45;
+                float edgeWeight = clamp((edgeBand * 0.68 + cornerGlow) * (0.78 + 0.22 * ribbonA), 0.0, 1.0);
 
-                float3 col = uC0 * b0 * 0.34
-                           + uC1 * b1 * 0.32
-                           + uC2 * b2 * 0.30
-                           + uAccent * (b3 * 0.24 + edgeWeight * (0.20 + uRms * 0.10 + uMidHigh * 0.06));
+                float3 auroraMix = uC0 * (b0 * 0.46 + curtain * 0.16)
+                                 + uC1 * (b1 * 0.44 + (1.0 - curtain) * 0.14)
+                                 + uC2 * (b2 * 0.42)
+                                 + uAccent * (b3 * 0.36 + edgeWeight * (0.34 + uRms * 0.16 + uMidHigh * 0.14));
 
-                // 눈부심 방지: 기본 분위기 유지 + 사비 구간에서 부드럽고 절제된 채도·명도 상승만 적용
-                float luma = dot(col, float3(0.299, 0.587, 0.114));
-                float satBoost = 1.06 + uRms * 0.22;
-                col = mix(float3(luma), col, satBoost);
+                // 채도 풍부화 + 사비 구간에서 화려하되 눈부시지 않게 피어오르는 Bloom
+                float luma = dot(auroraMix, float3(0.299, 0.587, 0.114));
+                float satBoost = 1.18 + uRms * 0.32 + uMidHigh * 0.12;
+                float3 col = mix(float3(luma), auroraMix, satBoost);
 
-                // 전체적으로 일정하고 부드러운 명도 곡선 (과도한 플래시 억제)
-                float gentleLift = 0.68 + uRms * 0.20 + uBass * 0.06;
-                col *= gentleLift;
+                float bloomGain = 0.84 + uRms * 0.28 + uBass * 0.10 + uMidHigh * 0.08;
+                col *= bloomGain;
 
-                // 소프트 롤오프로 하이라이트 눈뽕 원천 차단 (상한 ~0.48)
-                col = col / (1.0 + col * 1.15);
+                // 소프트 롤오프(눈뽕 방지하면서 훨씬 화려하고 생동감 있게)
+                col = col / (1.0 + col * 0.78);
 
-                // OLED 밴딩 방지 미세 디더
                 float dither = (hash12(fragCoord) - 0.5) / 255.0;
-                col = clamp(col + dither, 0.0, 0.52);
+                col = clamp(col + dither, 0.0, 0.68);
 
-                float outA = clamp((0.38 + (b0 + b1 + b2 + b3) * 0.14 + edgeWeight * 0.22) * (0.86 + uRms * 0.14), 0.0, 0.62) * uAlpha;
+                float outA = clamp((0.46 + (b0 + b1 + b2 + b3) * 0.16 + curtain * 0.10 + edgeWeight * 0.24) * (0.88 + uRms * 0.12), 0.0, 0.74) * uAlpha;
                 return half4(half3(col * outA), half(outA));
             }
         """
@@ -180,33 +183,31 @@ internal class BassPulseBackdropShader {
                 float aspect = uRes.x / max(uRes.y, 1.0);
                 float2 centered = float2((uv.x - 0.5) * aspect, uv.y - 0.5);
 
-                // 깊은 우주 공간 톤 베이스 + 화면 전체 4면 가장자리에서 은은히 스며드는 강조색 아우라
+                // 화면 4면 가장자리 전체에서 화사하고 균일하게 스며드는 강조색 네온 림
                 float edgeX = min(uv.x, 1.0 - uv.x);
                 float edgeY = min(uv.y, 1.0 - uv.y);
-                float edgeWave = 0.88 + 0.12 * sin(uTime * 0.9 + (uv.x + uv.y) * 5.0);
-                float rimX = exp(-edgeX * 4.4);
-                float rimY = exp(-edgeY * 4.2);
-                float perimeterGlow = clamp((rimX + rimY * 0.92) * 0.52 * edgeWave, 0.0, 1.0);
+                float edgeWave = 0.86 + 0.14 * sin(uTime * 1.1 + (uv.x * 4.5 + uv.y * 5.0));
+                float rimX = exp(-edgeX * 3.8);
+                float rimY = exp(-edgeY * 3.7);
+                float perimeterGlow = clamp((rimX + rimY * 0.96) * 0.58 * edgeWave, 0.0, 1.0);
 
-                // 화면 전체를 부드럽게 감싸는 저대비 성운(Nebula) 워시 — 최하단까지 균일하게 연결
-                float2 drift = float2(sin(uTime * 0.35) * 0.14, cos(uTime * 0.28) * 0.16);
-                float nebula = exp(-dot(centered - drift, centered - drift) * 1.15);
+                // 화면 중앙~하단까지 자연스럽게 번지는 우주 성운(Nebula) 글로우
+                float2 drift = float2(sin(uTime * 0.42) * 0.14, cos(uTime * 0.34) * 0.16);
+                float nebula = exp(-dot(centered - drift, centered - drift) * 0.92);
 
-                // 절제된 반응 강도: 평상시에도 고급스러운 기본 발광 유지 + 비트 시 눈부시지 않게 은은한 리프트만 추가
-                float energy = 0.24 + uRms * 0.10 + uBass * 0.16 + uMidHigh * 0.06;
-                float field = clamp(perimeterGlow * (0.76 + uBass * 0.28) + nebula * (0.36 + uBass * 0.16), 0.0, 1.0);
+                // 기존보다 한 단계 더 밝고 선명하게(눈뽕은 소프트 롤오프로 안전하게 억제)
+                float energy = 0.36 + uRms * 0.14 + uBass * 0.32 + uMidHigh * 0.10;
+                float field = clamp(perimeterGlow * (0.82 + uBass * 0.34) + nebula * (0.48 + uBass * 0.24), 0.0, 1.15);
 
-                float3 col = uAccent * (field * energy * 1.35);
-                // 소프트 톤매핑으로 눈뽕 완벽 차단
-                col = col / (1.0 + col * 1.25);
+                float3 col = uAccent * (field * energy * 1.48);
+                col = col / (1.0 + col * 0.72);
 
                 float dither = (hash12(fragCoord) - 0.5) / 255.0;
-                col = clamp(col + dither, 0.0, 0.44);
+                col = clamp(col + dither, 0.0, 0.62);
 
-                // 부드러운 딥 스페이스 베일 + 균일한 가장자리/전체 강조색 합성
-                float veilAlpha = 0.36 * uAlpha;
-                float glowAlpha = clamp(field * (0.42 + uBass * 0.14), 0.0, 0.56) * uAlpha;
-                float outAlpha = clamp(max(veilAlpha, glowAlpha), 0.0, 0.68);
+                float veilAlpha = 0.28 * uAlpha;
+                float glowAlpha = clamp(field * (0.50 + uBass * 0.22), 0.0, 0.72) * uAlpha;
+                float outAlpha = clamp(max(veilAlpha, glowAlpha), 0.0, 0.76);
                 return half4(half3(col * glowAlpha), half(outAlpha));
             }
         """

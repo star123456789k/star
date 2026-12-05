@@ -804,12 +804,14 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
     val vizStyle = settings.visualizer
     val reactiveAccent = onDark(MaterialTheme.colorScheme.primary)
     val reactiveVisible = !covered && !videoMode && (wide || (!lyricsOpen && !queueOpen && !statsOpen))
+    val bassStarSpeedLevel = com.prism.music.custom.CustomSettings.rememberBassStarSpeedLevel()
     val reactiveState = rememberReactiveVisualizer(
         style = vizStyle,
         songId = song.id,
         isPlaying = isPlaying,
         visible = reactiveVisible,
         reduceMotion = settings.reduceMotion,
+        bassStarSpeedMultiplier = com.prism.music.custom.CustomSettings.bassStarSpeedMultiplier(bassStarSpeedLevel),
     )
     val reactiveAlbumColors = if (vizStyle == com.prism.music.data.prefs.VisualizerStyle.MELODY) {
         rememberAlbumThreeColors(songArt, reactiveAccent)
@@ -1311,7 +1313,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                             val density = LocalDensity.current
                             val cornerPx = with(density) { if (cassette) 0f else artCorners.toPx() }
                             val sideRoomDp = (PLAYER_GUTTER + (sleeveMaxWidth - artWidth) / 2f - 2.dp).coerceAtLeast(10.dp)
-                            val maxReachCap = if (vizStyle == com.prism.music.data.prefs.VisualizerStyle.BASS) 28.dp else 22.dp
+                            val maxReachCap = if (vizStyle == com.prism.music.data.prefs.VisualizerStyle.BASS) 28.dp else 26.dp
                             val maxOutwardPx = with(density) { minOf(maxReachCap, sideRoomDp).toPx() }
                             ReactiveCoverAura(
                                 state = reactiveState,

@@ -24,6 +24,14 @@ object CustomSettings {
     private const val KEY_TITLE_TRANSLATION_ENABLED = "title_translation_enabled"
     private const val KEY_TITLE_TRANSLATION_SCALE = "title_translation_scale"
     private const val KEY_EXTENDED_LIQUID_GLASS = "extended_liquid_glass"
+    private const val KEY_BASS_STAR_SPEED_LEVEL = "bass_star_speed_level"
+
+    const val DEFAULT_BASS_STAR_SPEED_LEVEL = 2 // 0: 매우 느림, 1: 느림, 2: 보통, 3: 빠름, 4: 초고속
+    val BASS_STAR_SPEED_LABELS = listOf("매우 느림", "느림", "보통", "빠름", "초고속")
+    val BASS_STAR_SPEED_MULTIPLIERS = floatArrayOf(0.35f, 0.65f, 1.0f, 1.55f, 2.25f)
+
+    fun bassStarSpeedMultiplier(level: Int): Float =
+        BASS_STAR_SPEED_MULTIPLIERS[level.coerceIn(0, BASS_STAR_SPEED_MULTIPLIERS.lastIndex)]
 
     const val DEFAULT_STRIP_SCALE = 1.0f
     const val DEFAULT_STRIP_TRANS_SCALE = 0.85f
@@ -43,6 +51,7 @@ object CustomSettings {
     private var _titleTranslationFlow: MutableStateFlow<Boolean>? = null
     private var _titleTranslationScaleFlow: MutableStateFlow<Float>? = null
     private var _extendedLiquidGlassFlow: MutableStateFlow<Boolean>? = null
+    private var _bassStarSpeedLevelFlow: MutableStateFlow<Int>? = null
 
     private fun getTranslationFlow(context: Context): MutableStateFlow<Boolean> {
         return _stripTranslationFlow ?: synchronized(this) {
@@ -256,6 +265,27 @@ object CustomSettings {
         getExtendedLiquidGlassFlow(context).value = enabled
     }
 
+    private fun getBassStarSpeedLevelFlow(context: Context): MutableStateFlow<Int> {
+        return _bassStarSpeedLevelFlow ?: synchronized(this) {
+            _bassStarSpeedLevelFlow ?: MutableStateFlow(getBassStarSpeedLevel(context)).also {
+                _bassStarSpeedLevelFlow = it
+            }
+        }
+    }
+
+    fun getBassStarSpeedLevel(context: Context): Int {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getInt(KEY_BASS_STAR_SPEED_LEVEL, DEFAULT_BASS_STAR_SPEED_LEVEL)
+            .coerceIn(0, BASS_STAR_SPEED_MULTIPLIERS.lastIndex)
+    }
+
+    fun setBassStarSpeedLevel(context: Context, level: Int) {
+        val clamped = level.coerceIn(0, BASS_STAR_SPEED_MULTIPLIERS.lastIndex)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putInt(KEY_BASS_STAR_SPEED_LEVEL, clamped).commit()
+        getBassStarSpeedLevelFlow(context).value = clamped
+    }
+
     fun reload(context: Context) {
         _stripTranslationFlow?.value = isStripTranslationEnabled(context)
         _stripLyricsScaleFlow?.value = getStripLyricsScale(context)
@@ -268,6 +298,7 @@ object CustomSettings {
         _titleTranslationFlow?.value = isTitleTranslationEnabled(context)
         _titleTranslationScaleFlow?.value = getTitleTranslationScale(context)
         _extendedLiquidGlassFlow?.value = isExtendedLiquidGlassEnabled(context)
+        _bassStarSpeedLevelFlow?.value = getBassStarSpeedLevel(context)
     }
 
     @Composable
@@ -354,6 +385,14 @@ object CustomSettings {
     fun rememberExtendedLiquidGlass(): Boolean {
         val context = LocalContext.current
         val flow = remember(context) { getExtendedLiquidGlassFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberBassStarSpeedLevel(): Int {
+        val context = LocalContext.current
+        val flow = remember(context) { getBassStarSpeedLevelFlow(context) }
         val state by flow.collectAsState()
         return state
     }

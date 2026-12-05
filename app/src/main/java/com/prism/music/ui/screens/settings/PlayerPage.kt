@@ -562,6 +562,18 @@ internal fun PlayerVisualizerRows() {
         ),
         changed = ch("visualizer"), onPick = { prefs.setVisualizer(it) },
     ) { VisualizerSample(it) }
+    if (s.visualizer == VisualizerStyle.BASS) {
+        val context = LocalContext.current
+        val speedLevel = com.prism.music.custom.CustomSettings.rememberBassStarSpeedLevel()
+        ChoiceRow(
+            "다가오는 빛 속도",
+            listOf(0, 1, 2, 3, 4),
+            speedLevel,
+            { com.prism.music.custom.CustomSettings.BASS_STAR_SPEED_LABELS[it] },
+            info = "베이스 모드 우주 여행 파티클이 다가오는 속도를 단계별로 조절합니다.",
+            changed = speedLevel != com.prism.music.custom.CustomSettings.DEFAULT_BASS_STAR_SPEED_LEVEL,
+        ) { com.prism.music.custom.CustomSettings.setBassStarSpeedLevel(context, it) }
+    }
 }
 
 /** Prism's own lock screen (1.8.2): the permission steps a phone still needs, then its layout and what it shows. */

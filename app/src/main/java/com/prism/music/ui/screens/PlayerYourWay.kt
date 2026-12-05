@@ -511,25 +511,57 @@ internal fun VisualizerSample(style: com.prism.music.data.prefs.VisualizerStyle)
                         drawLine(Color.White.copy(alpha = 0.55f), androidx.compose.ui.geometry.Offset(px, py), androidx.compose.ui.geometry.Offset(sx, sy), strokeWidth = 1.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
                         drawCircle(Color.White.copy(alpha = 0.82f), 1.1.dp.toPx(), androidx.compose.ui.geometry.Offset(sx, sy))
                     }
-                    // 4면 초밀집 산맥 스펙트럼 (면당 18개)
-                    val perSide = 18
+                    // 4면 통짜(Solid Filled) 연속 산맥 웨이브 (최소 높이 0dp로 표지에 완벽 밀착)
+                    val perSide = 16
                     val leftX = cx - cover / 2f
                     val rightX = cx + cover / 2f
                     val bottomY = coverTop + cover
-                    val step = cover / perSide
-                    val maxLen = 9.dp.toPx()
-                    for (i in 0 until perSide) {
-                        val t = (i + 0.5f) / perSide
-                        val env = kotlin.math.sin(t * Math.PI).toFloat()
-                        val peak = env * (0.45f + 0.55f * kotlin.math.abs(kotlin.math.sin(t * 9f)))
-                        val len = 1.5.dp.toPx() + peak * maxLen
-                        val x = leftX + (i + 0.5f) * step
-                        val y = coverTop + (i + 0.5f) * step
-                        drawLine(accent.copy(alpha = 0.85f), androidx.compose.ui.geometry.Offset(x, coverTop), androidx.compose.ui.geometry.Offset(x, coverTop - len), strokeWidth = 1.2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                        drawLine(accent.copy(alpha = 0.85f), androidx.compose.ui.geometry.Offset(rightX, y), androidx.compose.ui.geometry.Offset(rightX + len, y), strokeWidth = 1.2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                        drawLine(accent.copy(alpha = 0.85f), androidx.compose.ui.geometry.Offset(x, bottomY), androidx.compose.ui.geometry.Offset(x, bottomY + len * 0.72f), strokeWidth = 1.2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                        drawLine(accent.copy(alpha = 0.85f), androidx.compose.ui.geometry.Offset(leftX, y), androidx.compose.ui.geometry.Offset(leftX - len, y), strokeWidth = 1.2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    val maxLen = 9.5.dp.toPx()
+                    val waveColor = accent.copy(alpha = 0.86f)
+                    val topPath = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(leftX, coverTop)
+                        for (i in 0..perSide) {
+                            val t = i.toFloat() / perSide
+                            val env = kotlin.math.sin(t * Math.PI).toFloat()
+                            val hVal = (env * env) * (0.45f + 0.55f * kotlin.math.abs(kotlin.math.sin(t * 7.5f))) * maxLen
+                            lineTo(leftX + t * cover, coverTop - hVal)
+                        }
+                        lineTo(rightX, coverTop); close()
                     }
+                    val rightPath = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(rightX, coverTop)
+                        for (i in 0..perSide) {
+                            val t = i.toFloat() / perSide
+                            val env = kotlin.math.sin(t * Math.PI).toFloat()
+                            val hVal = (env * env) * (0.45f + 0.55f * kotlin.math.abs(kotlin.math.sin(t * 7.5f))) * maxLen
+                            lineTo(rightX + hVal, coverTop + t * cover)
+                        }
+                        lineTo(rightX, bottomY); close()
+                    }
+                    val bottomPath = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(leftX, bottomY)
+                        for (i in 0..perSide) {
+                            val t = i.toFloat() / perSide
+                            val env = kotlin.math.sin(t * Math.PI).toFloat()
+                            val hVal = (env * env) * (0.45f + 0.55f * kotlin.math.abs(kotlin.math.sin(t * 7.5f))) * maxLen * 0.72f
+                            lineTo(leftX + t * cover, bottomY + hVal)
+                        }
+                        lineTo(rightX, bottomY); close()
+                    }
+                    val leftPath = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(leftX, coverTop)
+                        for (i in 0..perSide) {
+                            val t = i.toFloat() / perSide
+                            val env = kotlin.math.sin(t * Math.PI).toFloat()
+                            val hVal = (env * env) * (0.45f + 0.55f * kotlin.math.abs(kotlin.math.sin(t * 7.5f))) * maxLen
+                            lineTo(leftX - hVal, coverTop + t * cover)
+                        }
+                        lineTo(leftX, bottomY); close()
+                    }
+                    drawPath(topPath, waveColor)
+                    drawPath(rightPath, waveColor)
+                    drawPath(bottomPath, waveColor)
+                    drawPath(leftPath, waveColor)
                 }
                 com.prism.music.data.prefs.VisualizerStyle.OFF -> {}
             }

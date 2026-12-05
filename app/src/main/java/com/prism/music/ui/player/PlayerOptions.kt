@@ -384,8 +384,10 @@ fun PlayerOptionsSheet(
         }
         QuickActions(layout.tiles.mapNotNull { a -> items[a]?.firstOrNull()?.tile(a) }) { runAction(it, close) }
         val storedViz = c.settings.stored.collectAsState().value.visualizer
+        val bassStarSpeedLevel = com.prism.music.custom.CustomSettings.rememberBassStarSpeedLevel()
         VisualizerModeQuickCard(
             selected = storedViz,
+            bassStarSpeedLevel = bassStarSpeedLevel,
             pausedNotice = when {
                 storedViz != VisualizerStyle.OFF && settings.performancePauses(PerformancePart.VISUALIZER) ->
                     "성능 모드에서 비주얼라이저가 일시 중지되어 있습니다"
@@ -394,6 +396,7 @@ fun PlayerOptionsSheet(
                 else -> null
             },
             onSelect = { c.settings.setVisualizer(it) },
+            onSelectBassStarSpeed = { com.prism.music.custom.CustomSettings.setBassStarSpeedLevel(context, it) },
         )
         layout.groups.forEach { (group, actions) -> ActionGroup(group.label, actions.flatMap { items[it].orEmpty() }) { runAction(it, close) } }
         // Hidden with Edit this menu: folded here, a tap away.
@@ -474,18 +477,21 @@ fun PlayerOptionsSheet(
     }
 }
 
-/** 재생 화면 옵션(⋯) 내 3단계 실시간 비주얼라이저 즉시 전환 카드 (끄기 / 멜로디 / 베이스). */
+/** 재생 화면 옵션(⋯) 내 3단계 실시간 비주얼라이저 즉시 전환 카드 (끄기 / 멜로디 / 베이스 + 베이스 빛 속도 단계). */
 @Composable
 private fun VisualizerModeQuickCard(
     selected: VisualizerStyle,
+    bassStarSpeedLevel: Int,
     pausedNotice: String?,
     onSelect: (VisualizerStyle) -> Unit,
+    onSelectBassStarSpeed: (Int) -> Unit,
 ) {
     val ui = LocalUi.current
     val scheme = MaterialTheme.colorScheme
     val accent = onDark(scheme.primary)
     val haptics = com.prism.music.ui.theme.rememberHaptics()
     val pillShape = RoundedCornerShape(14.dp)
+    val speedPillShape = RoundedCornerShape(10.dp)
 
     val options = remember {
         listOf(
@@ -494,6 +500,7 @@ private fun VisualizerModeQuickCard(
             Triple(VisualizerStyle.BASS, "베이스", "Pulse"),
         )
     }
+    val speedLabels = com.prism.music.custom.CustomSettings.BASS_STAR_SPEED_LABELS
 
     val content: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().padding(10.dp)) {
@@ -540,6 +547,67 @@ private fun VisualizerModeQuickCard(
                                 fontSize = 11.sp,
                                 color = if (isSelected) accent else scheme.onSurfaceVariant.copy(alpha = 0.72f),
                                 maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+            if (selected == VisualizerStyle.BASS) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "다가오는 빛 속도",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = speedLabels[bassStarSpeedLevel.coerceIn(0, speedLabels.lastIndex)],
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accent,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    speedLabels.forEachIndexed { idx, label ->
+                        val active = bassStarSpeedLevel == idx
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(speedPillShape)
+                                .background(
+                                    if (active) accent.copy(alpha = 0.24f)
+                                    else scheme.onSurface.copy(alpha = 0.05f),
+                                )
+                                .border(
+                                    width = if (active) 1.dp else 0.75.dp,
+                                    color = if (active) accent.copy(alpha = 0.78f)
+                                    else scheme.onSurface.copy(alpha = 0.10f),
+                                    shape = speedPillShape,
+                                )
+                                .clickable {
+                                    if (!active) {
+                                        haptics.click()
+                                        onSelectBassStarSpeed(idx)
+                                    }
+                                }
+                                .padding(vertical = 7.dp, horizontal = 2.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 11.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (active) scheme.onSurface else scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
