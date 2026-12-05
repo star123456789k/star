@@ -54,6 +54,7 @@ import com.prism.music.ui.theme.PrismIcons
 /** How many mood and genre tiles the page shows before "See all". */
 private const val MOOD_TILES = 12
 private const val SONG_ROWS = 6
+private const val CHART_SONG_ROWS = 10
 
 /**
  * Explore (1.8.2): YouTube Music's charts by country, moods and genres, new releases and trending, in one place. The
@@ -136,10 +137,15 @@ private fun LazyListScope.exploreShelves(shelves: List<Shelf>, name: String, ope
             })
         }
         val songs = shelf.items.filterIsInstance<SongItem>().map { it.song }
-        if (songs.size == shelf.items.size && songs.none { it.isVideo }) {
-            items(songs.take(SONG_ROWS).size, key = { i -> "$name:$place:$i:" + songs[i].id }) { i ->
+        val asRankedRows = songs.size == shelf.items.size && (shelf.rows || songs.none { it.isVideo })
+        if (asRankedRows) {
+            val limit = if (name == "chart") CHART_SONG_ROWS else SONG_ROWS
+            items(songs.take(limit).size, key = { i -> "$name:$place:$i:" + songs[i].id }) { i ->
                 val c = LocalContainer.current
-                SongRow(songs[i]) { c.player.playTapped(songs, i, QueueSource(QueueKind.OTHER, shelf.title)) }
+                SongRow(
+                    songs[i],
+                    index = if (name == "chart") i + 1 else null,
+                ) { c.player.playTapped(songs, i, QueueSource(QueueKind.OTHER, shelf.title)) }
             }
         } else {
             item(key = "$name:$place:c") { ItemCarousel(shelf.items, open) }

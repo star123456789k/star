@@ -323,7 +323,7 @@ fun HomeScreen(bottomPadding: androidx.compose.ui.unit.Dp) {
         HomeSections.inSeason(settings.home.layout, today).filter { it.visible } + extra
     }
     // Last month's recap (1.8.5), part of the Replay section: looked for once while Home is open.
-    val recap = rememberRecapCard(wanted = layout.any { it.key == HomeSections.REPLAY })
+    val recap = rememberRecapCard(wanted = false)
 
     // Worked out here rather than inside their rows: a LazyColumn row forgets its state when scrolled off, so these were
     // fetched again on the way back and the sections popped out and in, pushing everything under them.
@@ -519,7 +519,7 @@ fun HomeScreen(bottomPadding: androidx.compose.ui.unit.Dp) {
                         HomeSections.SEASONAL -> if (online) HolidaySection(cfg)
                         HomeSections.NEW_TO_YOU, HomeSections.DEEP_CUTS -> DiscoverMixSection(cfg, online)
                         HomeSections.ON_THIS_DAY -> OnThisDaySection(cfg, online)
-                        HomeSections.REPLAY -> ReplaySection(cfg, recap)
+                        HomeSections.REPLAY -> {}
                         HomeSections.GENRES -> TopGenresSection(cfg)
                         HomeSections.MOODS -> if (online) {
                             val m = (moods.state as? Load.Ok)?.value?.picks?.take(12)
@@ -795,11 +795,8 @@ private fun ContextLine() {
     val c = LocalContainer.current
     val nav = LocalNavigator.current
     val recent by c.library.recent.collectAsState()
-    val year = remember { Calendar.getInstance().get(Calendar.YEAR) }
-    val rewind = remember { Calendar.getInstance().get(Calendar.MONTH) == Calendar.DECEMBER && c.rewind.isOpen(year) }
     val album = recent.firstNotNullOfOrNull { s -> s.album?.takeIf { it.id != null && it.title.isNotBlank() } }
     val (label, open) = when {
-        rewind -> tr(R.string.your_rewind_is_ready, year) to { c.rewindRequest.value = year; nav.go(Routes.REPLAY) }
         album != null -> tr(R.string.continue_text, album.title) to { nav.go(Routes.album(album.id!!)) }
         else -> return
     }

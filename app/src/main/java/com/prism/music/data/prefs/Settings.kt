@@ -1082,7 +1082,7 @@ fun AppSettings.episodeMenuFromPlayer(): List<MenuAction> = listOfNotNull(MenuAc
 
 /** The bottom row's buttons as they show on the player (none while the row is hidden). */
 fun AppSettings.rowButtons(): List<PlayerButton> =
-    if (!shows(PlayerPart.BUTTONS)) emptyList() else player.buttons.filter { it != PlayerButton.VIDEO || showVideoSwitch }
+    if (!shows(PlayerPart.BUTTONS)) emptyList() else player.buttons.filter { it != PlayerButton.SING && (it != PlayerButton.VIDEO || showVideoSwitch) }
 
 /**
  * The ⋯ menu's [MenuAction.fromPlayer] actions: what the player no longer shows, so hiding never takes a feature away.
@@ -1341,8 +1341,8 @@ enum class SessionButton(val label: String) {
     DISLIKE(tr(R.string.not_for_me)), BACK_10(tr(R.string.back_10_s)), AHEAD_30(tr(R.string.ahead_30_s)), FLOATING_LYRICS("플로팅 가사");
 
     companion object {
-        /** As 1.7 had them (like and shuffle beside play on the phone). */
-        val DEFAULT = listOf(LIKE, SHUFFLE, REPEAT, CAR_LYRICS, RADIO, DISLIKE)
+        /** Like and floating lyrics ON/OFF beside play on the phone media card. */
+        val DEFAULT = listOf(LIKE, FLOATING_LYRICS, SHUFFLE, REPEAT, CAR_LYRICS, RADIO, DISLIKE)
     }
 }
 
@@ -1417,7 +1417,8 @@ enum class PlayerGesture(val label: String) {
             when (it) {
                 SEEK_SIDES -> double
                 STOP, OPEN -> mini
-                LYRICS, VIDEO, SING -> !mini
+                SING -> false
+                LYRICS, VIDEO -> !mini
                 else -> true
             }
         }
@@ -1603,7 +1604,6 @@ object HomeSections {
     const val KIND_PODCASTS = "PODCASTS"
 
     val defaults = listOf(
-        HomeSectionConfig(REPLAY, "Replay teaser", style = SectionStyle.HERO),
         HomeSectionConfig(GREETING, TILES_TITLE, style = SectionStyle.HERO),
         HomeSectionConfig(QUICK_PICKS, "Quick picks", style = SectionStyle.LIST),
         HomeSectionConfig(MADE_FOR_YOU, "Made for you"),

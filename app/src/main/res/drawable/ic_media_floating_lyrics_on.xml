@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Filled floating lyrics capsule (ON state) with clean knocked-out lyric lines -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M5.5,5 L18.5,5 A4.5,4.5 0 0,1 23,9.5 L23,14.5 A4.5,4.5 0 0,1 18.5,19 L5.5,19 A4.5,4.5 0 0,1 1,14.5 L1,9.5 A4.5,4.5 0 0,1 5.5,5 Z M6,9.2 L18,9.2 L18,11.0 L6,11.0 Z M8,13.0 L16,13.0 L16,14.8 L8,14.8 Z" />
+</vector>

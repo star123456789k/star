@@ -75,11 +75,11 @@ object FloatingLyricsSettingsUi {
         )
 
         SwitchRow(
-            title = "알림창에서 플로팅 가사 ON/OFF",
-            checked = config.showNotificationControl,
-            info = "음악 재생 중 상단 알림창에 빠른 켜기/끄기 컨트롤을 표시합니다 (상단 빠른 설정 타일 편집에서 '플로팅 가사' 타일도 추가할 수 있습니다)",
+            title = "미디어 알림창에 플로팅 가사 버튼 표시",
+            checked = config.showMediaButton,
+            info = "알림창·잠금화면의 미디어 재생 카드(이전/재생/다음 옆)에 플로팅 가사 ON/OFF 버튼을 바로 배치합니다",
             onChange = { show ->
-                FloatingLyricsSettings.update(context) { it.copy(showNotificationControl = show) }
+                FloatingLyricsSettings.update(context) { it.copy(showMediaButton = show) }
             }
         )
 
@@ -123,7 +123,7 @@ object FloatingLyricsSettingsUi {
                             text = if (LockScreenGate.mayBeRestricted) {
                                 "Android 13 이상에서는 설치된 APK에 권한이 잠겨 있을 수 있습니다. [앱 정보] → 우측 상단 ⋮ → '제한된 설정 허용' 후 권한을 켜주세요."
                             } else {
-                                "아래 버튼을 눌러 YT music의 '다른 앱 위에 표시' 권한을 허용해 주세요."
+                                "아래 버튼을 눌러 YT Music의 '다른 앱 위에 표시' 권한을 허용해 주세요."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -274,7 +274,7 @@ object FloatingLyricsSettingsUi {
                 )
 
                 SwitchRow(
-                    title = "YT music 앱 안에서도 표시",
+                    title = "YT Music 앱 안에서도 표시",
                     checked = config.showInApp,
                     info = "끄면 다른 앱을 쓸 때만 자동으로 표시됩니다. 켜면 지금 이 화면에서도 바로 확인하며 조절할 수 있습니다",
                     onChange = { on ->
@@ -288,6 +288,15 @@ object FloatingLyricsSettingsUi {
                     info = "음악을 일시정지하면 3초 뒤 아일랜드를 자동으로 숨깁니다",
                     onChange = { on ->
                         FloatingLyricsSettings.update(context) { it.copy(hideWhenPaused = on) }
+                    }
+                )
+
+                SwitchRow(
+                    title = "상단 알림바 별도 빠른 제어 알림",
+                    checked = config.showNotificationControl,
+                    info = "미디어 재생 카드 외에 별도의 조용한 상태 알림으로도 ON/OFF 제어합니다",
+                    onChange = { show ->
+                        FloatingLyricsSettings.update(context) { it.copy(showNotificationControl = show) }
                     }
                 )
 

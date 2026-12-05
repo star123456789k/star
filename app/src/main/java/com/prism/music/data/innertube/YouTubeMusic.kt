@@ -406,19 +406,36 @@ class YouTubeMusic(
     fun moodsLoadKey(): String = "moods:${api.pageLanguage}"
 
     /**
-     * Explore's new releases, moods and genres, and trending. Asked without the account: it's the same public page, and
-     * what was checked is what everyone gets.
+     * Explore's new releases, moods and genres, and trending. Tries authenticated browse first when signed in
+     * (required in Premium-only regions such as South Korea), then falls back to anonymous.
      */
-    suspend fun explore(): List<Shelf> =
-        Explore.music(Parser.shelves(api.postAnonymous("browse", buildJsonObject { put("browseId", "FEmusic_explore") })))
+    suspend fun explore(): List<Shelf> {
+        val body = buildJsonObject { put("browseId", "FEmusic_explore") }
+        if (api.signedIn) {
+            val signed = runCatching { Explore.music(Parser.shelves(api.post("browse", body))) }.getOrDefault(emptyList())
+            if (signed.isNotEmpty()) return signed
+        }
+        return runCatching { Explore.music(Parser.shelves(api.postAnonymous("browse", body))) }.getOrDefault(emptyList())
+    }
 
-    /** The charts of [country] (a [ChartCountry.code]), or of the country YouTube picks for the listener when null. */
-    suspend fun charts(country: String? = null): ChartsPage = Explore.charts(
-        api.postAnonymous("browse", buildJsonObject {
+    /**
+     * The charts of [country] (a [ChartCountry.code]), or of the country YouTube picks for the listener when null.
+     * Tries native `FEmusic_charts` (signed-in first, then anonymous), and automatically falls back to Google's
+     * official YouTube Music Global Charts Top 100 playlists when `FEmusic_charts` is region-gated (e.g. KR non-Premium).
+     */
+    suspend fun charts(country: String? = null): ChartsPage {
+        val body = buildJsonObject {
             put("browseId", "FEmusic_charts")
             if (country != null) putJsonObject("formData") { putJsonArray("selectedValues") { add(country) } }
-        }),
-    )
+        }
+        if (api.signedIn) {
+            val signed = runCatching { Explore.charts(api.post("browse", body)) }.getOrNull()
+            if (signed != null && signed.shelves.isNotEmpty()) return signed
+        }
+        val anon = runCatching { Explore.charts(api.postAnonymous("browse", body)) }.getOrNull()
+        if (anon != null && anon.shelves.isNotEmpty()) return anon
+        return com.prism.music.custom.CustomChartsProvider.loadCharts(this, country)
+    }
 
     suspend fun browseShelves(browseId: String, params: String? = null): List<Shelf> {
         val res = browse(browseId, params)

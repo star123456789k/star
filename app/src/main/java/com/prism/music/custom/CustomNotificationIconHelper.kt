@@ -9,7 +9,7 @@ enum class NotificationIconStyle(
     val title: String,
     @DrawableRes val iconRes: Int
 ) {
-    DEFAULT("default", "기본 (Prism)", R.drawable.ic_notification),
+    DEFAULT("default", "기본 (YT Music)", R.drawable.ic_notification),
     YTM("ytm", "YouTube Music", R.drawable.ic_custom_notif_ytm),
     HIDDEN("hidden", "숨김 (완전 투명)", R.drawable.ic_custom_notif_transparent);
 

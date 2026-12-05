@@ -30,7 +30,8 @@ data class FloatingLyricsConfig(
     val touchThrough: Boolean = false,
     val showInApp: Boolean = false,
     val hideWhenPaused: Boolean = true,
-    val showNotificationControl: Boolean = true,
+    val showMediaButton: Boolean = true,
+    val showNotificationControl: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_OPACITY = 0.88f
@@ -68,6 +69,7 @@ object FloatingLyricsSettings {
     private const val KEY_TOUCH_THROUGH = "touch_through"
     private const val KEY_SHOW_IN_APP = "show_in_app"
     private const val KEY_HIDE_WHEN_PAUSED = "hide_when_paused"
+    private const val KEY_SHOW_MEDIA_BUTTON = "show_media_button"
     private const val KEY_SHOW_NOTIFICATION_CONTROL = "show_notification_control"
 
     @Volatile
@@ -110,7 +112,8 @@ object FloatingLyricsSettings {
             touchThrough = prefs.getBoolean(KEY_TOUCH_THROUGH, false),
             showInApp = prefs.getBoolean(KEY_SHOW_IN_APP, false),
             hideWhenPaused = prefs.getBoolean(KEY_HIDE_WHEN_PAUSED, true),
-            showNotificationControl = prefs.getBoolean(KEY_SHOW_NOTIFICATION_CONTROL, true),
+            showMediaButton = prefs.getBoolean(KEY_SHOW_MEDIA_BUTTON, true),
+            showNotificationControl = prefs.getBoolean(KEY_SHOW_NOTIFICATION_CONTROL, false),
         )
     }
 
@@ -153,6 +156,7 @@ object FloatingLyricsSettings {
             .putBoolean(KEY_TOUCH_THROUGH, normalized.touchThrough)
             .putBoolean(KEY_SHOW_IN_APP, normalized.showInApp)
             .putBoolean(KEY_HIDE_WHEN_PAUSED, normalized.hideWhenPaused)
+            .putBoolean(KEY_SHOW_MEDIA_BUTTON, normalized.showMediaButton)
             .putBoolean(KEY_SHOW_NOTIFICATION_CONTROL, normalized.showNotificationControl)
             .apply()
         getMutableFlow(context).value = normalized
@@ -173,6 +177,7 @@ object FloatingLyricsSettings {
         update(context) { cur ->
             FloatingLyricsConfig(
                 enabled = cur.enabled,
+                showMediaButton = cur.showMediaButton,
                 showNotificationControl = cur.showNotificationControl,
             )
         }

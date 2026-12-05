@@ -163,8 +163,7 @@ fun AccountsSharingPage(bottomPadding: Dp, find: String? = null, showBack: Boole
 
     SettingsPageScaffold(page.title, bottomPadding, showBack = showBack, onSearch = onSearch, find = find, reset = reset.pageReset()) {
         group(tr(R.string.accounts)) {
-            // Each has its own screen; the root's account card is where signing out and switching are.
-            LinkRow(tr(R.string.prism_account), value = profile?.name ?: tr(R.string.cn_not_set_up), info = tr(R.string.your_name_and_picture_kept_on)) { nav.go(Routes.ACCOUNT) }
+            // The root's account card is where signing out and switching are.
             LinkRow(
                 tr(R.string.youtube_music_2),
                 value = if (s.isLoggedIn) s.accountName.takeIf { it.isNotBlank() }?.let { tr(R.string.cn_signed_in_as, it) } ?: tr(R.string.signed_in_2) else tr(R.string.tv_not_signed_in),
@@ -603,7 +602,6 @@ val accountsSharingIndex: List<SettingEntry> by lazy {
     val spot = tr(R.string.spot_keywords)
     val session = tr(R.string.spot_session_keywords)
     listOf(
-        SettingEntry(page, accounts, tr(R.string.prism_account), tr(R.string.profile_name_picture_photo_local_on)),
         SettingEntry(page, accounts, tr(R.string.youtube_music_2), tr(R.string.cn_youtube_keywords), shown = tr(R.string.sign_in_to_youtube_music)),
         SettingEntry(page, accounts, tr(R.string.cn_youtube_history), tr(R.string.cn_youtube_history_keywords)),
         SettingEntry(page, accounts, tr(R.string.imp_title), tr(R.string.imp_keywords)),

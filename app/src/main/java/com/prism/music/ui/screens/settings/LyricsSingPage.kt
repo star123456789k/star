@@ -161,12 +161,7 @@ val lyricsSingIndex: List<SettingEntry> by lazy {
             SettingEntry(page, g.sources, tr(R.string.read_lyrics_from_your_music_files), tr(R.string.flac_mp3_tags_embed)),
             SettingEntry(page, g.sources, tr(R.string.lyrics_source_button), tr(R.string.change_lyrics_source)),
             SettingEntry(page, g.sources, tr(R.string.ls_offset), tr(R.string.ls_offset_keywords)),
-            // Sing and music files
-            SettingEntry(page, g.sing, tr(R.string.ls_sing_button), tr(R.string.ls_sing_button_keywords)),
-            SettingEntry(page, g.sing, tr(R.string.sing_s_voice_separation), tr(R.string.karaoke_vocals_remove_instrumental_download_mode)),
-            SettingEntry(page, g.sing, tr(R.string.get_songs_ready_while_sing_is), tr(R.string.karaoke_prepare_ahead_background_preload_vocals)),
-            SettingEntry(page, g.sing, tr(R.string.room_for_sung_songs), tr(R.string.karaoke_storage_space)),
-            SettingEntry(page, g.sing, tr(R.string.clear_sung_songs), tr(R.string.karaoke_storage_delete)),
+            // Music files
             SettingEntry(page, g.sing, tr(R.string.save_lyrics_into_your_music_files), tr(R.string.flac_mp3_tags_embed)),
             SettingEntry(
                 page, g.sing, tr(R.string.ls_when_saving),

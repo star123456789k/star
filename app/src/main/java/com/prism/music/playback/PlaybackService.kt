@@ -2716,7 +2716,20 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
         val liked = id != null && id in c.library.likedIds.value
         fun button(icon: Int, name: String, command: SessionCommand) =
             CommandButton.Builder(icon).setDisplayName(name).setSessionCommand(command).setSlots(CommandButton.SLOT_OVERFLOW).build()
-        val custom = c.settings.current.sessionButtons.map { b ->
+        val flCfg = com.prism.music.custom.FloatingLyricsSettings.get(this)
+        val configured = c.settings.current.sessionButtons
+        val effectiveButtons = if (flCfg.showMediaButton) {
+            if (SessionButton.FLOATING_LYRICS in configured.take(2)) {
+                configured
+            } else {
+                val without = configured.filter { it != SessionButton.FLOATING_LYRICS }
+                val insertAt = minOf(1, without.size)
+                without.toMutableList().apply { add(insertAt, SessionButton.FLOATING_LYRICS) }
+            }
+        } else {
+            configured
+        }
+        val custom = effectiveButtons.map { b ->
             when (b) {
                 SessionButton.LIKE -> button(if (liked) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED, if (liked) tr(R.string.remove_from_liked) else tr(R.string.widget_like), likeCommand)
                 SessionButton.SHUFFLE -> button(if (player.shuffleModeEnabled) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF, if (player.shuffleModeEnabled) tr(R.string.shuffle_off) else tr(R.string.shuffle), shuffleCommand)
@@ -2732,13 +2745,13 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
                 SessionButton.BACK_10 -> button(CommandButton.ICON_SKIP_BACK_10, tr(R.string.back_10_seconds), back10Command)
                 SessionButton.AHEAD_30 -> button(CommandButton.ICON_SKIP_FORWARD_30, tr(R.string.ahead_30_seconds), ahead30Command)
                 SessionButton.FLOATING_LYRICS -> {
-                    val on = com.prism.music.custom.FloatingLyricsSettings.get(this).enabled &&
-                        com.prism.music.custom.FloatingLyricsSettings.canDrawOverlays(this)
-                    button(
-                        if (on) CommandButton.ICON_SUBTITLES else CommandButton.ICON_SUBTITLES_OFF,
-                        if (on) "플로팅 가사 끄기" else "플로팅 가사 켜기",
-                        floatingLyricsCommand,
-                    )
+                    val on = flCfg.enabled && com.prism.music.custom.FloatingLyricsSettings.canDrawOverlays(this)
+                    CommandButton.Builder(if (on) CommandButton.ICON_SUBTITLES else CommandButton.ICON_SUBTITLES_OFF)
+                        .setCustomIconResId(if (on) R.drawable.ic_media_floating_lyrics_on else R.drawable.ic_media_floating_lyrics_off)
+                        .setDisplayName(if (on) "플로팅 가사 끄기" else "플로팅 가사 켜기")
+                        .setSessionCommand(floatingLyricsCommand)
+                        .setSlots(CommandButton.SLOT_OVERFLOW)
+                        .build()
                 }
             }
         }

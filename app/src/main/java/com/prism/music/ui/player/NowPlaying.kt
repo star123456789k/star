@@ -815,11 +815,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
             com.prism.music.data.prefs.PlayerButton.ADD_TO_PLAYLIST -> showPlaylists = true
             com.prism.music.data.prefs.PlayerButton.SHARE -> showShare = true
             com.prism.music.data.prefs.PlayerButton.SPEED -> showSpeed = true
-            // Sing on (with the lyrics opening) or off; the download sheet the first time.
-            com.prism.music.data.prefs.PlayerButton.SING -> {
-                if (c.sing.engineReady() && !c.sing.on.value) openLyrics()
-                toggleSing(c) { showSing = true }
-            }
+            com.prism.music.data.prefs.PlayerButton.SING -> {}
             com.prism.music.data.prefs.PlayerButton.EQUALIZER -> { onCollapse(); nav.go(Routes.settings(com.prism.music.ui.screens.settings.SettingsPageId.SOUND_QUALITY.key, com.prism.music.tr(com.prism.music.R.string.sound))) }
             else -> {}
         }
@@ -851,13 +847,10 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
             onSpeedPitch = { showSpeed = true },
             onCollapse = onCollapse,
             romanizable = hasForeignScript(lyricsState),
-            // Sing from the menu: the lyrics open with Sing on and its controls up (the download sheet the first time).
-            // ⋯ → Sing: its sheet (Sing on or off, the voice, the key; the one-time download first).
-            onSing = { showSing = true },
+            onSing = {},
         ) { showActions = false }
         if (showSleep) SleepTimerDialog { showSleep = false }
         if (showTiming) LyricsTimingSheet { showTiming = false }
-        if (showSing) SingSheet(song) { showSing = false }
         // Held Best part button, or ⋯ → Your best part.
         if (BestPartEditor.open) BestPartSheet { BestPartEditor.open = false }
         if (showOutputs) {

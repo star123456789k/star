@@ -507,51 +507,13 @@ private fun LsSourceOrder(d: AppSettings) {
     }
 }
 
-// ---------------------------------------------------------------------------- Sing and music files
+// ---------------------------------------------------------------------------- Music files
 
 @Composable
 internal fun LsSingRows(d: AppSettings) {
     val c = LocalContainer.current
     val s = LocalAppSettings.current
     val prefs = c.settings
-    val scope = rememberCoroutineScope()
-    val states by c.models.states.collectAsState()
-    LaunchedEffect(Unit) { c.models.refresh() }
-    val runtime = ModelStore.Model.singRuntime()
-    val model = ModelStore.Model.SING_MODEL
-    var used by remember { mutableStateOf(c.sing.store.bytes()) }
-    // Reddit (1.8.8): the microphone under the open lyrics can go; Sing stays in the player's menu.
-    SwitchRow(
-        tr(R.string.ls_sing_button), s.lyrics.singButton, info = tr(R.string.ls_sing_button_info), changed = s.lyrics.singButton != d.lyrics.singButton,
-    ) { prefs.setLyricsSingButton(it) }
-    if (runtime == null) {
-        // Sing's full separation doesn't run on this phone's processor: the row says so, the why behind its ⓘ.
-        LinkRow(tr(R.string.sing_s_voice_separation), value = tr(R.string.ls_sing_quick_way), info = tr(R.string.sing_doesn_t_run_on_this), enabled = false) {}
-    } else {
-        val ready = states[runtime] == ModelStore.State.Ready && states[model] == ModelStore.State.Ready
-        val downloading = listOf(runtime, model).mapNotNull { states[it] as? ModelStore.State.Downloading }.firstOrNull()
-        LinkRow(
-            tr(R.string.sing_s_voice_separation),
-            value = when {
-                ready -> tr(R.string.on_this_phone_tap_to_remove, formatMb(c.models.sizeOnPhone(runtime) + c.models.sizeOnPhone(model)))
-                downloading != null -> tr(R.string.downloading_5, (downloading.fraction * 100).toInt())
-                else -> tr(R.string.needed_for_sing, ModelStore.Model.sizeText(runtime, model))
-            },
-            info = tr(R.string.takes_the_singer_s_voice_out), action = true,
-        ) {
-            if (ready) { c.sing.setOn(false); c.models.delete(runtime); c.models.delete(model) }
-            else if (downloading == null) scope.launch { c.sing.downloadEngine() }
-        }
-        SwitchRow(
-            tr(R.string.get_songs_ready_while_sing_is), s.singAlwaysReady, info = tr(R.string.the_playing_song_and_the_next),
-            changed = s.singAlwaysReady != d.singAlwaysReady,
-        ) { prefs.setSingAlwaysReady(it) }
-        SliderRow(
-            tr(R.string.room_for_sung_songs), s.singCacheMb.toFloat().coerceAtMost(LS_SING_ROOM_TOP), 256f..LS_SING_ROOM_TOP, ::lsSingRoomText, steps = 15,
-            changed = s.singCacheMb != d.singCacheMb,
-        ) { prefs.setSingCacheMb(if (it >= LS_SING_ROOM_TOP - 1f) SING_ROOM_UNLIMITED else it.roundToInt()) }
-        LinkRow(tr(R.string.clear_sung_songs), value = tr(R.string.using, formatMb(used)), info = tr(R.string.songs_are_worked_out_again_the), action = true) { c.sing.store.clear(); used = 0 }
-    }
     LinkRow(
         tr(R.string.save_lyrics_into_your_music_files), value = tr(R.string.so_other_players_show_them_too), info = tr(R.string.synced_lyrics_go_into_your_flac), action = true,
     ) { c.lyricsToFiles.request(null) }

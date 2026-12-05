@@ -232,7 +232,6 @@ fun PlayerOptionsSheet(
         },
     )
     // Lyrics
-    put(MenuAction.SING, ActionItem(PrismIcons.Mic, tr(R.string.sing), value = if (singOn) tr(R.string.on_2) else null, active = singOn, onClick = onSing))
     put(MenuAction.LYRICS_SOURCE, ActionItem(PrismIcons.Lyrics, tr(R.string.lyrics_source), onClick = onLyricsSource))
     put(MenuAction.LYRICS_TIMING, ActionItem(PrismIcons.Timer, tr(R.string.lyrics_timing), onClick = onLyricsTiming))
     put(
@@ -538,7 +537,7 @@ fun MenuEditorContent(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
         ) else QuickActions(tiles.map { a -> ActionItem(menuIcon(a), menuLabel(a)) { onTiles(tiles - a) } }) { it.onClick() }
         MenuGroup.entries.forEach { g ->
-            val actions = MenuAction.entries.filter { it.group == g && (!it.fromPlayer || (it.foldable && it in fromPlayer)) }
+            val actions = MenuAction.entries.filter { it != MenuAction.SING && it.group == g && (!it.fromPlayer || (it.foldable && it in fromPlayer)) }
             Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp)) {
                 Eyebrow(g.label, Modifier.padding(start = 8.dp, bottom = 8.dp))
                 Column(Modifier.fillMaxWidth().pane(LocalUi.current.card)) {

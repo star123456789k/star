@@ -125,14 +125,11 @@ fun LyricsButtonsRow(
     onAnalyze: (() -> Unit)? = null,
     onLyricsSize: (() -> Unit)? = null,
 ) {
-    val c = LocalContainer.current
-    // Every phone sings (1.8.x): one Sing's engine doesn't run on uses the quick way.
     val settings = LocalAppSettings.current
-    val singable = lyricsShowSing(c.sing.canSing(song), settings.rowButtons(), settings.lyrics.singButton)
     val source = settings.lyrics.sourceButton
     val canAnalyze = !song.isEpisode && state.lines.any { !it.isGap && it.text.isNotBlank() }
     var localShowAnalysis by remember(song.id) { mutableStateOf(false) }
-    if (!singable && !source && !canAnalyze && onLyricsSize == null) return
+    if (!source && !canAnalyze && onLyricsSize == null) return
     Row(
         modifier.fillMaxWidth().padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -145,7 +142,6 @@ fun LyricsButtonsRow(
         if (canAnalyze) LyricsAnalyzeButton {
             if (onAnalyze != null) onAnalyze() else localShowAnalysis = true
         }
-        if (singable) SingButton(song, onNeedsDownload)
     }
     if (onAnalyze == null && localShowAnalysis) {
         com.prism.music.custom.AiSongAnalysisSheet(

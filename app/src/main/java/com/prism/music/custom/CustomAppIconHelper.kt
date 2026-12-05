@@ -24,7 +24,7 @@ enum class CustomAppIconPreset(
         alias = ".MainActivity",
         backgroundRes = R.drawable.ic_launcher_background,
         foregroundRes = R.drawable.ic_launcher_foreground,
-        description = "Prism 오리지널 스펙트럼 아이콘"
+        description = "YT Music 오리지널 스펙트럼 아이콘"
     ),
     DARK(
         key = "dark",

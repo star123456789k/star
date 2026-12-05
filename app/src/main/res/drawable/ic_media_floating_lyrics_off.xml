@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Outlined floating lyrics capsule (OFF state) -->
+    <path
+        android:pathData="M5.5,5.5 L18.5,5.5 A4,4 0 0,1 22.5,9.5 L22.5,14.5 A4,4 0 0,1 18.5,18.5 L5.5,18.5 A4,4 0 0,1 1.5,14.5 L1.5,9.5 A4,4 0 0,1 5.5,5.5 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.7" />
+    <path
+        android:pathData="M6.5,10.2 L17.5,10.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M8.5,13.8 L15.5,13.8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round" />
+    <!-- Diagonal OFF slash -->
+    <path
+        android:pathData="M4.2,3.2 L19.8,20.8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round" />
+</vector>

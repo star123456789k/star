@@ -453,19 +453,10 @@ fun WelcomeScreen(onSignIn: () -> Unit, onAccount: () -> Unit, onSkip: () -> Uni
             Feature(PrismIcons.Lyrics, tr(R.string.welcome_line_lyrics))
             Feature(PrismIcons.Palette, tr(R.string.welcome_line_looks))
             Spacer(Modifier.height(32.dp))
-            // A Prism Account first: it's all on this phone, no sign-in anywhere. Google's for the YouTube Music library.
-            PrismButton(onClick = onAccount, Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(18.dp)) {
-                Text(tr(R.string.make_a_prism_account), style = MaterialTheme.typography.titleMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            PrismButton(onClick = onSignIn, Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(18.dp)) {
+                Text(tr(R.string.sign_in_with_google), style = MaterialTheme.typography.titleMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
-            Text(
-                tr(R.string.kept_on_this_phone_no_email),
-                color = Color.White.copy(alpha = 0.62f), style = MaterialTheme.typography.bodySmall,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-            )
-            com.prism.music.ui.components.PrismOutlinedButton(onClick = onSignIn, Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 52.dp), shape = RoundedCornerShape(18.dp)) {
-                Text(tr(R.string.sign_in_with_google), color = Color.White, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            }
-            PrismTextButton(onClick = onSkip, Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            PrismTextButton(onClick = onSkip, Modifier.fillMaxWidth().padding(top = 6.dp)) {
                 Text(tr(R.string.skip_for_now), color = Color.White.copy(alpha = 0.8f))
             }
             WelcomeRestoreButton()

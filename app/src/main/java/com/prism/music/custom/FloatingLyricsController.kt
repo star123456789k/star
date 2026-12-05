@@ -120,7 +120,7 @@ class FloatingLyricsController(
                 if (next.showTranslation && !prev.showTranslation && currentLyrics != null) {
                     currentSong?.let { song -> currentLyrics?.let { startTranslation(song, it) } }
                 }
-                if (next.enabled != prev.enabled) {
+                if (next.enabled != prev.enabled || next.showMediaButton != prev.showMediaButton) {
                     onStateChanged()
                 }
                 syncNotification()

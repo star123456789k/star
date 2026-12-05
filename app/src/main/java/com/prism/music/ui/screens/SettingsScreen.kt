@@ -299,35 +299,11 @@ internal fun AccountCard() {
         dismissButton = { PrismTextButton({ confirmSignOut = false; signOut() }) { Text(tr(R.string.just_sign_out)) } },
     )
     Column(Modifier.fillMaxWidth().featurePane(ui.card)) {
-    // The Prism Account: who the listener is in Prism, on this phone.
-    Row(
-        Modifier.fillMaxWidth().clickable { nav.go(Routes.ACCOUNT) }.padding(18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (profile != null || s.isLoggedIn) com.prism.music.ui.screens.ProfilePicture(Modifier.size(56.dp))
-        else Box(Modifier.size(56.dp).clip(CircleShape).background(if (frosted) com.prism.music.ui.components.frostFill(1.6f) else scheme.surface.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
-            Icon(PrismIcons.Add, null, tint = if (frosted) scheme.primary else ink)
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                profile?.name ?: tr(R.string.make_a_prism_account),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium), color = ink,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                if (profile != null) tr(R.string.prism_account_on_this_phone) else tr(R.string.your_name_and_picture_kept_on),
-                style = MaterialTheme.typography.bodySmall, color = ink.copy(alpha = 0.75f),
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Icon(PrismIcons.ChevronRight, null, tint = ink)
-    }
     // YouTube Music: optional, for the account's library, history and recommendations.
     Row(
         Modifier.fillMaxWidth()
             .then(if (s.isLoggedIn) Modifier else Modifier.clickable { nav.go(Routes.LOGIN) })
-            .padding(start = 18.dp, end = 18.dp, bottom = 14.dp),
+            .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(32.dp).clip(CircleShape).background(if (frosted) com.prism.music.ui.components.frostFill(1.6f) else scheme.surface.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
