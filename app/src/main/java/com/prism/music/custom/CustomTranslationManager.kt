@@ -14,17 +14,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
+data class CommentSummaryResult(
+    val summary: String,
+    val analyzedCount: Int
+)
+
 object CustomTranslationManager {
 
     private val commentCache = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private val commentSummaryCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val commentSummaryCache = java.util.concurrent.ConcurrentHashMap<String, CommentSummaryResult>()
 
     @Volatile
     private var lastErrorToastAt = 0L
 
     fun getCachedCommentTranslation(commentId: String): String? = commentCache[commentId]
 
-    fun getCachedCommentSummary(cacheKey: String): String? = commentSummaryCache[cacheKey]
+    fun getCachedCommentSummary(cacheKey: String): CommentSummaryResult? = commentSummaryCache[cacheKey]
 
     fun isKorean(text: String): Boolean {
         var hangulCount = 0
@@ -185,7 +190,7 @@ object CustomTranslationManager {
         songTitle: String,
         comments: List<YouTubeComment>,
         forceRefresh: Boolean = false
-    ): Result<String> = withContext(Dispatchers.IO) {
+    ): Result<CommentSummaryResult> = withContext(Dispatchers.IO) {
         if (!forceRefresh) {
             commentSummaryCache[cacheKey]?.let { return@withContext Result.success(it) }
         }
@@ -238,20 +243,23 @@ object CustomTranslationManager {
 - 모바일 화면에서 한눈에 읽히도록 전체 길이는 350~500자 내외로 유지하세요."""
 
         try {
+            // Gemini 2.5 / 3.5 thinking 모델은 maxOutputTokens에 사고 토큰이 포함되므로 충분한 상한을 부여
+            val tokenLimit = if (config.provider == AiProvider.GEMINI) 4096 else 1536
             val summary = AiLyricsTranslator.generateText(
                 http = http,
                 config = config,
                 systemPrompt = systemPrompt,
                 userContent = commentsPayload,
                 temperature = 0.35,
-                maxTokens = 1024,
+                maxTokens = tokenLimit,
                 jsonOutput = false
             ).trim()
             if (summary.isBlank()) {
                 return@withContext Result.failure(IllegalStateException("AI 요약 결과가 비어 있습니다."))
             }
-            commentSummaryCache[cacheKey] = summary
-            Result.success(summary)
+            val result = CommentSummaryResult(summary = summary, analyzedCount = sample.size)
+            commentSummaryCache[cacheKey] = result
+            Result.success(result)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

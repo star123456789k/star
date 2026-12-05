@@ -130,7 +130,8 @@ fun YouTubeCommentsSheet(
         summaryExpanded = true
         val cached = if (!forceRefresh) CustomTranslationManager.getCachedCommentSummary(summaryCacheKey) else null
         if (cached != null) {
-            summaryText = cached
+            summaryText = cached.summary
+            summarizedCount = cached.analyzedCount
             summaryError = null
         } else if (!isSummarizing) {
             isSummarizing = true
@@ -142,6 +143,7 @@ fun YouTubeCommentsSheet(
                     if (comments.size < 25 && nextToken != null && !isLoadingMore) {
                         fetchNextPage(ver)
                     }
+                    if (sessionVersion != ver) return@launch
 
                     val snapshot = comments.toList()
                     summarizedCount = snapshot.count { it.text.isNotBlank() }.coerceAtMost(40)
@@ -155,7 +157,8 @@ fun YouTubeCommentsSheet(
                     )
                     if (sessionVersion == ver) {
                         res.onSuccess {
-                            summaryText = it
+                            summaryText = it.summary
+                            summarizedCount = it.analyzedCount
                             summaryError = null
                         }.onFailure { err ->
                             summaryError = err.message ?: "댓글 요약에 실패했습니다."
@@ -172,7 +175,7 @@ fun YouTubeCommentsSheet(
 
     // 첫 페이지 로드
     LaunchedEffect(videoId) {
-        sessionVersion++
+        val ver = ++sessionVersion
         state = CommentsState.Loading
         comments.clear()
         nextToken = null
@@ -182,7 +185,9 @@ fun YouTubeCommentsSheet(
         isSummarizing = false
         summaryText = null
         summaryError = null
+        summarizedCount = 0
         val result = YouTubeCommentsRepository.loadInitialComments(innerTube, videoId)
+        if (sessionVersion != ver) return@LaunchedEffect
         state = result
         if (result is CommentsState.Success) {
             comments.addAll(result.comments)
@@ -220,7 +225,7 @@ fun YouTubeCommentsSheet(
                 },
                 onSelectSort = { sortOption ->
                     scope.launch {
-                        sessionVersion++
+                        val ver = ++sessionVersion
                         state = CommentsState.Loading
                         comments.clear()
                         nextToken = null
@@ -230,7 +235,9 @@ fun YouTubeCommentsSheet(
                         isSummarizing = false
                         summaryText = null
                         summaryError = null
+                        summarizedCount = 0
                         val result = YouTubeCommentsRepository.loadCommentsByToken(innerTube, sortOption.token)
+                        if (sessionVersion != ver) return@launch
                         state = result
                         if (result is CommentsState.Success) {
                             comments.addAll(result.comments)
@@ -330,13 +337,14 @@ fun YouTubeCommentsSheet(
                             Button(
                                 onClick = {
                                     scope.launch {
-                                        sessionVersion++
+                                        val ver = ++sessionVersion
                                         state = CommentsState.Loading
                                         comments.clear()
                                         nextToken = null
                                         isLoadingMore = false
                                         loadMoreError = null
                                         val result = YouTubeCommentsRepository.loadInitialComments(innerTube, videoId)
+                                        if (sessionVersion != ver) return@launch
                                         state = result
                                         if (result is CommentsState.Success) {
                                             comments.addAll(result.comments)
@@ -375,9 +383,9 @@ fun YouTubeCommentsSheet(
                             val total = layout.totalItemsCount
                             val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
                             val nearEnd = total > 0 && lastVisible >= (total - 4).coerceAtLeast(0)
-                            Triple(nearEnd, nextToken, isLoadingMore)
-                        }.collect { (nearEnd, tok, loading) ->
-                            if (nearEnd && tok != null && !loading && loadMoreError == null) {
+                            nearEnd && nextToken != null && !isLoadingMore && loadMoreError == null
+                        }.collect { shouldTrigger ->
+                            if (shouldTrigger) {
                                 loadNextPageAction()
                             }
                         }
