@@ -466,16 +466,23 @@ fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean =
                 ) { prefs.setGlassFrost(glassSnap(it)) }
             }
             val also = glassAlsoToMerged(look.more, s.frostedPages)
+            val glassContext = LocalContext.current
+            val extendedLiquidGlass = com.prism.music.custom.CustomSettings.rememberExtendedLiquidGlass()
             fun set(part: GlassAlso, on: Boolean) {
                 val (more, pages) = glassAlsoToStored(if (on) also + part else also - part)
                 if (more != look.more) prefs.setGlassMore(more)
                 if (pages != s.frostedPages) prefs.setFrostedPages(pages)
             }
             ShowChipsRow(
-                tr(R.string.tl_glass_also_on), GlassAlso.entries.map { part -> ShowOption(part.label, part in also) { set(part, it) } },
+                tr(R.string.tl_glass_also_on),
+                GlassAlso.entries.map { part -> ShowOption(part.label, part in also) { set(part, it) } } +
+                    ShowOption("리퀴드 글래스 확장", extendedLiquidGlass) {
+                        com.prism.music.custom.CustomSettings.setExtendedLiquidGlassEnabled(glassContext, it)
+                    },
                 info = GlassAlso.MORE.label + ": " + tr(R.string.glass_on_more_of_the_screen_detail) + ". " + tr(R.string.glass_on_more_of_the_screen_info) +
-                    "\n\n" + GlassAlso.PAGES.label + ": " + tr(R.string.artist_album_and_playlist_pages_sit),
-                changed = look.more != d.view.glass.more || s.frostedPages != d.frostedPages,
+                    "\n\n" + GlassAlso.PAGES.label + ": " + tr(R.string.artist_album_and_playlist_pages_sit) +
+                    "\n\n리퀴드 글래스 확장: 재생 화면 알약 버튼·하단 제어·가사 버튼, 상단 플로팅 버튼, 하단 메뉴 시트, 칩과 패널 등 앱 곳곳에 리퀴드 글래스 굴절·광택 효과를 확대 적용합니다.",
+                changed = look.more != d.view.glass.more || s.frostedPages != d.frostedPages || !extendedLiquidGlass,
             )
         }
 

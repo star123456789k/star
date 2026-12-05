@@ -42,7 +42,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import com.prism.music.custom.CustomLiquidGlass.extendedGlassRim
+import com.prism.music.custom.LocalExtendedHazeState
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -348,7 +353,11 @@ private fun ArtistContent(opened: ArtistOpened, bottomPadding: Dp) {
     val ownColor = ownColors[page.id]?.let { Color(it) }
 
     ArtworkAccent(palette, override = ownColor) {
+        val artistHaze = remember { HazeState() }
+        val artistGlassOn = com.prism.music.custom.CustomLiquidGlass.shouldSampleBackdrop()
         Box(Modifier.fillMaxSize().onSizeChanged { with(density) { pageHeight = it.height.toDp(); pageWidth = it.width.toDp() } }) {
+            CompositionLocalProvider(LocalExtendedHazeState provides null) {
+            Box(Modifier.fillMaxSize().then(if (artistGlassOn) Modifier.hazeSource(artistHaze) else Modifier)) {
             FrostedBackdrop(frost, palette, heroHeight, heroScroll, bleed = true)
             LazyColumn(state = list, contentPadding = PaddingValues(bottom = bottomPadding + 32.dp)) {
                 item("hero") {
@@ -418,12 +427,16 @@ private fun ArtistContent(opened: ArtistOpened, bottomPadding: Dp) {
                 bio?.let { b -> item("bio") { ArtistBioPanel(b) } }
                 item("about") { AboutCard(page, genre) { showInfo = true } }
             }
+            }
+            }
 
             // Content melts away under the bar into the page's own frost.
             ScrollEdge({ solid }, statusTop + 60.dp + 34.dp, pageHeight) { m -> FrostedBackdrop(frost, palette, heroHeight, heroScroll, m, bleed = true) }
-            ArtistTopBar(page, { solid }, hasMix = page.radioPlaylistId != null && !offline, favorite = favorite,
-                onMix = mix, onShare = { sharing = true }, onSignature = { showSignature = true }, onFavorite = toggleFavorite,
-                onColor = { pageColor = true }, shareable = !uploads)
+            CompositionLocalProvider(LocalExtendedHazeState provides (if (artistGlassOn) artistHaze else null)) {
+                ArtistTopBar(page, { solid }, hasMix = page.radioPlaylistId != null && !offline, favorite = favorite,
+                    onMix = mix, onShare = { sharing = true }, onSignature = { showSignature = true }, onFavorite = toggleFavorite,
+                    onColor = { pageColor = true }, shareable = !uploads)
+            }
         }
 
         if (showInfo) InfoSheet(page, genre, favorite, onFavorite = toggleFavorite, onShare = { showInfo = false; sharing = true }) { showInfo = false }
@@ -530,9 +543,13 @@ private fun Hero(
 /** Round frosted button for the hero row. */
 @Composable
 private fun HeroButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, tint: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) {
+    val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     Box(
-        Modifier.size(50.dp).clip(CircleShape).background(frostFill(1.5f))
-            .border(0.7.dp, Color.White.copy(alpha = if (LocalIsDark.current) 0.14f else 0.6f), CircleShape)
+        Modifier.size(50.dp).clip(CircleShape).background(frostFill(if (extended) 1.65f else 1.5f))
+            .then(
+                if (extended) Modifier.extendedGlassRim(CircleShape)
+                else Modifier.border(0.7.dp, Color.White.copy(alpha = if (LocalIsDark.current) 0.14f else 0.6f), CircleShape),
+            )
             .clickable(onClickLabel = description, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, description, Modifier.size(24.dp), tint = tint) }
@@ -752,25 +769,19 @@ private fun TopSongsGrid(
                                         modifier = Modifier.weight(1f),
                                     )
                                 } else {
-                                    Text(
-                                        shown.album?.title ?: shown.artistText,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.weight(1f),
-                                    )
+                                    Spacer(Modifier.weight(1f))
                                 }
-                                if (!playCountText.isNullOrBlank()) {
-                                    Spacer(Modifier.width(8.dp))
+                                val rightText = playCountText?.takeIf { it.isNotBlank() } ?: shown.artistText
+                                if (rightText.isNotBlank()) {
+                                    if (!translatedTitle.isNullOrBlank()) Spacer(Modifier.width(8.dp))
                                     Text(
-                                        playCountText,
+                                        rightText,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         textAlign = TextAlign.End,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.widthIn(max = 124.dp),
+                                        modifier = Modifier.widthIn(max = if (!translatedTitle.isNullOrBlank()) 124.dp else 180.dp),
                                     )
                                 }
                             }

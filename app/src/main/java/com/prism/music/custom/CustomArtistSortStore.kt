@@ -131,16 +131,35 @@ object CustomArtistSortStore {
         return effectiveSortArtist(context, song).trim().lowercase()
     }
 
+    fun flushToDisk(context: Context) {
+        val appCtx = context.applicationContext
+        synchronized(lock) {
+            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (loaded) {
+                val editor = prefs.edit().clear()
+                for ((id, name) in songMap) {
+                    if (id.isNotBlank() && name.isNotBlank()) editor.putString(SONG_PREFIX + id, name)
+                }
+                for ((raw, name) in aliasMap) {
+                    if (raw.isNotBlank() && name.isNotBlank()) editor.putString(ALIAS_PREFIX + raw, name)
+                }
+                editor.commit()
+            } else {
+                prefs.edit().commit()
+            }
+        }
+    }
+
     fun setSongSortArtist(context: Context, songId: String, sortArtist: String) {
         ensureLoaded(context)
         val cleaned = sortArtist.trim()
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (cleaned.isEmpty()) {
             songMap.remove(songId)
-            prefs.edit().remove(SONG_PREFIX + songId).apply()
+            prefs.edit().remove(SONG_PREFIX + songId).commit()
         } else {
             songMap[songId] = cleaned
-            prefs.edit().putString(SONG_PREFIX + songId, cleaned).apply()
+            prefs.edit().putString(SONG_PREFIX + songId, cleaned).commit()
         }
         _version.value = _version.value + 1
     }
@@ -153,10 +172,10 @@ object CustomArtistSortStore {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (cleaned.isEmpty()) {
             aliasMap.remove(rawKey)
-            prefs.edit().remove(ALIAS_PREFIX + rawKey).apply()
+            prefs.edit().remove(ALIAS_PREFIX + rawKey).commit()
         } else {
             aliasMap[rawKey] = cleaned
-            prefs.edit().putString(ALIAS_PREFIX + rawKey, cleaned).apply()
+            prefs.edit().putString(ALIAS_PREFIX + rawKey, cleaned).commit()
         }
         _version.value = _version.value + 1
     }
@@ -178,7 +197,7 @@ object CustomArtistSortStore {
                 editor.remove(ALIAS_PREFIX + primaryKey)
             }
         }
-        editor.apply()
+        editor.commit()
         _version.value = _version.value + 1
     }
 

@@ -52,7 +52,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import com.prism.music.custom.CustomLiquidGlass.extendedGlassRim
+import com.prism.music.custom.LocalExtendedHazeState
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -826,7 +831,11 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
     val pull = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
 
     ArtworkAccent(palette) {
+        val pageHaze = remember { HazeState() }
+        val pageGlassOn = com.prism.music.custom.CustomLiquidGlass.shouldSampleBackdrop()
         Box(Modifier.fillMaxSize().onSizeChanged { with(density) { pageHeight = it.height.toDp(); pageWidth = it.width.toDp() } }) {
+            CompositionLocalProvider(LocalExtendedHazeState provides null) {
+            Box(Modifier.fillMaxSize().then(if (pageGlassOn) Modifier.hazeSource(pageHaze) else Modifier)) {
             FrostedBackdrop(frost, palette, heroHeight, heroScroll, parallax = if (hero) 0.5f else 0.35f, bleed = true)
             val header: @Composable () -> Unit = {
                 if (hero) HeroHeader(type, shown, art, { if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset else 0 }, heroHeight)
@@ -1028,11 +1037,14 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                 }
             } }
             }
+            }
+            }
 
             if (likedRefresh) androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
                 pull, likesSyncing, Modifier.align(Alignment.TopCenter).padding(top = statusTop + 60.dp),
             )
 
+            CompositionLocalProvider(LocalExtendedHazeState provides (if (pageGlassOn) pageHaze else null)) {
             // Long playlists get a slider on the right to jump through them (1.7.9, Reddit), saying which song it's at.
             if (!rearranging && !groupByGenre) com.prism.music.ui.components.FastScroller(
                 listState, Modifier.align(Alignment.CenterEnd).padding(top = statusTop + 60.dp, bottom = bottomPadding),
@@ -1062,6 +1074,7 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                 onShare = { sharing = true },
                 onMore = { pageMenu = true },
             )
+            }
         }
 
         // The page's ⋯ is the same sheet as a long press on its card (play, shuffle, play next, queue, DJ set), with
@@ -1280,6 +1293,7 @@ private fun Pill(icon: androidx.compose.ui.graphics.vector.ImageVector, label: S
     val bg = if (filled) scheme.onSurface else if (outlined) Color.Transparent else frostFill(1.6f)
     val fg = if (filled) scheme.surface else scheme.onSurface
     val pill = com.prism.music.ui.theme.LocalUi.current.button
+    val extendedGlass = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     Row(
         modifier.height(48.dp)
             .then(if (filled && enabled) Modifier.shadow(14.dp, pill, ambientColor = Color(0xFFFF4D5E).lit(), spotColor = Color(0xFF7C5CFF).lit()) else Modifier)
@@ -1287,6 +1301,7 @@ private fun Pill(icon: androidx.compose.ui.graphics.vector.ImageVector, label: S
             .then(
                 when {
                     outlined -> Modifier.border(1.5.dp, scheme.onSurface, pill)
+                    !primary && extendedGlass -> Modifier.extendedGlassRim(pill)
                     !primary -> Modifier.border(1.dp, com.prism.music.ui.components.glassEdge(), pill)
                     else -> Modifier
                 },
@@ -1421,7 +1436,9 @@ private fun HeaderDetails(page: CollectionPage, centred: Boolean, privacy: Strin
         }
         if (saved != null) {
             Row(
-                Modifier.padding(top = 10.dp).clip(RoundedCornerShape(50)).background(frostFill(1.4f)).clickable(onClick = onSaved)
+                Modifier.padding(top = 10.dp).clip(RoundedCornerShape(50)).background(frostFill(1.4f))
+                    .extendedGlassRim(RoundedCornerShape(50), active = saved)
+                    .clickable(onClick = onSaved)
                     .padding(horizontal = 14.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

@@ -50,6 +50,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -788,32 +790,55 @@ fun FullscreenVideoLyricsOverlay(
         textDirection = androidx.compose.ui.text.style.TextDirection.Content
     ).withLyricsFont()
 
-    Box(modifier = modifier, contentAlignment = Alignment.BottomCenter) {
+    val extendedGlass = com.prism.music.custom.CustomSettings.rememberExtendedLiquidGlass()
+    val useGlassPill = extendedGlass && (settings.liquidGlass || settings.frostedGlass)
+    val bubbleShape = RoundedCornerShape(12.dp)
+
+    Box(modifier = modifier.wrapContentSize(Alignment.BottomCenter), contentAlignment = Alignment.BottomCenter) {
         AnimatedContent(
             targetState = index to rawText,
             transitionSpec = {
-                (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
-                    slideInVertically(tween(260, easing = FastOutSlowInEasing)) { (it * 0.25f).toInt() }) togetherWith
-                    (fadeOut(tween(220, easing = FastOutSlowInEasing)) +
-                        slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { -(it * 0.25f).toInt() }) using
-                    SizeTransform(clip = false)
+                (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                    slideInVertically(tween(220, easing = FastOutSlowInEasing)) { (it * 0.22f).toInt() }) togetherWith
+                    (fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+                        slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { -(it * 0.22f).toInt() }) using
+                    SizeTransform(clip = false) { _, _ -> tween(180, easing = FastOutSlowInEasing) }
             },
             contentAlignment = Alignment.BottomCenter,
             label = "fullscreenVideoLyric",
         ) { (i, text) ->
             val line = lines.getOrNull(i)
             if (line == null || line.isGap || text.isBlank()) {
-                Spacer(Modifier.height(1.dp))
+                Spacer(Modifier.size(1.dp))
             } else {
                 val origForCompare = state.lines.getOrNull(i)?.text ?: text
                 val trans = if (showTranslation) translatedLine(customTranslation, i, origForCompare) else null
+                val pillBg = if (useGlassPill) Color.Black.copy(alpha = 0.48f) else Color.Black.copy(alpha = 0.58f)
+                val pillBorder = if (useGlassPill) {
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.34f),
+                            Color.White.copy(alpha = 0.10f),
+                            Color.White.copy(alpha = 0.22f),
+                        )
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.16f),
+                            Color.White.copy(alpha = 0.08f),
+                        )
+                    )
+                }
                 Column(
                     modifier = Modifier
-                        .widthIn(max = 640.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.Black.copy(alpha = 0.62f))
-                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-                        .padding(horizontal = 18.dp, vertical = 9.dp),
+                        .wrapContentWidth(Alignment.CenterHorizontally)
+                        .widthIn(max = 520.dp)
+                        .animateContentSize(tween(180, easing = FastOutSlowInEasing))
+                        .clip(bubbleShape)
+                        .background(pillBg)
+                        .border(if (useGlassPill) 0.9.dp else 0.75.dp, pillBorder, bubbleShape)
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     if (line.isWordSynced || !look.plainWhenLineTimed) {
@@ -823,6 +848,7 @@ fun FullscreenVideoLyricsOverlay(
                             style = origStyle,
                             look = look,
                             axis = null,
+                            modifier = Modifier.wrapContentWidth(),
                             maxLines = 2,
                             strip = true
                         )
@@ -833,7 +859,8 @@ fun FullscreenVideoLyricsOverlay(
                             color = Color.White,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.wrapContentWidth(),
                         )
                     }
 
@@ -842,14 +869,14 @@ fun FullscreenVideoLyricsOverlay(
                             text = trans,
                             style = origStyle.copy(
                                 fontSize = transFontSize,
-                                lineHeight = transFontSize * 1.32f,
+                                lineHeight = transFontSize * 1.28f,
                                 fontWeight = FontWeight.Medium,
                             ),
                             color = Color.White.copy(alpha = 0.88f),
                             textAlign = TextAlign.Center,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 3.dp)
+                            modifier = Modifier.wrapContentWidth().padding(top = 2.dp)
                         )
                     }
                 }

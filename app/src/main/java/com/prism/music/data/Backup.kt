@@ -22,7 +22,10 @@ import java.util.zip.ZipOutputStream
 /** The parts a backup can hold (1.7.8, #149: settings can be shared without your listening or your sign-in). */
 enum class BackupPart(val label: String, val detail: String) {
     SETTINGS(tr(R.string.settings_looks), tr(R.string.everything_you_ve_set_your_looks)),
-    CUSTOM("커스텀 기능 및 AI 캐시", "AI 번역·가사 해석·댓글 요약 캐시, 다이나믹 아일랜드·아이콘·정렬 등 커스텀 설정"),
+    CUSTOM(
+        "커스텀 기능 및 AI 캐시",
+        "정렬 아티스트명, 곡명 번역·직접 입력, 좋아요·재생수 캐시, AI 가사 번역·해석·댓글 요약, 플로팅 가사·리퀴드 글래스·아이콘·정렬 등 커스텀 설정",
+    ),
     LIBRARY(tr(R.string.library), tr(R.string.prism_playlists_folders_and_pins_starred)),
     HISTORY(tr(R.string.listening_history_replay), tr(R.string.what_you_ve_played_likes_replay)),
     ACCOUNTS(tr(R.string.accounts), tr(R.string.your_youtube_music_sign_in_and)),
@@ -67,6 +70,9 @@ class Backup(private val c: AppContainer) {
     suspend fun export(uri: Uri, parts: Set<BackupPart>) = withContext(Dispatchers.IO) {
         // Fold Room's write-ahead log into the main file so the copy is complete.
         runCatching { c.db.query(androidx.sqlite.db.SimpleSQLiteQuery("PRAGMA wal_checkpoint(FULL)")).close() }
+        if (BackupPart.CUSTOM in parts) {
+            runCatching { com.prism.music.custom.CustomBackupHelper.flushBeforeBackup(ctx) }
+        }
         val withDownloads = BackupPart.DOWNLOADS in parts
         val manifest = BackupManifest(
             format = FORMAT, app = ctx.packageName, versionCode = BuildConfig.VERSION_CODE, versionName = BuildConfig.VERSION_NAME,
@@ -105,7 +111,12 @@ class Backup(private val c: AppContainer) {
     }
 
     /** About how big a backup of [parts] would be, in bytes. */
-    suspend fun estimate(parts: Set<BackupPart>): Long = withContext(Dispatchers.IO) { filesToBackUp(parts).sumOf { it.length() } }
+    suspend fun estimate(parts: Set<BackupPart>): Long = withContext(Dispatchers.IO) {
+        if (BackupPart.CUSTOM in parts) {
+            runCatching { com.prism.music.custom.CustomBackupHelper.flushBeforeBackup(ctx) }
+        }
+        filesToBackUp(parts).sumOf { it.length() }
+    }
 
     private fun filesToBackUp(parts: Set<BackupPart>): List<File> = filesToBackUp(data, ctx.filesDir, parts)
 
@@ -252,7 +263,9 @@ class Backup(private val c: AppContainer) {
             File(data, "databases").listFiles()?.forEach { f ->
                 if ((BackupPart.HISTORY in parts && f.name.startsWith(DB)) || (BackupPart.DOWNLOADS in parts && f.name.startsWith(EXO_DB))) keep += f
             }
-            File(data, "shared_prefs").listFiles()?.forEach { f -> if (prefsPart(f.name.removeSuffix(".xml")) in parts) keep += f }
+            File(data, "shared_prefs").listFiles()?.forEach { f ->
+                if (f.isFile && f.name.endsWith(".xml") && prefsPart(f.name.removeSuffix(".xml")) in parts) keep += f
+            }
             filesDir.walkTopDown()
                 .onEnter { dir -> dir == filesDir || filePart(dir.relativeTo(filesDir).invariantSeparatorsPath.substringBefore('/')) in parts }
                 .filter { it.isFile && (it.parentFile != filesDir || filePart(it.name) in parts) }

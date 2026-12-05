@@ -23,6 +23,7 @@ object CustomSettings {
     private const val KEY_FS_VIDEO_TRANS_SCALE = "fs_video_trans_scale"
     private const val KEY_TITLE_TRANSLATION_ENABLED = "title_translation_enabled"
     private const val KEY_TITLE_TRANSLATION_SCALE = "title_translation_scale"
+    private const val KEY_EXTENDED_LIQUID_GLASS = "extended_liquid_glass"
 
     const val DEFAULT_STRIP_SCALE = 1.0f
     const val DEFAULT_STRIP_TRANS_SCALE = 0.85f
@@ -41,6 +42,7 @@ object CustomSettings {
     private var _fsVideoTransScaleFlow: MutableStateFlow<Float>? = null
     private var _titleTranslationFlow: MutableStateFlow<Boolean>? = null
     private var _titleTranslationScaleFlow: MutableStateFlow<Float>? = null
+    private var _extendedLiquidGlassFlow: MutableStateFlow<Boolean>? = null
 
     private fun getTranslationFlow(context: Context): MutableStateFlow<Boolean> {
         return _stripTranslationFlow ?: synchronized(this) {
@@ -118,6 +120,14 @@ object CustomSettings {
         return _titleTranslationScaleFlow ?: synchronized(this) {
             _titleTranslationScaleFlow ?: MutableStateFlow(getTitleTranslationScale(context)).also {
                 _titleTranslationScaleFlow = it
+            }
+        }
+    }
+
+    private fun getExtendedLiquidGlassFlow(context: Context): MutableStateFlow<Boolean> {
+        return _extendedLiquidGlassFlow ?: synchronized(this) {
+            _extendedLiquidGlassFlow ?: MutableStateFlow(isExtendedLiquidGlassEnabled(context)).also {
+                _extendedLiquidGlassFlow = it
             }
         }
     }
@@ -235,6 +245,17 @@ object CustomSettings {
         getTitleTranslationScaleFlow(context).value = clamped
     }
 
+    fun isExtendedLiquidGlassEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_EXTENDED_LIQUID_GLASS, true)
+    }
+
+    fun setExtendedLiquidGlassEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_EXTENDED_LIQUID_GLASS, enabled).commit()
+        getExtendedLiquidGlassFlow(context).value = enabled
+    }
+
     fun reload(context: Context) {
         _stripTranslationFlow?.value = isStripTranslationEnabled(context)
         _stripLyricsScaleFlow?.value = getStripLyricsScale(context)
@@ -246,6 +267,7 @@ object CustomSettings {
         _fsVideoTransScaleFlow?.value = getFullscreenVideoTransScale(context)
         _titleTranslationFlow?.value = isTitleTranslationEnabled(context)
         _titleTranslationScaleFlow?.value = getTitleTranslationScale(context)
+        _extendedLiquidGlassFlow?.value = isExtendedLiquidGlassEnabled(context)
     }
 
     @Composable
@@ -324,6 +346,14 @@ object CustomSettings {
     fun rememberTitleTranslationScale(): Float {
         val context = LocalContext.current
         val flow = remember(context) { getTitleTranslationScaleFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberExtendedLiquidGlass(): Boolean {
+        val context = LocalContext.current
+        val flow = remember(context) { getExtendedLiquidGlassFlow(context) }
         val state by flow.collectAsState()
         return state
     }

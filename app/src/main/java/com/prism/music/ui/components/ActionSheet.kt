@@ -31,6 +31,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
+import com.prism.music.custom.CustomLiquidGlass.extendedGlassRim
+import com.prism.music.custom.LocalExtendedHazeState
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -99,9 +104,18 @@ fun ActionSheet(
             contentColor = scheme.onSurface,
             dragHandle = null,
         ) { close ->
+            val sheetHaze = remember { HazeState() }
+            val sheetGlassOn = frosted && com.prism.music.custom.CustomLiquidGlass.shouldSampleBackdrop()
             Box {
-                if (frosted) FrostedBackdrop(frost, palette, 200.dp, { 0f }, Modifier.matchParentSize(), parallax = 0f)
-                CompositionLocalProvider(LocalFrosted provides frosted) {
+                if (frosted) FrostedBackdrop(
+                    frost, palette, 200.dp, { 0f },
+                    Modifier.matchParentSize().then(if (sheetGlassOn) Modifier.hazeSource(sheetHaze) else Modifier),
+                    parallax = 0f,
+                )
+                CompositionLocalProvider(
+                    LocalFrosted provides frosted,
+                    LocalExtendedHazeState provides (if (sheetGlassOn) sheetHaze else null),
+                ) {
                     // Never the whole screen tall: a menu that reached the top (the player's, with an animated cover's two
                     // extra rows) didn't follow the finger when pulled down, and stuck. Longer menus scroll inside.
                     val maxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.86f
@@ -163,11 +177,22 @@ fun ActionHeader(
 @Composable
 fun SheetIconButton(icon: ImageVector, description: String, active: Boolean = false, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Box(
-        Modifier.padding(start = 6.dp).size(42.dp).clip(CircleShape).background(glassFill(1.4f)).border(1.dp, glassEdge(), CircleShape)
-            .clickable(onClickLabel = description, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { Icon(icon, description, Modifier.size(21.dp), tint = if (active) scheme.onSurface else scheme.onSurfaceVariant) }
+    if (com.prism.music.custom.CustomLiquidGlass.isHazeReady()) {
+        com.prism.music.custom.CustomLiquidGlass.SurfaceGlassBox(
+            modifier = Modifier.padding(start = 6.dp).size(42.dp).clip(CircleShape).clickable(onClickLabel = description, onClick = onClick),
+            shape = CircleShape,
+            elevation = 4.dp,
+            active = active,
+        ) { Icon(icon, description, Modifier.size(21.dp), tint = if (active) scheme.onSurface else scheme.onSurfaceVariant) }
+    } else {
+        val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+        Box(
+            Modifier.padding(start = 6.dp).size(42.dp).clip(CircleShape).background(glassFill(1.4f))
+                .then(if (extended) Modifier.extendedGlassRim(CircleShape, active = active) else Modifier.border(1.dp, glassEdge(), CircleShape))
+                .clickable(onClickLabel = description, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, description, Modifier.size(21.dp), tint = if (active) scheme.onSurface else scheme.onSurfaceVariant) }
+    }
 }
 
 /**
@@ -211,10 +236,28 @@ fun ActionGroup(title: String?, items: List<ActionItem>, onPick: (ActionItem) ->
     val ui = LocalUi.current
     Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp)) {
         if (title != null) Eyebrow(title, Modifier.padding(start = 8.dp, bottom = 8.dp))
-        Column(Modifier.fillMaxWidth().pane(ui.card)) {
-            items.forEachIndexed { i, a ->
-                if (i > 0) HorizontalDivider(Modifier.padding(start = 54.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f))
-                ActionRow(a) { onPick(a) }
+        if (com.prism.music.custom.CustomLiquidGlass.isHazeReady()) {
+            val cardShape = ui.card as? androidx.compose.foundation.shape.RoundedCornerShape
+                ?: androidx.compose.foundation.shape.RoundedCornerShape(22.dp)
+            com.prism.music.custom.CustomLiquidGlass.SurfaceGlassBox(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardShape,
+                elevation = 4.dp,
+                contentAlignment = Alignment.TopStart,
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    items.forEachIndexed { i, a ->
+                        if (i > 0) HorizontalDivider(Modifier.padding(start = 54.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f))
+                        ActionRow(a) { onPick(a) }
+                    }
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxWidth().pane(ui.card).extendedGlassRim(ui.card)) {
+                items.forEachIndexed { i, a ->
+                    if (i > 0) HorizontalDivider(Modifier.padding(start = 54.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f))
+                    ActionRow(a) { onPick(a) }
+                }
             }
         }
     }

@@ -997,11 +997,7 @@ fun PlayerActionRow(
     // In one glass capsule (1.7), or (1.7.8, #155) as separate buttons spread across the row, as Prism 1.6 had them.
     val pill = settings.view.buttonsPill
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Row(
-            if (pill) Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.10f)).border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape).padding(5.dp)
-            else Modifier.fillMaxWidth(),
-            horizontalArrangement = if (pill) Arrangement.spacedBy(4.dp) else Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
-        ) {
+        val actionContent: @Composable () -> Unit = {
             AnimatedContent(
                 queueOpen,
                 transitionSpec = {
@@ -1033,6 +1029,26 @@ fun PlayerActionRow(
                     for (b in chosen) PlayerButtonGlyph(b, glyph, lyricsOpen, videoMode, videoAvailable, videoLoading, onToggleLyrics, onToggleQueue, onVideoMode, onButton)
                 }
             }
+        }
+        if (pill) {
+            com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+                shape = CircleShape,
+                elevation = 8.dp,
+                fallbackBg = Color.White.copy(alpha = 0.10f),
+                fallbackBorder = Color.White.copy(alpha = 0.16f),
+            ) {
+                Row(
+                    Modifier.padding(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { actionContent() }
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) { actionContent() }
         }
     }
 }
@@ -1243,10 +1259,14 @@ private fun BottomGlyph(icon: ImageVector, description: String, highlighted: Boo
 fun CircleGlyph(icon: ImageVector, description: String, active: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val ink by animateFloatAsState(if (active) 1f else 0.8f, label = "glyphInk")
     val haptics = rememberHaptics()
-    Box(
-        modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = if (active) 0.22f else 0.13f)).border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+    com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+        modifier = modifier.size(40.dp)
             .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = description) { haptics.click(); onClick() },
-        contentAlignment = Alignment.Center,
+        shape = CircleShape,
+        active = active,
+        elevation = 6.dp,
+        fallbackBg = Color.White.copy(alpha = if (active) 0.22f else 0.13f),
+        fallbackBorder = Color.White.copy(alpha = 0.16f),
     ) {
         Crossfade(icon, animationSpec = tween(180), label = "glyph") { Icon(it, description, tint = Color.White.copy(alpha = ink), modifier = Modifier.size(20.dp)) }
     }
@@ -1695,16 +1715,6 @@ fun qualityText(stats: com.prism.music.playback.NerdStats): String {
 /** Quality badge between the timestamps; tap for the full stats panel. */
 @Composable
 fun QualityLabel(modifier: Modifier = Modifier, selected: Boolean = false, onClick: () -> Unit) {
-    val stats by LocalContainer.current.nerdStats.collectAsState()
-    if (stats.source == "Downloaded") return
-    val text = qualityText(stats)
-    if (text.isBlank()) return
-    Text(
-        text,
-        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-        color = Color.White.copy(alpha = if (selected) 0.95f else 0.55f),
-        modifier = modifier.clip(CircleShape)
-            .background(Color.White.copy(alpha = if (selected) 0.14f else 0f))
-            .clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 2.dp),
-    )
+    // 사용자 요청: 재생 화면 진행바 아래의 오디오 코덱/비트레이트(Opus 254 kbps 등) 표기를 숨깁니다.
+    return
 }

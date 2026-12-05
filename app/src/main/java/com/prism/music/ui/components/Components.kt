@@ -326,16 +326,16 @@ fun SongRowLayout(
                 },
                 color = if (playing && pageMark != null) pageMark else scheme.onSurface,
             )
-            if (!translatedTitle.isNullOrBlank()) {
-                val listTransSize = (12.5f * titleTransScale.coerceIn(0.75f, 1.35f)).sp
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 1.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val mark = Modifier.size(13.dp).padding(end = 3.dp)
-                    if (song.explicit) Icon(PrismIcons.Explicit, tr(R.string.explicit), mark, tint = scheme.ink3)
-                    if (liked) Icon(PrismIcons.HeartFilled, tr(R.string.liked), mark, tint = scheme.ink3)
-                    if (videoSaved) Icon(PrismIcons.Video, tr(R.string.video_saved), mark, tint = scheme.ink3)
+            Row(
+                Modifier.fillMaxWidth().padding(top = 1.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val mark = Modifier.size(13.dp).padding(end = 3.dp)
+                if (song.explicit) Icon(PrismIcons.Explicit, tr(R.string.explicit), mark, tint = scheme.ink3)
+                if (liked) Icon(PrismIcons.HeartFilled, tr(R.string.liked), mark, tint = scheme.ink3)
+                if (videoSaved) Icon(PrismIcons.Video, tr(R.string.video_saved), mark, tint = scheme.ink3)
+                if (!translatedTitle.isNullOrBlank()) {
+                    val listTransSize = (12.5f * titleTransScale.coerceIn(0.75f, 1.35f)).sp
                     Text(
                         translatedTitle,
                         maxLines = 1,
@@ -348,59 +348,30 @@ fun SongRowLayout(
                         color = scheme.onSurface.copy(alpha = 0.78f),
                         modifier = Modifier.weight(1f),
                     )
-                    val rightLabel = rightOverride?.takeIf { it.isNotBlank() } ?: listOfNotNull(
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                val rightLabel = when {
+                    !rightOverride.isNullOrBlank() -> rightOverride
+                    !translatedTitle.isNullOrBlank() -> listOfNotNull(
                         song.artistText.takeIf { it.isNotBlank() },
                         trailingInfo,
                     ).joinToString(" · ")
-                    if (rightLabel.isNotBlank()) {
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            rightLabel,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.End,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                            modifier = Modifier.widthIn(max = 128.dp),
-                        )
-                    }
+                    else -> listOfNotNull(
+                        song.artistText.takeIf { it.isNotBlank() },
+                        trailingInfo ?: song.album?.title?.takeIf { showAlbum },
+                    ).joinToString(" · ")
                 }
-            } else if (!rightOverride.isNullOrBlank()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 1.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val mark = Modifier.size(13.dp).padding(end = 3.dp)
-                    if (song.explicit) Icon(PrismIcons.Explicit, tr(R.string.explicit), mark, tint = scheme.ink3)
-                    if (liked) Icon(PrismIcons.HeartFilled, tr(R.string.liked), mark, tint = scheme.ink3)
-                    if (videoSaved) Icon(PrismIcons.Video, tr(R.string.video_saved), mark, tint = scheme.ink3)
+                if (rightLabel.isNotBlank()) {
+                    if (!translatedTitle.isNullOrBlank()) Spacer(Modifier.width(8.dp))
                     Text(
-                        song.album?.title?.takeIf { showAlbum } ?: song.artistText,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        rightOverride,
+                        rightLabel,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.End,
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
-                        modifier = Modifier.widthIn(max = 128.dp),
-                    )
-                }
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val mark = Modifier.size(13.dp).padding(end = 3.dp)
-                    if (song.explicit) Icon(PrismIcons.Explicit, tr(R.string.explicit), mark, tint = scheme.ink3)
-                    if (liked) Icon(PrismIcons.HeartFilled, tr(R.string.liked), mark, tint = scheme.ink3)
-                    if (videoSaved) Icon(PrismIcons.Video, tr(R.string.video_saved), mark, tint = scheme.ink3)
-                    Text(
-                        listOfNotNull(song.artistText, trailingInfo ?: song.album?.title?.takeIf { showAlbum }).joinToString(" · "),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                        modifier = Modifier.widthIn(max = if (!translatedTitle.isNullOrBlank()) 128.dp else 220.dp),
                     )
                 }
             }
@@ -647,9 +618,14 @@ fun SearchField(query: String, hint: String, onChange: (String) -> Unit, modifie
     val scheme = MaterialTheme.colorScheme
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     // A glass pill (or the page's [container] fill).
+    val extendedGlass = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     Row(
         modifier.fillMaxWidth().height(48.dp).clip(CircleShape)
-            .background(if (container != Color.Unspecified) container else glassFill(1.4f)).border(1.dp, glassEdge(), CircleShape)
+            .background(if (container != Color.Unspecified) container else glassFill(1.4f))
+            .then(
+                if (extendedGlass) Modifier.border(0.9.dp, com.prism.music.custom.CustomLiquidGlass.specularRimBrush(), CircleShape)
+                else Modifier.border(1.dp, glassEdge(), CircleShape),
+            )
             .padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

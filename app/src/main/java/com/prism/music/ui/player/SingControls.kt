@@ -164,29 +164,34 @@ fun LyricsButtonsRow(
 private fun LyricsRetranslateButton(onClick: () -> Unit) {
     val shape = LocalUi.current.button
     val haptics = rememberHaptics()
-    Row(
-        Modifier
+    com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+        modifier = Modifier
             .height(SING_BUTTON)
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.12f))
-            .border(1.dp, Color.White.copy(alpha = 0.20f), shape)
-            .clickable(onClickLabel = "AI 가사 다시 번역") { haptics.tick(); onClick() }
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+            .clickable(onClickLabel = "AI 가사 다시 번역") { haptics.tick(); onClick() },
+        shape = shape,
+        elevation = 6.dp,
+        fallbackBg = Color.White.copy(alpha = 0.12f),
+        fallbackBorder = Color.White.copy(alpha = 0.20f),
     ) {
-        Icon(
-            imageVector = PrismIcons.Refresh,
-            contentDescription = null,
-            tint = Color.White.copy(alpha = 0.92f),
-            modifier = Modifier.size(16.dp),
-        )
-        Text(
-            text = "다시 번역",
-            style = MaterialTheme.typography.labelLarge,
-            color = Color.White.copy(alpha = 0.92f),
-            maxLines = 1,
-        )
+        Row(
+            Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                imageVector = PrismIcons.Refresh,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.92f),
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = "다시 번역",
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White.copy(alpha = 0.92f),
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -194,29 +199,34 @@ private fun LyricsRetranslateButton(onClick: () -> Unit) {
 private fun LyricsAnalyzeButton(onClick: () -> Unit) {
     val shape = LocalUi.current.button
     val haptics = rememberHaptics()
-    Row(
-        Modifier
+    com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+        modifier = Modifier
             .height(SING_BUTTON)
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.12f))
-            .border(1.dp, Color.White.copy(alpha = 0.20f), shape)
-            .clickable(onClickLabel = "AI 노래 해석") { haptics.tick(); onClick() }
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+            .clickable(onClickLabel = "AI 노래 해석") { haptics.tick(); onClick() },
+        shape = shape,
+        elevation = 6.dp,
+        fallbackBg = Color.White.copy(alpha = 0.12f),
+        fallbackBorder = Color.White.copy(alpha = 0.20f),
     ) {
-        Icon(
-            imageVector = com.prism.music.custom.CustomCommentIcons.Sparkle,
-            contentDescription = null,
-            tint = Color.White.copy(alpha = 0.92f),
-            modifier = Modifier.size(16.dp),
-        )
-        Text(
-            text = "해석",
-            style = MaterialTheme.typography.labelLarge,
-            color = Color.White.copy(alpha = 0.92f),
-            maxLines = 1,
-        )
+        Row(
+            Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                imageVector = com.prism.music.custom.CustomCommentIcons.Sparkle,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.92f),
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = "해석",
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White.copy(alpha = 0.92f),
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -229,34 +239,41 @@ fun LyricsSourceButton(state: LyricsState, onClick: () -> Unit, modifier: Modifi
     val shape = LocalUi.current.button
     val haptics = rememberHaptics()
     val lyrics = state.lyrics
-    Row(
-        modifier.height(SING_BUTTON).clip(shape)
-            .background(Color.White.copy(alpha = 0.10f))
-            .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
+    com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+        modifier = modifier
+            .height(SING_BUTTON)
+            .clip(shape)
             .clickable(onClickLabel = tr(R.string.change_lyrics_source)) { haptics.tick(); onClick() }
-            .testTag("lyricsSourceButton")
-            .padding(start = 12.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .testTag("lyricsSourceButton"),
+        shape = shape,
+        elevation = 6.dp,
+        fallbackBg = Color.White.copy(alpha = 0.10f),
+        fallbackBorder = Color.White.copy(alpha = 0.16f),
     ) {
-        if (state.loading) com.prism.music.ui.components.PrismSpinner(Modifier.size(16.dp), stroke = 2.dp)
-        else Icon(PrismIcons.Lyrics, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(
-            when {
-                state.loading -> tr(R.string.looking_for_lyrics)
-                lyrics == null -> tr(R.string.no_lyrics_found)
-                else -> lyrics.source.label
-            },
-            style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.85f),
-            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-        )
-        // Timed word by word (" · Karaoke"), quieter than the source. Android drops the string's leading space, so the
-        // gap is padding (it read "LyricsPlus· Karaoke" on the phone).
-        if (lyrics?.wordSynced == true && !state.loading) Text(
-            tr(R.string.karaoke).trimStart(), style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.55f),
-            maxLines = 1, modifier = Modifier.padding(start = 5.dp),
-        )
-        Icon(PrismIcons.ChevronDown, null, Modifier.padding(start = 4.dp).size(16.dp), tint = Color.White.copy(alpha = 0.5f))
+        Row(
+            Modifier.padding(start = 12.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (state.loading) com.prism.music.ui.components.PrismSpinner(Modifier.size(16.dp), stroke = 2.dp)
+            else Icon(PrismIcons.Lyrics, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                when {
+                    state.loading -> tr(R.string.looking_for_lyrics)
+                    lyrics == null -> tr(R.string.no_lyrics_found)
+                    else -> lyrics.source.label
+                },
+                style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.85f),
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+            )
+            // Timed word by word (" · Karaoke"), quieter than the source. Android drops the string's leading space, so the
+            // gap is padding (it read "LyricsPlus· Karaoke" on the phone).
+            if (lyrics?.wordSynced == true && !state.loading) Text(
+                tr(R.string.karaoke).trimStart(), style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.55f),
+                maxLines = 1, modifier = Modifier.padding(start = 5.dp),
+            )
+            Icon(PrismIcons.ChevronDown, null, Modifier.padding(start = 4.dp).size(16.dp), tint = Color.White.copy(alpha = 0.5f))
+        }
     }
 }
 

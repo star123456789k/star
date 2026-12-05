@@ -314,20 +314,28 @@ private fun WideCover(
 @Composable
 private fun PaneTabs(pane: PlayerPane, onPane: (PlayerPane) -> Unit, modifier: Modifier) {
     val haptics = rememberHaptics()
-    Row(modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.10f)).border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(50)).padding(3.dp)) {
-        PlayerPane.entries.forEach { p ->
-            val on = p == pane
-            Box(
-                Modifier.clip(RoundedCornerShape(50))
-                    .background(if (on) Color.White.copy(alpha = 0.18f) else Color.Transparent)
-                    .then(if (on) Modifier.border(1.2.dp, com.prism.music.ui.theme.PrismTokens.spectrum, RoundedCornerShape(50)) else Modifier)
-                    .clickable(onClickLabel = p.label) { haptics.tick(); onPane(p) }
-                    .padding(horizontal = 16.dp, vertical = 7.dp),
-            ) {
-                Text(
-                    p.label, color = Color.White.copy(alpha = if (on) 1f else 0.65f),
-                    style = MaterialTheme.typography.labelLarge,
-                )
+    com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+        modifier = modifier,
+        shape = RoundedCornerShape(50),
+        elevation = 8.dp,
+        fallbackBg = Color.White.copy(alpha = 0.10f),
+        fallbackBorder = Color.White.copy(alpha = 0.16f),
+    ) {
+        Row(Modifier.padding(3.dp)) {
+            PlayerPane.entries.forEach { p ->
+                val on = p == pane
+                Box(
+                    Modifier.clip(RoundedCornerShape(50))
+                        .background(if (on) Color.White.copy(alpha = 0.18f) else Color.Transparent)
+                        .then(if (on) Modifier.border(1.2.dp, com.prism.music.ui.theme.PrismTokens.spectrum, RoundedCornerShape(50)) else Modifier)
+                        .clickable(onClickLabel = p.label) { haptics.tick(); onPane(p) }
+                        .padding(horizontal = 16.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        p.label, color = Color.White.copy(alpha = if (on) 1f else 0.65f),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
             }
         }
     }
@@ -360,30 +368,40 @@ internal fun PlayerCredits(song: Song, onMore: () -> Unit, onCollapse: () -> Uni
         val linked = com.prism.music.ui.components.openableArtists(shown)
         var pickArtist by remember(shown.id) { mutableStateOf(false) }
         val showTranslatedLine = settings.shows(PlayerPart.TITLE) && !translatedTitle.isNullOrBlank()
-        if (showTranslatedLine) {
+        if (showTranslatedLine || settings.shows(PlayerPart.ARTIST)) {
             val transSize = (14f * titleTransScale).sp
             Row(
                 Modifier.fillMaxWidth().padding(top = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PlayerMarquee(
-                    translatedTitle!!,
-                    MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = transSize,
-                        lineHeight = transSize * 1.28f,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    Color.White.copy(alpha = 0.86f),
-                    scrolls,
-                    Modifier.weight(1f),
-                    delayMs = 4500,
-                )
+                if (showTranslatedLine) {
+                    PlayerMarquee(
+                        translatedTitle!!,
+                        MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = transSize,
+                            lineHeight = transSize * 1.28f,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        Color.White.copy(alpha = 0.86f),
+                        scrolls,
+                        Modifier.weight(1f),
+                        delayMs = 4500,
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
                 if (settings.shows(PlayerPart.ARTIST)) {
-                    Spacer(Modifier.width(12.dp))
-                    Box(Modifier.widthIn(max = 150.dp)) {
+                    if (showTranslatedLine) Spacer(Modifier.width(12.dp))
+                    Box(Modifier.widthIn(max = if (showTranslatedLine) 150.dp else 260.dp)) {
                         PlayerMarquee(
+                            // #289: each name its own link, if asked for.
                             artistLinkText(shown.artistText, linked, settings.view.artistLinks) { a -> onCollapse(); nav.go(Routes.artist(a)) },
-                            MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.W500, fontSize = 15.sp, lineHeight = 20.sp, textAlign = TextAlign.End),
+                            MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = FontWeight.W500,
+                                fontSize = if (showTranslatedLine) 15.sp else 17.sp,
+                                lineHeight = if (showTranslatedLine) 20.sp else 22.sp,
+                                textAlign = TextAlign.End,
+                            ),
                             Color.White.copy(alpha = 0.62f), scrolls,
                             Modifier.combinedClickable(enabled = linked.isNotEmpty() || menuHeld != null, onLongClick = menuHeld) {
                                 if (linked.size > 1) pickArtist = true else linked.firstOrNull()?.let { onCollapse(); nav.go(Routes.artist(it)) }
@@ -395,24 +413,6 @@ internal fun PlayerCredits(song: Song, onMore: () -> Unit, onCollapse: () -> Uni
                                 DropdownMenuItem({ Text(a.name) }, { pickArtist = false; onCollapse(); nav.go(Routes.artist(a)) }, leadingIcon = { Icon(PrismIcons.Person, null) })
                             }
                         }
-                    }
-                }
-            }
-        } else if (settings.shows(PlayerPart.ARTIST)) {
-            Box {
-                PlayerMarquee(
-                    // #289: each name its own link, if asked for.
-                    artistLinkText(shown.artistText, linked, settings.view.artistLinks) { a -> onCollapse(); nav.go(Routes.artist(a)) },
-                    MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.W500, fontSize = 17.sp, lineHeight = 22.sp),
-                    Color.White.copy(alpha = 0.6f), scrolls,
-                    Modifier.combinedClickable(enabled = linked.isNotEmpty() || menuHeld != null, onLongClick = menuHeld) {
-                        if (linked.size > 1) pickArtist = true else linked.firstOrNull()?.let { onCollapse(); nav.go(Routes.artist(it)) }
-                    },
-                    delayMs = 5500,
-                )
-                DropdownMenu(pickArtist, { pickArtist = false }) {
-                    linked.forEach { a ->
-                        DropdownMenuItem({ Text(a.name) }, { pickArtist = false; onCollapse(); nav.go(Routes.artist(a)) }, leadingIcon = { Icon(PrismIcons.Person, null) })
                     }
                 }
             }

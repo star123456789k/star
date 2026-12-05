@@ -1,6 +1,9 @@
 package com.prism.music.ui.player
 
 import com.prism.music.tr
+import com.prism.music.custom.CustomLiquidGlass.extendedGlassRim
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import com.prism.music.data.prefs.CanvasPrefs
 import com.prism.music.ui.theme.PrismIcons
 import com.prism.music.data.prefs.PlayerPart
@@ -933,6 +936,9 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
             .onPreviewKeyEvent { canvasTouches.tryEmit(Unit); false },
     ) {
         // ------------------------------------------------ Backdrop
+        val playerHaze = remember { HazeState() }
+        val playerGlassOn = com.prism.music.custom.CustomLiquidGlass.shouldSampleBackdrop()
+        Box(Modifier.fillMaxSize().then(if (playerGlassOn) Modifier.hazeSource(playerHaze) else Modifier)) {
         when (settings.player.background) {
             com.prism.music.data.prefs.PlayerBackground.MESH -> {
                 if (fullBlur < 1f) ArtworkMeshBackdrop(
@@ -1059,6 +1065,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         }
         // Status-bar scrim (none on the White background, whose status bar has dark icons)
         if (!inkLight) Box(Modifier.fillMaxWidth().height(statusTop + DISMISS_STRIP).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.32f), Color.Transparent))))
+        }
 
         val dismissGesture = Modifier.pointerInput(Unit) {
             detectVerticalDragGestures(
@@ -1163,6 +1170,9 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         // next and previous are a swipe away there too. The lyrics' own list is below it and keeps its scrolling.
         val titleSwipe = sideSwipe(panelOpen = !(lyricsOpen && !queueOpen && !statsOpen))
 
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.prism.music.custom.LocalExtendedHazeState provides (if (playerGlassOn) playerHaze else null),
+        ) {
         if (wide) WidePlayerContent(
             song, isPlaying, buffering, position, hasNext, hasPrevious, videoMode, videoAvailable, lyricsState, covered,
             canvas, canvasSaved, artRequest, volume,
@@ -1437,7 +1447,12 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                             old = {
                                 val before = com.prism.music.data.SongVersions.shownOf(titleFrom!!.first)
                                 if (inHeader(PlayerPart.TITLE)) PlayerMarquee(before.title, titleStyle, Color.White, false)
-                                if (inHeader(PlayerPart.ARTIST)) PlayerMarquee(before.artistText, artistStyle, Color.White.copy(alpha = 0.6f), false)
+                                if (inHeader(PlayerPart.ARTIST)) {
+                                    Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Spacer(Modifier.weight(1f))
+                                        PlayerMarquee(before.artistText, artistStyle.copy(textAlign = TextAlign.End), Color.White.copy(alpha = 0.6f), false)
+                                    }
+                                }
                             },
                         ) {
                             // With the ⋯ button hidden (1.8.0), a long press on the title or the artist opens the menu.
@@ -1457,34 +1472,48 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                             val linked = com.prism.music.ui.components.openableArtists(song)
                             var pickArtist by remember(song.id) { mutableStateOf(false) }
                             val showTranslatedLine = inHeader(PlayerPart.TITLE) && !translatedTitle.isNullOrBlank()
-                            if (showTranslatedLine) {
+                            if (showTranslatedLine || inHeader(PlayerPart.ARTIST)) {
                                 val transSize = (14f * titleTransScale).sp
                                 val pairedArtistSize = minOf(artistStyle.fontSize.value, 15f).sp
                                 Row(
                                     Modifier.fillMaxWidth().padding(top = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    PlayerMarquee(
-                                        translatedTitle!!,
-                                        MaterialTheme.typography.bodyMedium.copy(
-                                            fontSize = transSize,
-                                            lineHeight = transSize * 1.28f,
-                                            fontWeight = FontWeight.Medium,
-                                        ),
-                                        Color.White.copy(alpha = 0.86f),
-                                        scrolls,
-                                        Modifier.weight(1f),
-                                        delayMs = 4500,
-                                    )
+                                    if (showTranslatedLine) {
+                                        PlayerMarquee(
+                                            translatedTitle!!,
+                                            MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = transSize,
+                                                lineHeight = transSize * 1.28f,
+                                                fontWeight = FontWeight.Medium,
+                                            ),
+                                            Color.White.copy(alpha = 0.86f),
+                                            scrolls,
+                                            Modifier.weight(1f),
+                                            delayMs = 4500,
+                                        )
+                                    } else {
+                                        Spacer(Modifier.weight(1f))
+                                    }
                                     if (inHeader(PlayerPart.ARTIST)) {
-                                        Spacer(Modifier.width(12.dp))
-                                        Box(Modifier.widthIn(max = if (collapsePastHalf) 110.dp else 150.dp)) {
+                                        if (showTranslatedLine) Spacer(Modifier.width(12.dp))
+                                        Box(
+                                            Modifier.widthIn(
+                                                max = when {
+                                                    showTranslatedLine && collapsePastHalf -> 110.dp
+                                                    showTranslatedLine -> 150.dp
+                                                    collapsePastHalf -> 180.dp
+                                                    else -> 260.dp
+                                                },
+                                            ),
+                                        ) {
+                                            // #289 (1.8.1): each name its own link, if asked for; a tap between them still asks.
                                             val artistLine = artistLinkText(song.artistText, linked, settings.view.artistLinks) { a -> onCollapse(); nav.go(Routes.artist(a)) }
                                             PlayerMarquee(
                                                 artistLine,
                                                 artistStyle.copy(
-                                                    fontSize = pairedArtistSize,
-                                                    lineHeight = pairedArtistSize * 1.28f,
+                                                    fontSize = if (showTranslatedLine) pairedArtistSize else artistStyle.fontSize,
+                                                    lineHeight = if (showTranslatedLine) pairedArtistSize * 1.28f else artistStyle.lineHeight,
                                                     textAlign = TextAlign.End,
                                                 ),
                                                 Color.White.copy(alpha = 0.62f),
@@ -1502,26 +1531,6 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                                     )
                                                 }
                                             }
-                                        }
-                                    }
-                                }
-                            } else if (inHeader(PlayerPart.ARTIST)) {
-                                Box {
-                                    // #289 (1.8.1): each name its own link, if asked for; a tap between them still asks.
-                                    val artistLine = artistLinkText(song.artistText, linked, settings.view.artistLinks) { a -> onCollapse(); nav.go(Routes.artist(a)) }
-                                    PlayerMarquee(
-                                        artistLine, artistStyle, Color.White.copy(alpha = 0.6f), scrolls,
-                                        Modifier.testTag("playerArtist").combinedClickable(enabled = linked.isNotEmpty() || menuHeld != null, onLongClick = menuHeld) {
-                                            if (linked.size > 1) pickArtist = true else linked.firstOrNull()?.let { onCollapse(); nav.go(Routes.artist(it)) }
-                                        },
-                                        delayMs = 5500,
-                                    )
-                                    DropdownMenu(pickArtist, { pickArtist = false }) {
-                                        linked.forEach { a ->
-                                            DropdownMenuItem(
-                                                { Text(a.name) }, { pickArtist = false; onCollapse(); nav.go(Routes.artist(a)) },
-                                                leadingIcon = { Icon(PrismIcons.Person, null) },
-                                            )
                                         }
                                     }
                                 }
@@ -1761,6 +1770,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         )
         // #250 on Android 15 and later, where a window's navigation bar color isn't drawn: the band is the player's own.
         if (drawsNavBand(android.os.Build.VERSION.SDK_INT, navBand)) PlayerNavBand(inkLight, Modifier.align(Alignment.BottomCenter))
+        }
     }
     }
 
@@ -1813,9 +1823,12 @@ internal fun AppearanceBackdrop(show: Float) {
 
 @Composable
 private fun VideoChip(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
-    Box(
-        Modifier.size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+    com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+        modifier = Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onClick),
+        shape = CircleShape,
+        elevation = 6.dp,
+        fallbackBg = Color.Black.copy(alpha = 0.45f),
+        fallbackBorder = Color.White.copy(alpha = 0.16f),
     ) { Icon(icon, description, tint = Color.White, modifier = Modifier.size(20.dp)) }
 }
 
@@ -1877,11 +1890,8 @@ private fun FullscreenVideo(
     val isPlaying by pc.isPlaying.collectAsState()
     var controls by remember { mutableStateOf(true) }
     var controlsTick by remember { mutableIntStateOf(0) }
-    var showVideoSizePanel by remember { mutableStateOf(false) }
     val showVideoLyrics = com.prism.music.custom.CustomSettings.rememberFullscreenVideoLyricsEnabled()
     val showVideoTranslation = com.prism.music.custom.CustomSettings.rememberFullscreenVideoTranslationEnabled()
-    val fsOrigScale = com.prism.music.custom.CustomSettings.rememberFullscreenVideoOrigScale()
-    val fsTransScale = com.prism.music.custom.CustomSettings.rememberFullscreenVideoTransScale()
     val position = rememberPositionState(fast = false)
     val prefs = LocalContainer.current.settings
     DisposableEffect(forceLandscape) {
@@ -1897,10 +1907,9 @@ private fun FullscreenVideo(
             if (forceLandscape) activity?.requestedOrientation = previousOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
-    LaunchedEffect(controls, isPlaying, controlsTick, showVideoSizePanel) {
-        if (controls && isPlaying && !showVideoSizePanel) { delay(3500); controls = false }
+    LaunchedEffect(controls, isPlaying, controlsTick) {
+        if (controls && isPlaying) { delay(3500); controls = false }
     }
-    LaunchedEffect(controls) { if (!controls) showVideoSizePanel = false }
     // #422: a swipe down leaves full screen, as its exit button does (not in picture-in-picture, which has no gestures).
     val leaveAfter = with(androidx.compose.ui.platform.LocalDensity.current) { SidewaysVideo.SWIPE_DOWN_DP.dp.toPx() }
     val exit by androidx.compose.runtime.rememberUpdatedState(onExit)
@@ -1938,27 +1947,38 @@ private fun FullscreenVideo(
                         )
                         val fsTranslatedTitle = com.prism.music.custom.CustomTitleTranslator.rememberTranslatedTitle(song)
                         val fsTitleTransScale = com.prism.music.custom.CustomSettings.rememberTitleTranslationScale()
-                        if (!fsTranslatedTitle.isNullOrBlank()) {
-                            val transSize = (13.5f * fsTitleTransScale).sp
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 1.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (!fsTranslatedTitle.isNullOrBlank()) {
+                                val transSize = (13.5f * fsTitleTransScale).sp
+                                Text(
+                                    fsTranslatedTitle,
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = transSize,
+                                        lineHeight = transSize * 1.25f,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(Modifier.width(12.dp))
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
                             Text(
-                                fsTranslatedTitle,
-                                color = Color.White.copy(alpha = 0.85f),
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = transSize,
-                                    lineHeight = transSize * 1.25f,
-                                    fontWeight = FontWeight.Medium,
-                                ),
+                                song.artistText,
+                                color = Color.White.copy(alpha = 0.72f),
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.End,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = if (!fsTranslatedTitle.isNullOrBlank()) 180.dp else 280.dp),
                             )
                         }
-                        Text(
-                            song.artistText,
-                            color = Color.White.copy(alpha = 0.72f),
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1970,6 +1990,7 @@ private fun FullscreenVideo(
                                 modifier = Modifier
                                     .clip(CircleShape)
                                     .background(if (showVideoLyrics) Color.White.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.45f))
+                                    .extendedGlassRim(CircleShape, dark = true, active = showVideoLyrics)
                                     .clickable {
                                         controlsTick++
                                         com.prism.music.custom.CustomSettings.setFullscreenVideoLyricsEnabled(context, !showVideoLyrics)
@@ -1994,6 +2015,7 @@ private fun FullscreenVideo(
                                     modifier = Modifier
                                         .clip(CircleShape)
                                         .background(if (showVideoTranslation) Color.White.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.45f))
+                                        .extendedGlassRim(CircleShape, dark = true, active = showVideoTranslation)
                                         .clickable {
                                             controlsTick++
                                             com.prism.music.custom.CustomSettings.setFullscreenVideoTranslationEnabled(context, !showVideoTranslation)
@@ -2003,53 +2025,19 @@ private fun FullscreenVideo(
                                 ) {
                                     Text("번역", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(if (showVideoSizePanel) Color.White.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.45f))
-                                        .clickable {
-                                            controlsTick++
-                                            showVideoSizePanel = !showVideoSizePanel
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text("가/A", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                                }
                             }
                         }
                         Box(
-                            Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)).clickable(onClick = onExit),
+                            Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+                                .extendedGlassRim(CircleShape, dark = true)
+                                .clickable(onClick = onExit),
                             contentAlignment = Alignment.Center,
                         ) { Icon(PrismIcons.FullscreenExit, tr(R.string.exit_full_screen), tint = Color.White) }
                     }
                 }
-                if (showVideoSizePanel && showVideoLyrics) {
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .displayCutoutPadding()
-                            .padding(top = 68.dp, end = 24.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xE6101218))
-                            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FullscreenVideoSizeStepRow("원문", fsOrigScale) { d ->
-                            controlsTick++
-                            com.prism.music.custom.CustomSettings.setFullscreenVideoOrigScale(context, fsOrigScale + d)
-                        }
-                        if (showVideoTranslation) {
-                            FullscreenVideoSizeStepRow("번역", fsTransScale) { d ->
-                                controlsTick++
-                                com.prism.music.custom.CustomSettings.setFullscreenVideoTransScale(context, fsTransScale + d)
-                            }
-                        }
-                    }
-                }
                 Box(
                     Modifier.align(Alignment.Center).size(72.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f))
+                        .extendedGlassRim(CircleShape, dark = true)
                         .clickable(remember { MutableInteractionSource() }, indication = null) { controlsTick++; pc.togglePlay() },
                     contentAlignment = Alignment.Center,
                 ) { Icon(if (isPlaying) PrismIcons.Pause else PrismIcons.Play, tr(R.string.play_pause), tint = Color.White, modifier = Modifier.size(44.dp)) }
@@ -2066,37 +2054,11 @@ private fun FullscreenVideo(
                 showTranslation = showVideoTranslation,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
                     .displayCutoutPadding()
-                    .padding(horizontal = 36.dp)
+                    .padding(horizontal = 24.dp)
                     .padding(bottom = lyricsBottomPad)
             )
         }
-    }
-}
-
-@Composable
-private fun FullscreenVideoSizeStepRow(label: String, value: Float, onDelta: (Float) -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(label, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(34.dp))
-        Box(
-            Modifier.size(28.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).clickable { onDelta(-0.05f) },
-            contentAlignment = Alignment.Center
-        ) { Text("−", color = Color.White, fontWeight = FontWeight.Bold) }
-        Text(
-            "${(value * 100).roundToInt()}%",
-            color = Color.White,
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.width(42.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-        )
-        Box(
-            Modifier.size(28.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).clickable { onDelta(+0.05f) },
-            contentAlignment = Alignment.Center
-        ) { Text("+", color = Color.White, fontWeight = FontWeight.Bold) }
     }
 }
 
@@ -2348,30 +2310,35 @@ internal fun PlayerQuickPill(
     val haptics = com.prism.music.ui.theme.rememberHaptics()
     val bgAlpha by animateFloatAsState(if (active) 0.22f else 0.12f, label = "pillBg")
     val inkAlpha by animateFloatAsState(if (active) 1f else 0.90f, label = "pillInk")
-    Row(
-        modifier
+    com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+        modifier = modifier
             .height(36.dp)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = bgAlpha))
-            .border(1.dp, Color.White.copy(alpha = if (active) 0.24f else 0.14f), CircleShape)
             .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = contentDescription) {
                 haptics.click()
                 onClick()
-            }
-            .padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
+            },
+        shape = CircleShape,
+        active = active,
+        elevation = 6.dp,
+        fallbackBg = Color.White.copy(alpha = bgAlpha),
+        fallbackBorder = Color.White.copy(alpha = if (active) 0.24f else 0.14f),
     ) {
-        Icon(icon, contentDescription, tint = Color.White.copy(alpha = inkAlpha), modifier = Modifier.size(16.dp))
-        if (label != null) {
-            Text(
-                label,
-                color = Color.White.copy(alpha = inkAlpha),
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Row(
+            Modifier.padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, contentDescription, tint = Color.White.copy(alpha = inkAlpha), modifier = Modifier.size(16.dp))
+            if (label != null) {
+                Text(
+                    label,
+                    color = Color.White.copy(alpha = inkAlpha),
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

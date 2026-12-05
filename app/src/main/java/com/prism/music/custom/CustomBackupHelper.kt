@@ -12,23 +12,41 @@ object CustomBackupHelper {
 
     /** SharedPreferences 파일명 (.xml 제외) */
     val CUSTOM_PREFS = listOf(
-        "star_custom_prefs",               // CustomSettings (가사 스트립 크기/간격, 가로 전체화면 가사/번역) + CustomPlaylistSort (플레이리스트 정렬)
+        "star_custom_prefs",               // CustomSettings (가사/곡명 번역·크기, 리퀴드 글래스 확장, 가로 전체화면 가사) + CustomPlaylistSort (플레이리스트 정렬)
         "star_ai_translation_prefs",       // AiTranslationConfigStore (AI 번역 엔진, API URL, API 키, 모델, 프롬프트)
         FloatingLyricsSettings.PREFS_NAME, // FloatingLyricsSettings (다이나믹 아일랜드 플로팅 가사 설정 전체)
         "star_app_icon_prefs",             // CustomAppIconHelper (선택한 커스텀 앱 아이콘 프리셋)
         "custom_notification_prefs",       // CustomNotificationIconHelper (알림 아이콘 스타일)
-        CustomArtistSortStore.PREFS_NAME,  // CustomArtistSortStore (곡별 플레이리스트 정렬용 아티스트명)
+        CustomArtistSortStore.PREFS_NAME,  // CustomArtistSortStore (곡별 플레이리스트 정렬용 아티스트명 & 통일 규칙)
     )
 
     /** filesDir 하위 커스텀 캐시 디렉토리 */
     val CUSTOM_FILE_DIRS = listOf(
-        "ai_lyrics_cache",                             // AiLyricsTranslator (AI 가사 번역 캐시)
-        AiSongAnalyzer.CACHE_DIR_NAME,                 // AiSongAnalyzer (AI 전체 가사 · 노래 해석 캐시)
+        "ai_lyrics_cache",                               // AiLyricsTranslator (AI 가사 번역 캐시)
+        AiSongAnalyzer.CACHE_DIR_NAME,                   // AiSongAnalyzer (AI 전체 가사 · 노래 해석 캐시)
         CustomTranslationManager.COMMENT_CACHE_DIR_NAME, // CustomTranslationManager (유튜브 댓글 번역 · AI 요약 캐시)
-        CustomTitleTranslator.CACHE_DIR_NAME,          // CustomTitleTranslator (곡명 번역 캐시)
-        CustomSongStats.CACHE_DIR_NAME,                // CustomSongStats (좋아요 수 · 음원 재생수 캐시)
-        "translations",                                // LyricsTranslator (Google 가사 번역 캐시)
+        CustomTitleTranslator.CACHE_DIR_NAME,            // CustomTitleTranslator (곡명 자동 번역 · 직접 입력 번역 캐시)
+        CustomSongStats.CACHE_DIR_NAME,                  // CustomSongStats (좋아요 수 · 음원 재생수 캐시)
+        "translations",                                  // LyricsTranslator (Google 가사 번역 캐시)
     )
+
+    /**
+     * 백업(zip 생성) 직전에 호출되어 비동기 apply() 대기 중인 모든 커스텀 SharedPreferences와
+     * 메모리 내 캐시(정렬 아티스트명, 곡명 번역·직접 입력, 좋아요/재생수, 댓글 번역/요약)를
+     * 디스크에 즉시 동기화(flush)하여 누락 없이 백업되도록 보장합니다.
+     */
+    fun flushBeforeBackup(context: Context) {
+        val appCtx = context.applicationContext
+        runCatching { CustomArtistSortStore.flushToDisk(appCtx) }
+        runCatching { CustomTitleTranslator.flushToDisk(appCtx) }
+        runCatching { CustomSongStats.flushToDisk(appCtx) }
+        runCatching { CustomTranslationManager.flushToDisk(appCtx) }
+        CUSTOM_PREFS.forEach { prefName ->
+            runCatching {
+                appCtx.getSharedPreferences(prefName, Context.MODE_PRIVATE).edit().commit()
+            }
+        }
+    }
 
     /**
      * 백업 복원 후 첫 실행 시 커스텀 설정·캐시·아이콘 상태를 모두 새 파일 기준으로 재동기화합니다.

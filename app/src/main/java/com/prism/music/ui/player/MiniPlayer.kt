@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -256,12 +257,42 @@ fun MiniPlayer(
             ) { playing ->
                 // #328: as the version picked to play in its place, if any.
                 val song = com.prism.music.data.SongVersions.shownOf(playing)
-                Column {
+                val miniTranslated = com.prism.music.custom.CustomTitleTranslator.rememberListTranslatedTitle(song)
+                Column(Modifier.fillMaxWidth()) {
                     Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                    if (style != MiniPlayerStyle.SLIM || song.artistText.isNotBlank()) Text(
-                        song.artistText, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-                    )
+                    if (style != MiniPlayerStyle.SLIM || song.artistText.isNotBlank() || !miniTranslated.isNullOrBlank()) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (!miniTranslated.isNullOrBlank()) {
+                                Text(
+                                    miniTranslated,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurface.copy(alpha = 0.78f),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
+                            if (song.artistText.isNotBlank()) {
+                                Text(
+                                    song.artistText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                    modifier = Modifier.widthIn(
+                                        max = if (!miniTranslated.isNullOrBlank()) 110.dp else 200.dp,
+                                    ),
+                                )
+                            }
+                        }
+                    }
                 }
             }
             if (settings.miniPrevButton) {

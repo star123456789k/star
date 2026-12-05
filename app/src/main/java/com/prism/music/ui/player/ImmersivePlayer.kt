@@ -346,9 +346,15 @@ fun ImmersivePlayer(
             button || menu, Modifier.align(Alignment.TopCenter).padding(top = insets.calculateTopPadding() + 14.dp, start = 28.dp, end = 28.dp),
             enter = fadeIn(tween(220)) + slideInVertically(tween(260)) { -it / 2 }, exit = fadeOut(tween(300)),
         ) {
+            val immersiveGlass = com.prism.music.custom.CustomLiquidGlass.isEnabled()
             Column(
                 Modifier.clip(RoundedCornerShape(22.dp)).background(Color.Black.copy(alpha = 0.22f)).background(Color.White.copy(alpha = 0.10f))
-                    .border(0.7.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.2f), Color.White.copy(alpha = 0.02f))), RoundedCornerShape(22.dp))
+                    .border(
+                        if (immersiveGlass) 0.95.dp else 0.7.dp,
+                        if (immersiveGlass) com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = true)
+                        else Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.2f), Color.White.copy(alpha = 0.02f))),
+                        RoundedCornerShape(22.dp),
+                    )
                     .padding(horizontal = 18.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -362,9 +368,15 @@ fun ImmersivePlayer(
             button || menu || settings.immersiveControls, Modifier.align(Alignment.BottomCenter).padding(bottom = insets.calculateBottomPadding() + 26.dp),
             enter = fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 2 }, exit = fadeOut(tween(300)),
         ) {
+            val immersiveCtrlGlass = com.prism.music.custom.CustomLiquidGlass.isEnabled()
             Row(
                 Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.22f)).background(Color.White.copy(alpha = 0.10f))
-                    .border(0.7.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.2f), Color.White.copy(alpha = 0.02f))), CircleShape)
+                    .border(
+                        if (immersiveCtrlGlass) 0.95.dp else 0.7.dp,
+                        if (immersiveCtrlGlass) com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = true)
+                        else Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.2f), Color.White.copy(alpha = 0.02f))),
+                        CircleShape,
+                    )
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

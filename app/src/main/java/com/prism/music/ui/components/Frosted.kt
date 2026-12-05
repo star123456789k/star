@@ -558,9 +558,15 @@ fun FrostedPanel(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val dark = LocalIsDark.current
+    val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+    val rim = if (extended) {
+        com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = dark)
+    } else {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) 0.16f else 0.7f), Color.White.copy(alpha = 0.02f)))
+    }
     Column(
-        modifier.clip(shape).background(frostFill())
-            .border(0.7.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) 0.16f else 0.7f), Color.White.copy(alpha = 0.02f))), shape)
+        modifier.clip(shape).background(frostFill(if (extended) 1.15f else 1f))
+            .border(if (extended) 0.9.dp else 0.7.dp, rim, shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         content = content,
     )

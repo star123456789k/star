@@ -190,12 +190,16 @@ fun GlassSurface(
     val haze = LocalHazeState.current.takeUnless { inPage }
     val dark = LocalIsDark.current
     if (inPage && com.prism.music.ui.components.LocalFrosted.current) {
+        val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
         Box(
             modifier
                 .shadow(elevation * 0.5f, shape, ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.22f))
                 .clip(shape)
-                .background(if (tint.isSpecified) tint else if (onMedia) Color.Black.copy(alpha = 0.35f) else com.prism.music.ui.components.frostFill(1.4f))
-                .rim(Color.White.copy(alpha = if (dark || onMedia) 0.18f else 0.6f), Color.White.copy(alpha = 0.03f), shape, all = refract),
+                .background(if (tint.isSpecified) tint else if (onMedia) Color.Black.copy(alpha = 0.35f) else com.prism.music.ui.components.frostFill(if (extended) 1.55f else 1.4f))
+                .then(
+                    if (extended && refract) Modifier.border(0.95.dp, com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = dark || onMedia), shape)
+                    else Modifier.rim(Color.White.copy(alpha = if (dark || onMedia) 0.18f else 0.6f), Color.White.copy(alpha = 0.03f), shape, all = refract),
+                ),
             content = content,
         )
     } else if (glassPath(android.os.Build.VERSION.SDK_INT, settings.liquidGlass, settings.frostedGlass, haze != null, refract) == GlassPath.LIQUID) {

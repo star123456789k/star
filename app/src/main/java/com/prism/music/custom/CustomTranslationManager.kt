@@ -132,6 +132,12 @@ object CustomTranslationManager {
         }
     }
 
+    /** 백업 직전 메모리상의 댓글 번역·요약 캐시를 디스크에 동기화합니다. */
+    fun flushToDisk(context: Context) {
+        if (commentCache.isNotEmpty()) persistTranslations(context)
+        if (commentSummaryCache.isNotEmpty()) persistSummaries(context)
+    }
+
     fun getCachedCommentTranslation(commentId: String): String? = commentCache[commentId]
 
     fun getCachedCommentSummary(cacheKey: String): CommentSummaryResult? = commentSummaryCache[cacheKey]
