@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -121,10 +122,56 @@ fun LyricsButtonsRow(song: Song, state: LyricsState, onChangeSource: () -> Unit,
     val settings = LocalAppSettings.current
     val singable = lyricsShowSing(c.sing.canSing(song), settings.rowButtons(), settings.lyrics.singButton)
     val source = settings.lyrics.sourceButton
-    if (!singable && !source) return
-    Box(modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-        if (source) LyricsSourceButton(state, onChangeSource, Modifier.align(Alignment.CenterStart).padding(end = if (singable) SING_BUTTON + 12.dp else 0.dp))
-        if (singable) Box(Modifier.align(Alignment.CenterEnd)) { SingButton(song, onNeedsDownload) }
+    val canAnalyze = !song.isEpisode && state.lines.any { !it.isGap && it.text.isNotBlank() }
+    var showAnalysis by remember(song.id) { mutableStateOf(false) }
+    if (!singable && !source && !canAnalyze) return
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (source) LyricsSourceButton(state, onChangeSource)
+        }
+        if (canAnalyze) LyricsAnalyzeButton { showAnalysis = true }
+        if (singable) SingButton(song, onNeedsDownload)
+    }
+    if (showAnalysis) {
+        com.prism.music.custom.AiSongAnalysisSheet(
+            song = song,
+            lyricsLines = state.lines,
+            onDismiss = { showAnalysis = false },
+        )
+    }
+}
+
+@Composable
+private fun LyricsAnalyzeButton(onClick: () -> Unit) {
+    val shape = LocalUi.current.button
+    val haptics = rememberHaptics()
+    Row(
+        Modifier
+            .height(SING_BUTTON)
+            .clip(shape)
+            .background(Color.White.copy(alpha = 0.12f))
+            .border(1.dp, Color.White.copy(alpha = 0.20f), shape)
+            .clickable(onClickLabel = "AI 노래 해석") { haptics.tick(); onClick() }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(
+            imageVector = com.prism.music.custom.CustomCommentIcons.Sparkle,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.92f),
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = "해석",
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.White.copy(alpha = 0.92f),
+            maxLines = 1,
+        )
     }
 }
 
