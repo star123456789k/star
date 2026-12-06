@@ -2442,10 +2442,10 @@ private fun DrawScope.drawSpatialCoverAura(
 ) {
     val w = size.width
     val h = size.height
-    val maxHeightPx = (safeReach * 0.92f).coerceIn(10.dp.toPx(), safeReach)
+    val maxHeightPx = (safeReach * 0.92f).coerceIn(6.dp.toPx(), safeReach.coerceAtLeast(6.dp.toPx()))
 
     if (round) {
-        val count = BASS_ROUND_POINTS
+        val count = ReactiveVisualizerState.BASS_ROUND_POINTS
         val cx = w * 0.5f
         val cy = h * 0.5f
         val rBase = min(w, h) * 0.5f
@@ -2453,10 +2453,12 @@ private fun DrawScope.drawSpatialCoverAura(
         for (i in 0 until count) {
             val u = i.toFloat() / count
             val theta = u * (2.0 * PI).toFloat() - (PI * 0.5).toFloat()
+            val nx = cos(theta)
+            val ny = sin(theta)
             val amp = (state.spatialRoundWave[i] * maxHeightPx).coerceIn(0f, maxHeightPx * 1.15f)
             val rad = rBase + amp
-            ptX[i] = cx + cos(theta) * rad
-            ptY[i] = cy + sin(theta) * rad
+            ptX[i] = cx + nx * rad
+            ptY[i] = cy + ny * rad
         }
         buildClosedCatmullRomPath(crestPath, ptX, ptY, count)
         val col = when {
@@ -2484,9 +2486,13 @@ private fun DrawScope.drawSpatialCoverAura(
         return
     }
 
-    val safeCorner = cornerPx.coerceIn(0f, min(w, h) * 0.35f)
-    val inset = (safeCorner * 0.72f + 3.dp.toPx()).coerceAtMost(min(w, h) * 0.36f)
-    val tuck = 3.5.dp.toPx().coerceAtMost(min(w, h) * 0.08f)
+    val count = ReactiveVisualizerState.BASS_WAVE_POINTS
+    val safeCorner = cornerPx.coerceIn(0f, min(w, h) * 0.42f)
+    val inset = maxOf(safeCorner + 1.5.dp.toPx(), 3.dp.toPx()).coerceAtMost(min(w, h) * 0.44f)
+    val spanX = (w - inset * 2f).coerceAtLeast(16f)
+    val spanY = (h - inset * 2f).coerceAtLeast(16f)
+    val minEndBurialPx = 4.5.dp.toPx()
+    val tuck = (minEndBurialPx + 5.dp.toPx()).coerceAtMost(min(w, h) * 0.28f)
 
     // 4면 독립 스테레오 색상: 0(상)=중앙, 1(우)=오른쪽, 2(하)=중앙, 3(좌)=왼쪽
     for (side in 0..3) {
@@ -2495,18 +2501,35 @@ private fun DrawScope.drawSpatialCoverAura(
         for (v in wave) if (v > peak) peak = v
         if (peak <= 0.015f) continue
 
-        buildSolidSidePath(
+        val isHorizontal = side == 0 || side == 2
+        val span = if (isHorizontal) spanX else spanY
+        val reach = if (side == 2) maxHeightPx * 0.82f else maxHeightPx
+
+        fillSideWaveCoords(
             side = side,
+            heights = wave,
+            count = count,
+            inset = inset,
+            span = span,
             w = w,
             h = h,
-            inset = inset,
-            tuck = tuck,
-            wave = wave,
-            maxOutward = maxHeightPx,
-            solidOut = fillPath,
-            crestOut = crestPath,
+            reach = reach,
+            offsetPx = 0f,
+            minEndBurialPx = minEndBurialPx,
             ptX = ptX,
             ptY = ptY,
+        )
+        buildOpenSideSolidPaths(
+            side = side,
+            ptX = ptX,
+            ptY = ptY,
+            count = count,
+            inset = inset,
+            w = w,
+            h = h,
+            tuck = tuck,
+            solidOut = fillPath,
+            crestOut = crestPath,
         )
 
         val sideColor = when (side) {
