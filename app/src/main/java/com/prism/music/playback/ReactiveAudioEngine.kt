@@ -41,19 +41,8 @@ class ReactiveAudioFrame(
     /** 곡 전체 성량 에너지 (사비/잔잔한 구간 구분용 느린 스무딩, 0f..1f). */
     var rmsEnergy: Float = 0f
 
-    /** 좌·중앙·우 스테레오 분리 에너지 및 패닝 (-1f=좌 ↔ +1f=우). */
-    var leftEnergy: Float = 0f
-    var centerEnergy: Float = 0f
-    var rightEnergy: Float = 0f
-    var stereoPan: Float = 0f
-
     /** 좌우 대칭 스펙트럼 렌더링용 로그 스케일 주파수 밴드 배열 (40개, 각 0f..1f). */
     val bands: FloatArray = FloatArray(bandCount)
-
-    /** 공간 스테레오 분리 스펙트럼 (좌 · 중앙 · 우 각 16밴드, 각 0f..1f). */
-    val leftBands: FloatArray = FloatArray(ReactiveAudioEngine.SPATIAL_BAND_COUNT)
-    val centerBands: FloatArray = FloatArray(ReactiveAudioEngine.SPATIAL_BAND_COUNT)
-    val rightBands: FloatArray = FloatArray(ReactiveAudioEngine.SPATIAL_BAND_COUNT)
 
     /** 이 프레임이 대응하는 곡 미디어 타임스탬프 (ms). */
     var timestampMs: Long = 0L
@@ -63,14 +52,7 @@ class ReactiveAudioFrame(
         subBassEnergy = 0f
         midHighEnergy = 0f
         rmsEnergy = 0f
-        leftEnergy = 0f
-        centerEnergy = 0f
-        rightEnergy = 0f
-        stereoPan = 0f
         bands.fill(0f)
-        leftBands.fill(0f)
-        centerBands.fill(0f)
-        rightBands.fill(0f)
         timestampMs = 0L
     }
 
@@ -83,29 +65,16 @@ class ReactiveAudioFrame(
         subBassEnergy = (subBassEnergy * subDecay).let { if (it < 0.002f) 0f else it }
         midHighEnergy = (midHighEnergy * midDecay).let { if (it < 0.002f) 0f else it }
         rmsEnergy = (rmsEnergy * rmsDecay).let { if (it < 0.002f) 0f else it }
-        leftEnergy = (leftEnergy * midDecay).let { if (it < 0.002f) 0f else it }
-        centerEnergy = (centerEnergy * midDecay).let { if (it < 0.002f) 0f else it }
-        rightEnergy = (rightEnergy * midDecay).let { if (it < 0.002f) 0f else it }
-        stereoPan = (stereoPan * midDecay).let { if (it in -0.002f..0.002f) 0f else it }
         for (i in bands.indices) {
             val v = bands[i] * midDecay
             bands[i] = if (v < 0.002f) 0f else v
-        }
-        for (i in leftBands.indices) {
-            leftBands[i] = (leftBands[i] * midDecay).let { if (it < 0.002f) 0f else it }
-            centerBands[i] = (centerBands[i] * midDecay).let { if (it < 0.002f) 0f else it }
-            rightBands[i] = (rightBands[i] * midDecay).let { if (it < 0.002f) 0f else it }
         }
     }
 
     fun isNearZero(): Boolean {
         if (bassImpact > 0.002f || subBassEnergy > 0.002f || midHighEnergy > 0.002f || rmsEnergy > 0.002f) return false
-        if (leftEnergy > 0.002f || centerEnergy > 0.002f || rightEnergy > 0.002f) return false
         for (i in bands.indices) {
             if (bands[i] > 0.002f) return false
-        }
-        for (i in leftBands.indices) {
-            if (leftBands[i] > 0.002f || centerBands[i] > 0.002f || rightBands[i] > 0.002f) return false
         }
         return true
     }
@@ -120,21 +89,9 @@ class ReactiveSpectralAnalyzer(
 ) {
     private val re = FloatArray(FFT_SIZE)
     private val im = FloatArray(FFT_SIZE)
-    private val reS = FloatArray(FFT_SIZE)
-    private val imS = FloatArray(FFT_SIZE)
     private val mag = FloatArray(HALF_FFT + 1)
-    private val magL = FloatArray(HALF_FFT + 1)
-    private val magC = FloatArray(HALF_FFT + 1)
-    private val magR = FloatArray(HALF_FFT + 1)
     private val prevMag = FloatArray(HALF_FFT + 1)
     private val smoothBands = FloatArray(bandCount)
-
-    private val spatialCount = ReactiveAudioEngine.SPATIAL_BAND_COUNT
-    private val spatialLowBin = FloatArray(spatialCount)
-    private val spatialHighBin = FloatArray(spatialCount)
-    private val smoothLeftBands = FloatArray(spatialCount)
-    private val smoothCenterBands = FloatArray(spatialCount)
-    private val smoothRightBands = FloatArray(spatialCount)
 
     private var emaBass = 0f
     private var emaFlux = 0f
@@ -142,9 +99,6 @@ class ReactiveSpectralAnalyzer(
     private var smoothSubBass = 0f
     private var smoothMidHigh = 0f
     private var smoothRms = 0f
-    private var smoothLeftE = 0f
-    private var smoothCenterE = 0f
-    private var smoothRightE = 0f
     private var hasPrevMag = false
 
     private var cachedSampleRate = 0
@@ -154,18 +108,12 @@ class ReactiveSpectralAnalyzer(
     fun reset() {
         prevMag.fill(0f)
         smoothBands.fill(0f)
-        smoothLeftBands.fill(0f)
-        smoothCenterBands.fill(0f)
-        smoothRightBands.fill(0f)
         emaBass = 0f
         emaFlux = 0f
         bassEnv = 0f
         smoothSubBass = 0f
         smoothMidHigh = 0f
         smoothRms = 0f
-        smoothLeftE = 0f
-        smoothCenterE = 0f
-        smoothRightE = 0f
         hasPrevMag = false
     }
 
@@ -173,11 +121,10 @@ class ReactiveSpectralAnalyzer(
         if (cachedSampleRate == sampleRate && sampleRate > 0) return
         val sr = sampleRate.coerceAtLeast(8_000)
         cachedSampleRate = sr
-        val binHz = sr.toDouble() / FFT_SIZE
-
         val fMin = 32.0
         val fMax = min(15_000.0, sr * 0.46)
         val ratio = (fMax / fMin).pow(1.0 / bandCount)
+        val binHz = sr.toDouble() / FFT_SIZE
         var f = fMin
         for (i in 0 until bandCount) {
             val next = f * ratio
@@ -185,71 +132,11 @@ class ReactiveSpectralAnalyzer(
             bandHighBin[i] = (next / binHz).toFloat().coerceIn(bandLowBin[i], HALF_FFT.toFloat())
             f = next
         }
-
-        val sfMin = 35.0
-        val sfMax = min(14_000.0, sr * 0.45)
-        val sRatio = (sfMax / sfMin).pow(1.0 / spatialCount)
-        var sf = sfMin
-        for (i in 0 until spatialCount) {
-            val next = sf * sRatio
-            spatialLowBin[i] = (sf / binHz).toFloat().coerceIn(1f, HALF_FFT.toFloat())
-            spatialHighBin[i] = (next / binHz).toFloat().coerceIn(spatialLowBin[i], HALF_FFT.toFloat())
-            sf = next
-        }
     }
-
-    private fun runInPlaceFft(reArr: FloatArray, imArr: FloatArray) {
-        var halfSize = 1
-        var tableStep = FFT_SIZE shr 1
-        while (halfSize < FFT_SIZE) {
-            val step = halfSize shl 1
-            var i = 0
-            while (i < FFT_SIZE) {
-                var t = 0
-                for (j in 0 until halfSize) {
-                    val a = i + j
-                    val b = a + halfSize
-                    val wr = COS_TAB[t]
-                    val wi = SIN_TAB[t]
-                    val tr = wr * reArr[b] - wi * imArr[b]
-                    val ti = wr * imArr[b] + wi * reArr[b]
-                    reArr[b] = reArr[a] - tr
-                    imArr[b] = imArr[a] - ti
-                    reArr[a] += tr
-                    imArr[a] += ti
-                    t += tableStep
-                }
-                i += step
-            }
-            halfSize = step
-            tableStep = tableStep shr 1
-        }
-    }
-
-    private fun sampleBandMagnitude(magSrc: FloatArray, lo: Float, hi: Float): Float =
-        if (hi - lo < 1f) {
-            val mid = (lo + hi) * 0.5f
-            val k0 = mid.toInt().coerceIn(1, HALF_FFT - 1)
-            val frac = (mid - k0).coerceIn(0f, 1f)
-            magSrc[k0] + (magSrc[k0 + 1] - magSrc[k0]) * frac
-        } else {
-            val kStart = lo.toInt().coerceIn(1, HALF_FFT)
-            val kEnd = hi.toInt().coerceIn(kStart, HALF_FFT)
-            var peak = 0f
-            var avg = 0f
-            var cnt = 0
-            for (k in kStart..kEnd) {
-                val m = magSrc[k]
-                if (m > peak) peak = m
-                avg += m
-                cnt++
-            }
-            if (cnt > 0) peak * 0.65f + (avg / cnt) * 0.35f else 0f
-        }
 
     /**
      * 원형 슬라이딩 버퍼 [ring]에서 [startIdx]부터 [FFT_SIZE] 샘플을 읽어 FFT 및 지표 계산을 수행합니다.
-     * [sideRing]이 주어지면 Side((L-R)/2) FFT를 추가 수행해 Left / Center / Right 공간 분리 스펙트럼도 계산합니다.
+     * [ringMask]는 ring.size - 1 (2의 거듭제곱)입니다.
      */
     fun processCircularWindow(
         ring: FloatArray,
@@ -259,7 +146,6 @@ class ReactiveSpectralAnalyzer(
         hopSamples: Int,
         timestampMs: Long,
         out: ReactiveAudioFrame,
-        sideRing: FloatArray? = null,
     ) {
         val sr = sampleRate.coerceAtLeast(8_000)
         ensureBandTable(sr)
@@ -276,7 +162,31 @@ class ReactiveSpectralAnalyzer(
         }
 
         // 2. 제자리(in-place) Radix-2 Cooley-Tukey FFT
-        runInPlaceFft(re, im)
+        var halfSize = 1
+        var tableStep = FFT_SIZE shr 1
+        while (halfSize < FFT_SIZE) {
+            val step = halfSize shl 1
+            var i = 0
+            while (i < FFT_SIZE) {
+                var t = 0
+                for (j in 0 until halfSize) {
+                    val a = i + j
+                    val b = a + halfSize
+                    val wr = COS_TAB[t]
+                    val wi = SIN_TAB[t]
+                    val tr = wr * re[b] - wi * im[b]
+                    val ti = wr * im[b] + wi * re[b]
+                    re[b] = re[a] - tr
+                    im[b] = im[a] - ti
+                    re[a] += tr
+                    im[a] += ti
+                    t += tableStep
+                }
+                i += step
+            }
+            halfSize = step
+            tableStep = tableStep shr 1
+        }
 
         // 3. 크기 스펙트럼 (Hann coherent gain 0.5 보정 -> 진폭 1.0 정현파 ≈ 1.0)
         val normScale = 4f / FFT_SIZE
@@ -430,96 +340,6 @@ class ReactiveSpectralAnalyzer(
         System.arraycopy(mag, 0, prevMag, 0, mag.size)
         hasPrevMag = true
 
-        // 8. 스테레오 Left / Center / Right 분리 스펙트럼 & 에너지 (공간 비주얼라이저 활성 시)
-        if (sideRing != null) {
-            for (i in 0 until FFT_SIZE) {
-                val sx = sideRing[(startIdx + i) and ringMask]
-                val dst = BIT_REV[i]
-                reS[dst] = sx * HANN[i]
-                imS[dst] = 0f
-            }
-            runInPlaceFft(reS, imS)
-
-            for (k in 1..HALF_FFT) {
-                val rL = re[k] + reS[k]
-                val iL = im[k] + imS[k]
-                val rR = re[k] - reS[k]
-                val iR = im[k] - imS[k]
-                val mL = sqrt(rL * rL + iL * iL) * normScale
-                val mR = sqrt(rR * rR + iR * iR) * normScale
-                val mM = mag[k]
-                val mS = sqrt(reS[k] * reS[k] + imS[k] * imS[k]) * normScale
-                // 위상 정합 팬텀 센터 + 비대칭 성분에 의한 좌/우 분리
-                val cMag = max(0f, mM - mS * 0.92f)
-                val lMag = max(0f, mL - mR) * 0.72f + max(0f, mL - cMag) * 0.28f
-                val rMag = max(0f, mR - mL) * 0.72f + max(0f, mR - cMag) * 0.28f
-                magL[k] = lMag
-                magC[k] = cMag
-                magR[k] = rMag
-            }
-
-            val spAttack = 1f - exp((-hopSec / 0.022f).toDouble()).toFloat()
-            val spRelease = 1f - exp((-hopSec / 0.115f).toDouble()).toFloat()
-            var sumL = 0f
-            var sumC = 0f
-            var sumR = 0f
-            var wSum = 0f
-
-            for (i in 0 until spatialCount) {
-                val lo = spatialLowBin[i]
-                val hi = spatialHighBin[i]
-                val tilt = 1f + 0.72f * (i.toFloat() / (spatialCount - 1).coerceAtLeast(1))
-
-                val rawL = sampleBandMagnitude(magL, lo, hi)
-                val rawC = sampleBandMagnitude(magC, lo, hi)
-                val rawR = sampleBandMagnitude(magR, lo, hi)
-
-                val tgtL = ((20f * log10(rawL * tilt + 1e-6f) + 54f) / 40f).coerceIn(0f, 1f)
-                val tgtC = ((20f * log10(rawC * tilt + 1e-6f) + 54f) / 40f).coerceIn(0f, 1f)
-                val tgtR = ((20f * log10(rawR * tilt + 1e-6f) + 54f) / 40f).coerceIn(0f, 1f)
-
-                val nxtL = smoothLeftBands[i] + (tgtL - smoothLeftBands[i]) * if (tgtL > smoothLeftBands[i]) spAttack else spRelease
-                val nxtC = smoothCenterBands[i] + (tgtC - smoothCenterBands[i]) * if (tgtC > smoothCenterBands[i]) spAttack else spRelease
-                val nxtR = smoothRightBands[i] + (tgtR - smoothRightBands[i]) * if (tgtR > smoothRightBands[i]) spAttack else spRelease
-
-                smoothLeftBands[i] = if (nxtL < 0.002f) 0f else nxtL
-                smoothCenterBands[i] = if (nxtC < 0.002f) 0f else nxtC
-                smoothRightBands[i] = if (nxtR < 0.002f) 0f else nxtR
-
-                out.leftBands[i] = smoothLeftBands[i]
-                out.centerBands[i] = smoothCenterBands[i]
-                out.rightBands[i] = smoothRightBands[i]
-
-                // 저음·보컬 중역 가중치로 직관적인 공간 에너지 계산
-                val bw = if (i in 2..11) 1.25f else 0.85f
-                sumL += smoothLeftBands[i] * bw
-                sumC += smoothCenterBands[i] * bw
-                sumR += smoothRightBands[i] * bw
-                wSum += bw
-            }
-
-            val normDiv = max(wSum, 1f)
-            val lRaw = (sumL / normDiv).coerceIn(0f, 1f)
-            val cRaw = (sumC / normDiv).coerceIn(0f, 1f)
-            val rRaw = (sumR / normDiv).coerceIn(0f, 1f)
-
-            val eAttack = 1f - exp((-hopSec / 0.028f).toDouble()).toFloat()
-            val eRelease = 1f - exp((-hopSec / 0.125f).toDouble()).toFloat()
-            smoothLeftE += (lRaw - smoothLeftE) * if (lRaw > smoothLeftE) eAttack else eRelease
-            smoothCenterE += (cRaw - smoothCenterE) * if (cRaw > smoothCenterE) eAttack else eRelease
-            smoothRightE += (rRaw - smoothRightE) * if (rRaw > smoothRightE) eAttack else eRelease
-
-            out.leftEnergy = smoothLeftE.coerceIn(0f, 1f)
-            out.centerEnergy = smoothCenterE.coerceIn(0f, 1f)
-            out.rightEnergy = smoothRightE.coerceIn(0f, 1f)
-            out.stereoPan = ((smoothRightE - smoothLeftE) / (smoothLeftE + smoothRightE + smoothCenterE * 0.35f + 0.08f)).coerceIn(-1f, 1f)
-        } else {
-            out.leftEnergy = 0f
-            out.centerEnergy = 0f
-            out.rightEnergy = 0f
-            out.stereoPan = 0f
-        }
-
         out.bassImpact = bassEnv.coerceIn(0f, 1f)
         out.subBassEnergy = smoothSubBass.coerceIn(0f, 1f)
         out.midHighEnergy = smoothMidHigh.coerceIn(0f, 1f)
@@ -560,13 +380,12 @@ class TimestampedFftRingBuffer(
     private val bandCount: Int = ReactiveAudioEngine.BAND_COUNT,
 ) {
     private val mask = capacity - 1
-    private val spatialCount = ReactiveAudioEngine.SPATIAL_BAND_COUNT
 
     init {
         require(capacity > 0 && (capacity and mask) == 0) { "capacity must be a power of 2" }
     }
 
-    private class Slot(bandCount: Int, spatialCount: Int) {
+    private class Slot(bandCount: Int) {
         @Volatile var seq: Int = 0
         var timestampMs: Long = Long.MIN_VALUE
         var mediaIdHash: Int = 0
@@ -575,28 +394,15 @@ class TimestampedFftRingBuffer(
         var subBassEnergy: Float = 0f
         var midHighEnergy: Float = 0f
         var rmsEnergy: Float = 0f
-        var leftEnergy: Float = 0f
-        var centerEnergy: Float = 0f
-        var rightEnergy: Float = 0f
-        var stereoPan: Float = 0f
         val bands: FloatArray = FloatArray(bandCount)
-        val leftBands: FloatArray = FloatArray(spatialCount)
-        val centerBands: FloatArray = FloatArray(spatialCount)
-        val rightBands: FloatArray = FloatArray(spatialCount)
     }
 
-    private val slots = Array(capacity) { Slot(bandCount, spatialCount) }
+    private val slots = Array(capacity) { Slot(bandCount) }
     private val writeCount = AtomicLong(0L)
 
     // UI 스레드 단일 소비자용 스크래치 버퍼 (할당 0)
     private val beforeBands = FloatArray(bandCount)
     private val afterBands = FloatArray(bandCount)
-    private val beforeLeftBands = FloatArray(spatialCount)
-    private val afterLeftBands = FloatArray(spatialCount)
-    private val beforeCenterBands = FloatArray(spatialCount)
-    private val afterCenterBands = FloatArray(spatialCount)
-    private val beforeRightBands = FloatArray(spatialCount)
-    private val afterRightBands = FloatArray(spatialCount)
 
     fun clear() {
         for (slot in slots) {
@@ -622,14 +428,7 @@ class TimestampedFftRingBuffer(
         slot.subBassEnergy = frame.subBassEnergy
         slot.midHighEnergy = frame.midHighEnergy
         slot.rmsEnergy = frame.rmsEnergy
-        slot.leftEnergy = frame.leftEnergy
-        slot.centerEnergy = frame.centerEnergy
-        slot.rightEnergy = frame.rightEnergy
-        slot.stereoPan = frame.stereoPan
         System.arraycopy(frame.bands, 0, slot.bands, 0, bandCount)
-        System.arraycopy(frame.leftBands, 0, slot.leftBands, 0, spatialCount)
-        System.arraycopy(frame.centerBands, 0, slot.centerBands, 0, spatialCount)
-        System.arraycopy(frame.rightBands, 0, slot.rightBands, 0, spatialCount)
         slot.seq = s + 2 // even = committed
         writeCount.incrementAndGet()
     }
@@ -649,10 +448,6 @@ class TimestampedFftRingBuffer(
         var beforeSub = 0f
         var beforeMid = 0f
         var beforeRms = 0f
-        var beforeL = 0f
-        var beforeC = 0f
-        var beforeR = 0f
-        var beforePan = 0f
 
         var hasAfter = false
         var afterTs = Long.MAX_VALUE
@@ -660,15 +455,11 @@ class TimestampedFftRingBuffer(
         var afterSub = 0f
         var afterMid = 0f
         var afterRms = 0f
-        var afterL = 0f
-        var afterC = 0f
-        var afterR = 0f
-        var afterPan = 0f
 
         // 최신 슬롯부터 역순 탐색 (보통 최근 수십 개 안에 playheadMs가 위치)
         for (offset in 0 until scanCount) {
             val slot = slots[((total - 1L - offset) and mask.toLong()).toInt()]
-            val s1 = slot.seq
+            var s1 = slot.seq
             if ((s1 and 1) != 0) continue // 작성 중 슬롯 건너뜀
 
             val fg = slot.flushGen
@@ -681,17 +472,10 @@ class TimestampedFftRingBuffer(
             val sb = slot.subBassEnergy
             val m = slot.midHighEnergy
             val r = slot.rmsEnergy
-            val le = slot.leftEnergy
-            val ce = slot.centerEnergy
-            val reVal = slot.rightEnergy
-            val pan = slot.stereoPan
 
             if (ts <= playheadMs) {
                 if (!hasBefore || ts > beforeTs) {
                     System.arraycopy(slot.bands, 0, beforeBands, 0, bandCount)
-                    System.arraycopy(slot.leftBands, 0, beforeLeftBands, 0, spatialCount)
-                    System.arraycopy(slot.centerBands, 0, beforeCenterBands, 0, spatialCount)
-                    System.arraycopy(slot.rightBands, 0, beforeRightBands, 0, spatialCount)
                     val s2 = slot.seq
                     if (s1 == s2) {
                         hasBefore = true
@@ -700,10 +484,6 @@ class TimestampedFftRingBuffer(
                         beforeSub = sb
                         beforeMid = m
                         beforeRms = r
-                        beforeL = le
-                        beforeC = ce
-                        beforeR = reVal
-                        beforePan = pan
                         // 이미 playhead 직전과 직후를 모두 찾았으면 더 과거는 볼 필요 없음
                         if (hasAfter && playheadMs - beforeTs <= 30L) break
                     }
@@ -711,9 +491,6 @@ class TimestampedFftRingBuffer(
             } else {
                 if (!hasAfter || ts < afterTs) {
                     System.arraycopy(slot.bands, 0, afterBands, 0, bandCount)
-                    System.arraycopy(slot.leftBands, 0, afterLeftBands, 0, spatialCount)
-                    System.arraycopy(slot.centerBands, 0, afterCenterBands, 0, spatialCount)
-                    System.arraycopy(slot.rightBands, 0, afterRightBands, 0, spatialCount)
                     val s2 = slot.seq
                     if (s1 == s2) {
                         hasAfter = true
@@ -722,10 +499,6 @@ class TimestampedFftRingBuffer(
                         afterSub = sb
                         afterMid = m
                         afterRms = r
-                        afterL = le
-                        afterC = ce
-                        afterR = reVal
-                        afterPan = pan
                     }
                 }
             }
@@ -740,17 +513,8 @@ class TimestampedFftRingBuffer(
                     out.subBassEnergy = beforeSub + (afterSub - beforeSub) * t
                     out.midHighEnergy = beforeMid + (afterMid - beforeMid) * t
                     out.rmsEnergy = beforeRms + (afterRms - beforeRms) * t
-                    out.leftEnergy = beforeL + (afterL - beforeL) * t
-                    out.centerEnergy = beforeC + (afterC - beforeC) * t
-                    out.rightEnergy = beforeR + (afterR - beforeR) * t
-                    out.stereoPan = beforePan + (afterPan - beforePan) * t
                     for (i in 0 until bandCount) {
                         out.bands[i] = beforeBands[i] + (afterBands[i] - beforeBands[i]) * t
-                    }
-                    for (i in 0 until spatialCount) {
-                        out.leftBands[i] = beforeLeftBands[i] + (afterLeftBands[i] - beforeLeftBands[i]) * t
-                        out.centerBands[i] = beforeCenterBands[i] + (afterCenterBands[i] - beforeCenterBands[i]) * t
-                        out.rightBands[i] = beforeRightBands[i] + (afterRightBands[i] - beforeRightBands[i]) * t
                     }
                     out.timestampMs = playheadMs
                     true
@@ -759,14 +523,7 @@ class TimestampedFftRingBuffer(
                     out.subBassEnergy = beforeSub
                     out.midHighEnergy = beforeMid
                     out.rmsEnergy = beforeRms
-                    out.leftEnergy = beforeL
-                    out.centerEnergy = beforeC
-                    out.rightEnergy = beforeR
-                    out.stereoPan = beforePan
                     System.arraycopy(beforeBands, 0, out.bands, 0, bandCount)
-                    System.arraycopy(beforeLeftBands, 0, out.leftBands, 0, spatialCount)
-                    System.arraycopy(beforeCenterBands, 0, out.centerBands, 0, spatialCount)
-                    System.arraycopy(beforeRightBands, 0, out.rightBands, 0, spatialCount)
                     out.timestampMs = beforeTs
                     true
                 } else {
@@ -778,14 +535,7 @@ class TimestampedFftRingBuffer(
                 out.subBassEnergy = beforeSub
                 out.midHighEnergy = beforeMid
                 out.rmsEnergy = beforeRms
-                out.leftEnergy = beforeL
-                out.centerEnergy = beforeC
-                out.rightEnergy = beforeR
-                out.stereoPan = beforePan
                 System.arraycopy(beforeBands, 0, out.bands, 0, bandCount)
-                System.arraycopy(beforeLeftBands, 0, out.leftBands, 0, spatialCount)
-                System.arraycopy(beforeCenterBands, 0, out.centerBands, 0, spatialCount)
-                System.arraycopy(beforeRightBands, 0, out.rightBands, 0, spatialCount)
                 out.timestampMs = beforeTs
                 true
             }
@@ -794,14 +544,7 @@ class TimestampedFftRingBuffer(
                 out.subBassEnergy = afterSub
                 out.midHighEnergy = afterMid
                 out.rmsEnergy = afterRms
-                out.leftEnergy = afterL
-                out.centerEnergy = afterC
-                out.rightEnergy = afterR
-                out.stereoPan = afterPan
                 System.arraycopy(afterBands, 0, out.bands, 0, bandCount)
-                System.arraycopy(afterLeftBands, 0, out.leftBands, 0, spatialCount)
-                System.arraycopy(afterCenterBands, 0, out.centerBands, 0, spatialCount)
-                System.arraycopy(afterRightBands, 0, out.rightBands, 0, spatialCount)
                 out.timestampMs = afterTs
                 true
             }
@@ -817,7 +560,6 @@ class TimestampedFftRingBuffer(
  */
 object ReactiveAudioEngine {
     const val BAND_COUNT = 40
-    const val SPATIAL_BAND_COUNT = 16
     private const val PCM_RING_CAP = 32_768
     private const val PCM_RING_MASK = PCM_RING_CAP - 1
     private const val CHUNK_CAP = 512
@@ -833,12 +575,10 @@ object ReactiveAudioEngine {
     }
 
     private val listeners = AtomicInteger(0)
-    private val spatialListeners = AtomicInteger(0)
     private val flushGeneration = AtomicInteger(1)
 
     // SPSC PCM + 청크 메타데이터 링 버퍼 (생산자: 오디오 스레드, 소비자: FFT 워커)
     private val pcmRing = FloatArray(PCM_RING_CAP)
-    private val pcmSideRing = FloatArray(PCM_RING_CAP)
     private val pcmWriteIdx = AtomicLong(0L)
     private val pcmReadIdx = AtomicLong(0L)
     private val chunkRing = Array(CHUNK_CAP) { PcmChunkMeta() }
@@ -851,7 +591,6 @@ object ReactiveAudioEngine {
     @Volatile private var workerThread: Thread? = null
 
     val isListening: Boolean get() = listeners.get() > 0
-    val isSpatialListening: Boolean get() = spatialListeners.get() > 0
     val currentFlushGen: Int get() = flushGeneration.get()
 
     /** UI가 비주얼라이저 표시를 시작할 때 호출 (짝을 맞춰 반드시 [release] 호출). */
@@ -872,17 +611,6 @@ object ReactiveAudioEngine {
         }
     }
 
-    /** 공간(스테레오 분리) 비주얼라이저가 켜질 때 Side 채널 분석을 활성화합니다 (짝을 맞춰 반드시 [releaseSpatial] 호출). */
-    fun acquireSpatial() {
-        spatialListeners.getAndIncrement()
-    }
-
-    /** 공간 비주얼라이저가 꺼질 때 Side 채널 FFT 연산을 중단합니다. */
-    fun releaseSpatial() {
-        val now = spatialListeners.decrementAndGet()
-        if (now < 0) spatialListeners.set(0)
-    }
-
     /** ExoPlayer 탐색/트랙 전환으로 오디오 파이프라인이 flush될 때 호출. */
     fun onStreamFlush() {
         flushGeneration.incrementAndGet()
@@ -890,7 +618,7 @@ object ReactiveAudioEngine {
         if (isListening) LockSupport.unpark(workerThread)
     }
 
-    /** 오디오 스레드에서 호출: 스테레오/다채널 PCM을 Mid + Side Float으로 다운믹스해 SPSC 링 버퍼에 기록 (할당 0, 락 0). */
+    /** 오디오 스레드에서 호출: 스테레오/다채널 PCM을 모노 Float으로 다운믹스해 SPSC 링 버퍼에 기록 (할당 0, 락 0). */
     internal fun pushPcmBuffer(
         src: ByteBuffer,
         frames: Int,
@@ -917,36 +645,17 @@ object ReactiveAudioEngine {
         var idx = pw
         if (isFloat) {
             for (f in 0 until toWrite) {
-                val ringIdx = (idx and PCM_RING_MASK.toLong()).toInt()
-                if (channels >= 2) {
-                    val ch0 = src.float
-                    val ch1 = src.float
-                    var sum = ch0 + ch1
-                    for (c in 2 until channels) sum += src.float
-                    pcmRing[ringIdx] = sum * invCh
-                    pcmSideRing[ringIdx] = (ch0 - ch1) * 0.5f
-                } else {
-                    pcmRing[ringIdx] = src.float
-                    pcmSideRing[ringIdx] = 0f
-                }
+                var sum = 0f
+                for (c in 0 until channels) sum += src.float
+                pcmRing[(idx and PCM_RING_MASK.toLong()).toInt()] = sum * invCh
                 idx++
             }
         } else {
             val scale = invCh / 32768f
-            val sideScale = 0.5f / 32768f
             for (f in 0 until toWrite) {
-                val ringIdx = (idx and PCM_RING_MASK.toLong()).toInt()
-                if (channels >= 2) {
-                    val ch0 = src.short.toFloat()
-                    val ch1 = src.short.toFloat()
-                    var sum = ch0 + ch1
-                    for (c in 2 until channels) sum += src.short.toFloat()
-                    pcmRing[ringIdx] = sum * scale
-                    pcmSideRing[ringIdx] = (ch0 - ch1) * sideScale
-                } else {
-                    pcmRing[ringIdx] = src.short.toFloat() * scale
-                    pcmSideRing[ringIdx] = 0f
-                }
+                var sum = 0f
+                for (c in 0 until channels) sum += src.short.toFloat()
+                pcmRing[(idx and PCM_RING_MASK.toLong()).toInt()] = sum * scale
                 idx++
             }
         }
@@ -988,7 +697,6 @@ object ReactiveAudioEngine {
         runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT) }
         val analyzer = ReactiveSpectralAnalyzer(BAND_COUNT)
         val slideRing = FloatArray(ReactiveSpectralAnalyzer.FFT_SIZE)
-        val slideSideRing = FloatArray(ReactiveSpectralAnalyzer.FFT_SIZE)
         val slideMask = ReactiveSpectralAnalyzer.FFT_SIZE - 1
         val scratchFrame = ReactiveAudioFrame(BAND_COUNT)
 
@@ -1011,7 +719,6 @@ object ReactiveAudioEngine {
                 slideFilled = 0
                 hopAccum = 0
                 activeGen = -1
-                slideSideRing.fill(0f)
                 analyzer.reset()
                 LockSupport.park()
                 continue
@@ -1039,7 +746,6 @@ object ReactiveAudioEngine {
                 slideWrite = 0
                 slideFilled = 0
                 hopAccum = 0
-                slideSideRing.fill(0f)
                 analyzer.reset()
             } else if (meta.mediaIdHash != activeMediaIdHash) {
                 // 갭리스 다음 곡 전환: 기존 FFT 링 버퍼는 유지해 이전 곡 끝부분 재생이 끊기지 않게 함
@@ -1053,10 +759,7 @@ object ReactiveAudioEngine {
             val halfWinMs = (ReactiveSpectralAnalyzer.FFT_SIZE / 2) * 1000L / sr
 
             for (i in 0 until count) {
-                val pIdx = ((startIdx + i) and PCM_RING_MASK.toLong()).toInt()
-                val sIdx = slideWrite and slideMask
-                slideRing[sIdx] = pcmRing[pIdx]
-                slideSideRing[sIdx] = pcmSideRing[pIdx]
+                slideRing[slideWrite and slideMask] = pcmRing[((startIdx + i) and PCM_RING_MASK.toLong()).toInt()]
                 slideWrite++
                 if (slideFilled < ReactiveSpectralAnalyzer.FFT_SIZE) slideFilled++
                 hopAccum++
@@ -1075,7 +778,6 @@ object ReactiveAudioEngine {
                         hopSamples = ReactiveSpectralAnalyzer.HOP_SIZE,
                         timestampMs = centerMs,
                         out = scratchFrame,
-                        sideRing = if (isSpatialListening) slideSideRing else null,
                     )
                     if (activeGen == flushGeneration.get()) {
                         fftRing.publish(scratchFrame, activeMediaIdHash, activeGen)

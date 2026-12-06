@@ -354,6 +354,9 @@ object CustomSettings {
         }
     }
 
+    fun observeMelodyVariant(context: Context): kotlinx.coroutines.flow.StateFlow<Int> =
+        getMelodyVariantFlow(context.applicationContext)
+
     fun getMelodyVariant(context: Context): Int {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return prefs.getInt(KEY_MELODY_VARIANT, DEFAULT_MELODY_VARIANT)

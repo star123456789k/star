@@ -33,6 +33,8 @@ data class FloatingLyricsConfig(
     val showMediaButton: Boolean = true,
     val showNotificationControl: Boolean = false,
     val audioReactiveBorder: Boolean = true,
+    val edgeVisualizer: Boolean = true,
+    val edgeVisualizerIntensity: Float = DEFAULT_EDGE_INTENSITY,
 ) {
     companion object {
         const val DEFAULT_OPACITY = 0.88f
@@ -41,6 +43,7 @@ data class FloatingLyricsConfig(
         const val DEFAULT_TRANS_TEXT_SCALE = 0.85f
         const val DEFAULT_WIDTH_PERCENT = 0.84f
         const val DEFAULT_TOP_OFFSET_DP = 0f
+        const val DEFAULT_EDGE_INTENSITY = 0.85f
 
         val OPACITY_RANGE = 0.35f..1.0f
         val SCALE_RANGE = 0.75f..1.40f
@@ -48,6 +51,7 @@ data class FloatingLyricsConfig(
         val TRANS_TEXT_SCALE_RANGE = 0.55f..1.50f
         val WIDTH_RANGE = 0.58f..0.96f
         val TOP_OFFSET_RANGE = -8f..48f
+        val EDGE_INTENSITY_RANGE = 0.35f..1.40f
     }
 }
 
@@ -73,6 +77,8 @@ object FloatingLyricsSettings {
     private const val KEY_SHOW_MEDIA_BUTTON = "show_media_button"
     private const val KEY_SHOW_NOTIFICATION_CONTROL = "show_notification_control"
     private const val KEY_AUDIO_REACTIVE_BORDER = "audio_reactive_border"
+    private const val KEY_EDGE_VISUALIZER = "edge_visualizer"
+    private const val KEY_EDGE_VISUALIZER_INTENSITY = "edge_visualizer_intensity"
 
     @Volatile
     private var stateFlow: MutableStateFlow<FloatingLyricsConfig>? = null
@@ -117,6 +123,9 @@ object FloatingLyricsSettings {
             showMediaButton = prefs.getBoolean(KEY_SHOW_MEDIA_BUTTON, true),
             showNotificationControl = prefs.getBoolean(KEY_SHOW_NOTIFICATION_CONTROL, false),
             audioReactiveBorder = prefs.getBoolean(KEY_AUDIO_REACTIVE_BORDER, true),
+            edgeVisualizer = prefs.getBoolean(KEY_EDGE_VISUALIZER, true),
+            edgeVisualizerIntensity = prefs.getFloat(KEY_EDGE_VISUALIZER_INTENSITY, FloatingLyricsConfig.DEFAULT_EDGE_INTENSITY)
+                .coerceIn(FloatingLyricsConfig.EDGE_INTENSITY_RANGE),
         )
     }
 
@@ -144,6 +153,7 @@ object FloatingLyricsSettings {
             transTextScale = config.transTextScale.coerceIn(FloatingLyricsConfig.TRANS_TEXT_SCALE_RANGE),
             widthPercent = config.widthPercent.coerceIn(FloatingLyricsConfig.WIDTH_RANGE),
             topOffsetDp = config.topOffsetDp.coerceIn(FloatingLyricsConfig.TOP_OFFSET_RANGE),
+            edgeVisualizerIntensity = config.edgeVisualizerIntensity.coerceIn(FloatingLyricsConfig.EDGE_INTENSITY_RANGE),
         )
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_ENABLED, normalized.enabled)
@@ -162,6 +172,8 @@ object FloatingLyricsSettings {
             .putBoolean(KEY_SHOW_MEDIA_BUTTON, normalized.showMediaButton)
             .putBoolean(KEY_SHOW_NOTIFICATION_CONTROL, normalized.showNotificationControl)
             .putBoolean(KEY_AUDIO_REACTIVE_BORDER, normalized.audioReactiveBorder)
+            .putBoolean(KEY_EDGE_VISUALIZER, normalized.edgeVisualizer)
+            .putFloat(KEY_EDGE_VISUALIZER_INTENSITY, normalized.edgeVisualizerIntensity)
             .apply()
         getMutableFlow(context).value = normalized
         FloatingLyricsTileService.update(context.applicationContext)

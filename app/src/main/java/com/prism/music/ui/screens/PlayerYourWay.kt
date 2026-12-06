@@ -600,57 +600,6 @@ internal fun VisualizerSample(style: com.prism.music.data.prefs.VisualizerStyle)
                     drawPath(bottomPath, waveColor)
                     drawPath(leftPath, waveColor)
                 }
-                com.prism.music.data.prefs.VisualizerStyle.SPATIAL -> {
-                    // 공간 스테레오 분리 미리보기: 좌(시안-블루) · 중앙(액센트) · 우(로즈-코랄) 입체 음장 + 커버 3존 반응
-                    val leftC = Color(0xFF4CC9F0)
-                    val rightC = Color(0xFFF72585)
-                    drawRect(
-                        Brush.horizontalGradient(
-                            0.00f to leftC.copy(alpha = 0.28f),
-                            0.38f to Color.Transparent,
-                            0.50f to accent.copy(alpha = 0.22f),
-                            0.62f to Color.Transparent,
-                            1.00f to rightC.copy(alpha = 0.28f),
-                        )
-                    )
-                    val leftX = cx - cover / 2f
-                    val rightX = cx + cover / 2f
-                    val bottomY = coverTop + cover
-                    val maxLen = 8.5.dp.toPx()
-                    val leftPath = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(leftX, coverTop)
-                        for (i in 0..14) {
-                            val t = i.toFloat() / 14
-                            val env = kotlin.math.sin(t * Math.PI).toFloat()
-                            val hVal = env * (0.45f + 0.55f * kotlin.math.abs(kotlin.math.sin(t * 6.0f))) * maxLen
-                            lineTo(leftX - hVal, coverTop + t * cover)
-                        }
-                        lineTo(leftX, bottomY); close()
-                    }
-                    val rightPath = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(rightX, coverTop)
-                        for (i in 0..14) {
-                            val t = i.toFloat() / 14
-                            val env = kotlin.math.sin(t * Math.PI).toFloat()
-                            val hVal = env * (0.45f + 0.55f * kotlin.math.abs(kotlin.math.cos(t * 6.5f))) * maxLen
-                            lineTo(rightX + hVal, coverTop + t * cover)
-                        }
-                        lineTo(rightX, bottomY); close()
-                    }
-                    val topCenterPath = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(leftX, coverTop)
-                        for (i in 0..14) {
-                            val t = i.toFloat() / 14
-                            val env = kotlin.math.sin(t * Math.PI).toFloat()
-                            val hVal = (env * env) * 6.5.dp.toPx()
-                            lineTo(leftX + t * cover, coverTop - hVal)
-                        }
-                        lineTo(rightX, coverTop); close()
-                    }
-                    drawPath(leftPath, leftC.copy(alpha = 0.85f))
-                    drawPath(rightPath, rightC.copy(alpha = 0.85f))
-                    drawPath(topCenterPath, accent.copy(alpha = 0.82f))
-                }
                 com.prism.music.data.prefs.VisualizerStyle.OFF -> {}
             }
 

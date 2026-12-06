@@ -523,7 +523,7 @@ fun PlayerOptionsSheet(
     }
 }
 
-/** 재생 화면 옵션(⋯) 최하단의 5단계 실시간 비주얼라이저 전환 및 햅틱·분위기 이펙트 카드. */
+/** 재생 화면 옵션(⋯) 최하단의 4단계 실시간 비주얼라이저 전환 및 햅틱·분위기 이펙트 카드. */
 @Composable
 private fun VisualizerModeQuickCard(
     selected: VisualizerStyle,
@@ -563,7 +563,6 @@ private fun VisualizerModeQuickCard(
             Triple(VisualizerStyle.AUTO, "오토", "Auto"),
             Triple(VisualizerStyle.MELODY, "멜로디", "Bloom"),
             Triple(VisualizerStyle.BASS, "베이스", "Pulse"),
-            Triple(VisualizerStyle.SPATIAL, "공간", "Stereo"),
         )
     }
     val speedLabels = com.prism.music.custom.CustomSettings.BASS_STAR_SPEED_LABELS
@@ -937,7 +936,7 @@ private fun VisualizerModeQuickCard(
                     }
                 }
             }
-            // 곡 분위기·가사 키워드 자동 매칭 이펙트 (비 · 눈 · 밤하늘 · 벚꽃 · 바다 · 계절 · 이별 · 사랑 등 18종)
+            // 곡 분위기·가사 키워드 자동 매칭 이펙트 (28종 · 베이스 모드 전용 이펙트 지원)
             Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),

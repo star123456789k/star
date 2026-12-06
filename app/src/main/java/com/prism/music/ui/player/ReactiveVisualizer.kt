@@ -176,18 +176,6 @@ internal class WarpStar(
     var brightness: Float,
 )
 
-/** 공간(스테레오 분리) 모드 좌·중앙·우 방향성 발광 입자 슬롯 (사전 할당, GC 0). */
-internal class SpatialSpark(
-    var x: Float,
-    var y: Float,
-    var vx: Float,
-    var vy: Float,
-    var life: Float,
-    var maxLife: Float,
-    var sizeDp: Float,
-    val zone: Int, // -1: Left, 0: Center, +1: Right
-)
-
 /**
  * 120fps 비주얼라이저 실시간 상태 (Draw Phase 전용 읽기 -> 매 프레임 리컴포지션 0회).
  * - [presence] (0f..1f)로 재생 시작 시 부드럽게 페이드인, 일시정지 시 약 0.7초간 우아하게 페이드아웃됩니다.
@@ -305,36 +293,6 @@ internal class ReactiveVisualizerState {
     }
     private var starRecycleCounter: Int = 0
 
-    // 공간(스테레오 분리) 모드 물리 상태 (GC 0)
-    var spatialLeft: Float = 0f
-    var spatialCenter: Float = 0f
-    var spatialRight: Float = 0f
-    var spatialPanSmooth: Float = 0f
-    val spatialLeftBands = FloatArray(ReactiveAudioEngine.SPATIAL_BAND_COUNT)
-    val spatialCenterBands = FloatArray(ReactiveAudioEngine.SPATIAL_BAND_COUNT)
-    val spatialRightBands = FloatArray(ReactiveAudioEngine.SPATIAL_BAND_COUNT)
-    val spatialSideWave: Array<FloatArray> = Array(4) { FloatArray(BASS_WAVE_POINTS) }
-    val spatialRoundWave: FloatArray = FloatArray(BASS_ROUND_POINTS)
-    val spatialSparks: Array<SpatialSpark> = Array(36) { i ->
-        val zone = (i % 3) - 1
-        val frac = (i / 3) / 12f
-        SpatialSpark(
-            x = when (zone) {
-                -1 -> 0.04f + frac * 0.24f
-                +1 -> 0.96f - frac * 0.24f
-                else -> 0.36f + frac * 0.28f
-            },
-            y = 0.18f + ((i * 0.381966f) % 0.62f),
-            vx = 0f,
-            vy = 0f,
-            life = 0.1f + frac * 0.8f,
-            maxLife = 1.2f + (i % 4) * 0.35f,
-            sizeDp = 1.4f + (i % 4) * 0.55f,
-            zone = zone,
-        )
-    }
-    private var spatialSpawnCounter: Int = 0
-
     private var prevBass: Float = 0f
     private var kickDir: Float = 1f
     private var kickAngle: Float = 0f
@@ -400,15 +358,6 @@ internal class ReactiveVisualizerState {
         for (arr in sideEcho) arr.fill(0f)
         roundWave.fill(0f)
         for (s in warpStars) s.prevZ = s.z
-        spatialLeft = 0f
-        spatialCenter = 0f
-        spatialRight = 0f
-        spatialPanSmooth = 0f
-        spatialLeftBands.fill(0f)
-        spatialCenterBands.fill(0f)
-        spatialRightBands.fill(0f)
-        for (arr in spatialSideWave) arr.fill(0f)
-        spatialRoundWave.fill(0f)
         frameTick.longValue++
     }
 
@@ -525,14 +474,6 @@ internal class ReactiveVisualizerState {
                 }
             }
 
-            VisualizerStyle.SPATIAL -> {
-                sceneBlend = 0f
-                climaxFusion = 0f
-                transitionShimmer = 0f
-                stepSpatialPhysics(dt, pEase, rms)
-                clearBassMotion()
-            }
-
             VisualizerStyle.OFF -> {}
         }
 
@@ -627,116 +568,6 @@ internal class ReactiveVisualizerState {
                 star.prevZ = star.z
                 star.angle = ((star.angle + 2.3999632f + starRecycleCounter * 0.07f) % (2.0 * PI).toFloat())
                 star.radialSpread = 0.32f + (((starRecycleCounter * 0.618034f) % 1f) * 1.24f)
-            }
-        }
-    }
-
-    private fun stepSpatialPhysics(dt: Float, pEase: Float, rms: Float) {
-        val tLeft = (frame.leftEnergy * 1.35f).coerceIn(0f, 1f) * pEase
-        val tCenter = (frame.centerEnergy * 1.18f).coerceIn(0f, 1f) * pEase
-        val tRight = (frame.rightEnergy * 1.35f).coerceIn(0f, 1f) * pEase
-        val tPan = frame.stereoPan.coerceIn(-1f, 1f) * pEase
-
-        val eAttack = 1f - exp((-dt / 0.025f).toDouble()).toFloat()
-        val eRelease = 1f - exp((-dt / 0.115f).toDouble()).toFloat()
-        spatialLeft += (tLeft - spatialLeft) * if (tLeft > spatialLeft) eAttack else eRelease
-        spatialCenter += (tCenter - spatialCenter) * if (tCenter > spatialCenter) eAttack else eRelease
-        spatialRight += (tRight - spatialRight) * if (tRight > spatialRight) eAttack else eRelease
-
-        val panAlpha = 1f - exp((-dt / 0.075f).toDouble()).toFloat()
-        spatialPanSmooth += (tPan - spatialPanSmooth) * panAlpha
-
-        auroraTimeSec += dt * (0.65f + rms * 0.50f) * (0.25f + 0.75f * pEase)
-
-        val bRise = 1f - exp((-dt / 0.018f).toDouble()).toFloat()
-        val bFall = 1f - exp((-dt / 0.095f).toDouble()).toFloat()
-        for (i in spatialLeftBands.indices) {
-            val tl = frame.leftBands[i] * pEase
-            val tc = frame.centerBands[i] * pEase
-            val tr = frame.rightBands[i] * pEase
-            spatialLeftBands[i] += (tl - spatialLeftBands[i]) * if (tl > spatialLeftBands[i]) bRise else bFall
-            spatialCenterBands[i] += (tc - spatialCenterBands[i]) * if (tc > spatialCenterBands[i]) bRise else bFall
-            spatialRightBands[i] += (tr - spatialRightBands[i]) * if (tr > spatialRightBands[i]) bRise else bFall
-        }
-
-        // 커버 4면(0:Top=Center, 1:Right=Right, 2:Bottom=Center, 3:Left=Left) 파형 갱신
-        val spLast = (spatialLeftBands.size - 1).coerceAtLeast(1)
-        val nPts = BASS_WAVE_POINTS
-        for (i in 0 until nPts) {
-            val t = i.toFloat() / (nPts - 1)
-            val env = sin(t * PI).toFloat().pow(0.75f)
-            val bPos = (1f - kotlin.math.abs(t * 2f - 1f)) * spLast
-            val idx0 = bPos.toInt().coerceIn(0, spLast)
-            val idx1 = (idx0 + 1).coerceAtMost(spLast)
-            val frac = bPos - idx0
-
-            val cVal = (spatialCenterBands[idx0] + (spatialCenterBands[idx1] - spatialCenterBands[idx0]) * frac)
-            val lVal = (spatialLeftBands[idx0] + (spatialLeftBands[idx1] - spatialLeftBands[idx0]) * frac)
-            val rVal = (spatialRightBands[idx0] + (spatialRightBands[idx1] - spatialRightBands[idx0]) * frac)
-
-            spatialSideWave[0][i] = (env * cVal.pow(0.86f) * 1.12f).coerceIn(0f, 1.15f)
-            spatialSideWave[1][i] = (env * rVal.pow(0.82f) * 1.24f).coerceIn(0f, 1.25f)
-            spatialSideWave[2][i] = (env * cVal.pow(0.86f) * 0.96f).coerceIn(0f, 1.05f)
-            spatialSideWave[3][i] = (env * lVal.pow(0.82f) * 1.24f).coerceIn(0f, 1.25f)
-        }
-
-        // 원형 커버 96포인트(u=0 상단부터 시계방향): 우측=Right, 좌측=Left, 상/하=Center
-        val nRound = BASS_ROUND_POINTS
-        for (i in 0 until nRound) {
-            val u = i.toFloat() / nRound
-            val angle = u * (2.0 * PI).toFloat() - (PI * 0.5).toFloat()
-            val nx = cos(angle)
-            val ny = sin(angle)
-            val rightW = nx.coerceAtLeast(0f)
-            val leftW = (-nx).coerceAtLeast(0f)
-            val centerW = (1f - kotlin.math.abs(nx)).coerceIn(0f, 1f)
-            val bPos = ((ny + 1f) * 0.5f * spLast).coerceIn(0f, spLast.toFloat())
-            val idx0 = bPos.toInt().coerceIn(0, spLast)
-            val idx1 = (idx0 + 1).coerceAtMost(spLast)
-            val frac = bPos - idx0
-            val lB = spatialLeftBands[idx0] + (spatialLeftBands[idx1] - spatialLeftBands[idx0]) * frac
-            val cB = spatialCenterBands[idx0] + (spatialCenterBands[idx1] - spatialCenterBands[idx0]) * frac
-            val rB = spatialRightBands[idx0] + (spatialRightBands[idx1] - spatialRightBands[idx0]) * frac
-            spatialRoundWave[i] = ((leftW * lB + rightW * rB + centerW * cB) * 1.18f).coerceIn(0f, 1.25f)
-        }
-
-        // 좌·중앙·우 방향성 입자 물리
-        for (sp in spatialSparks) {
-            val zoneEnergy = when (sp.zone) {
-                -1 -> spatialLeft
-                +1 -> spatialRight
-                else -> spatialCenter
-            }
-            val speedScale = (0.35f + zoneEnergy * 1.65f) * (0.20f + 0.80f * pEase)
-            sp.x += sp.vx * dt * speedScale
-            sp.y += sp.vy * dt * speedScale
-            sp.life -= dt * (0.45f + zoneEnergy * 0.70f)
-            if (sp.life <= 0f || sp.x < -0.05f || sp.x > 1.05f || sp.y < -0.05f || sp.y > 1.05f) {
-                spatialSpawnCounter++
-                val r1 = (spatialSpawnCounter * 0.618034f) % 1f
-                val r2 = (spatialSpawnCounter * 0.381966f + 0.17f) % 1f
-                when (sp.zone) {
-                    -1 -> {
-                        sp.x = 0.01f + r1 * 0.04f
-                        sp.y = 0.14f + r2 * 0.68f
-                        sp.vx = 0.14f + r1 * 0.12f
-                        sp.vy = (r2 - 0.5f) * 0.06f
-                    }
-                    +1 -> {
-                        sp.x = 0.99f - r1 * 0.04f
-                        sp.y = 0.14f + r2 * 0.68f
-                        sp.vx = -(0.14f + r1 * 0.12f)
-                        sp.vy = (r2 - 0.5f) * 0.06f
-                    }
-                    else -> {
-                        sp.x = 0.36f + r1 * 0.28f
-                        sp.y = 0.28f + r2 * 0.22f
-                        sp.vx = (r1 - 0.5f) * 0.05f
-                        sp.vy = -(0.08f + r2 * 0.09f)
-                    }
-                }
-                sp.maxLife = 1.0f + r1 * 0.7f
-                sp.life = sp.maxLife
             }
         }
     }
@@ -882,15 +713,6 @@ internal fun rememberReactiveVisualizer(
         if (audioActive) {
             ReactiveAudioEngine.acquire()
             onDispose { ReactiveAudioEngine.release() }
-        } else {
-            onDispose { }
-        }
-    }
-
-    DisposableEffect(audioActive, style) {
-        if (audioActive && style == VisualizerStyle.SPATIAL) {
-            ReactiveAudioEngine.acquireSpatial()
-            onDispose { ReactiveAudioEngine.releaseSpatial() }
         } else {
             onDispose { }
         }
@@ -1097,7 +919,6 @@ internal fun ReactiveBackdropLayer(
                 if (mVis > 0.008f) drawMelodyBackdrop(state, albumColors, accent, mVis)
                 if (bStarVis > 0.008f) drawBassBackdrop(state, accent, coverCenterYFraction, bStarVis, nebulaWeight = bNebulaWeight)
             }
-            VisualizerStyle.SPATIAL -> drawSpatialBackdrop(state, albumColors, accent, coverCenterYFraction, vis)
             VisualizerStyle.OFF -> {}
         }
     }
@@ -1389,7 +1210,11 @@ private fun DrawScope.drawBassBackdrop(
         }
     }
 
-    // 2. 우주 여행(3D 원근 워프) 흰색 빛 파티클 — 속도 단계에 맞춰 은하수 유영 ~ 하이퍼스페이스 질주
+    // 2. 우주 여행(3D 원근 워프) 흰색 빛 파티클 — 분위기 자동 이펙트가 켜져 있으면 겹치지 않게 페이드아웃하고 분위기 전용 워프로 대체
+    val moodReplace = com.prism.music.custom.CustomMoodEffects.activeVisualPresence.coerceIn(0f, 1f)
+    val starVis = vis * (1f - moodReplace)
+    if (starVis <= 0.01f) return
+
     val originX = size.width * 0.5f
     val originY = size.height * coverCenterYFraction
     val maxReach = hypot(size.width, size.height) * 0.72f
@@ -1419,7 +1244,7 @@ private fun DrawScope.drawBassBackdrop(
 
         val fadeIn = ((1f - z) / 0.24f).coerceIn(0f, 1f)
         val depthBoost = (1f - z).pow(0.85f)
-        val alpha = (fadeIn * star.brightness * (0.44f + 0.36f * depthBoost + 0.16f * state.bassBounce) * vis)
+        val alpha = (fadeIn * star.brightness * (0.44f + 0.36f * depthBoost + 0.16f * state.bassBounce) * starVis)
             .coerceIn(0f, 0.84f)
         if (alpha <= 0.015f) continue
 
@@ -1571,9 +1396,6 @@ internal fun Modifier.reactiveCoverLayer(
                         rotZ = state.rotationDeg * kVis
                     }
                 }
-                VisualizerStyle.SPATIAL -> {
-                    extraScale = 1f + (0.028f * state.spatialCenter + 0.020f * state.frame.bassImpact) * pVis
-                }
                 VisualizerStyle.OFF -> {}
             }
         }
@@ -1585,15 +1407,6 @@ internal fun Modifier.reactiveCoverLayer(
     translationX = baseTranslationX() + shakeX
     translationY = shakeY
     rotationZ = rotZ
-    if (style == VisualizerStyle.SPATIAL && state != null) {
-        val visP = visibility().coerceIn(0f, 1f) * state.smoothPresence()
-        if (visP > 0.005f) {
-            cameraDistance = 14f * density
-            rotationY = (state.spatialPanSmooth * 3.8f * visP).coerceIn(-4.5f, 4.5f)
-        } else {
-            rotationY = 0f
-        }
-    }
     alpha = baseAlpha()
 }
 
@@ -1639,8 +1452,6 @@ internal fun ReactiveCoverAura(
     val ptX = remember { FloatArray(MAX_PATH_PTS) }
     val ptY = remember { FloatArray(MAX_PATH_PTS) }
     val sampleOut = remember { FloatArray(4) }
-    val spatialLeftCol = remember(accent) { lerp(accent, Color(0xFF4CC9F0), 0.45f) }
-    val spatialRightCol = remember(accent) { lerp(accent, Color(0xFFF72585), 0.45f) }
 
     Canvas(modifier) {
         @Suppress("UNUSED_VARIABLE")
@@ -1756,20 +1567,6 @@ internal fun ReactiveCoverAura(
                     )
                 }
             }
-            VisualizerStyle.SPATIAL -> drawSpatialCoverAura(
-                state = state,
-                leftCol = spatialLeftCol,
-                centerCol = accent,
-                rightCol = spatialRightCol,
-                round = round,
-                cornerPx = cornerPx,
-                safeReach = safeMelodyReach,
-                vis = vis,
-                crestPath = wavePath,
-                fillPath = fillPath,
-                ptX = ptX,
-                ptY = ptY,
-            )
             VisualizerStyle.OFF -> {}
         }
     }
@@ -2317,262 +2114,6 @@ private fun buildOpenSideSolidPaths(
         else -> solidOut.lineTo(tuck, h - inset)
     }
     solidOut.close()
-}
-
-private fun DrawScope.drawSpatialBackdrop(
-    state: ReactiveVisualizerState,
-    albumColors: AlbumThreeColors,
-    accent: Color,
-    coverCenterYFraction: Float,
-    vis: Float,
-) {
-    val w = size.width
-    val h = size.height
-    val cy = h * coverCenterYFraction.coerceIn(0.24f, 0.58f)
-    val leftE = state.spatialLeft.coerceIn(0f, 1f)
-    val centerE = state.spatialCenter.coerceIn(0f, 1f)
-    val rightE = state.spatialRight.coerceIn(0f, 1f)
-
-    val leftCol = lerp(albumColors.c1, Color(0xFF56CCF2), 0.28f)
-    val centerCol = lerp(albumColors.c0, accent, 0.35f)
-    val rightCol = lerp(albumColors.c2, Color(0xFFFF6B9D), 0.28f)
-
-    // 1. 좌측 음장 글로우 (왼쪽 소리 강도에 비례해 화면 왼쪽에서 안쪽으로 확장)
-    val leftR = w * (0.48f + leftE * 0.42f)
-    val leftAlpha = ((0.06f + leftE * 0.34f) * vis).coerceIn(0f, 0.40f)
-    if (leftAlpha > 0.008f) {
-        drawCircle(
-            brush = Brush.radialGradient(
-                0.00f to leftCol.copy(alpha = leftAlpha),
-                0.55f to leftCol.copy(alpha = leftAlpha * 0.36f),
-                1.00f to Color.Transparent,
-                center = Offset(0f, cy),
-                radius = leftR,
-            ),
-            radius = leftR,
-            center = Offset(0f, cy),
-            blendMode = BlendMode.Screen,
-        )
-    }
-
-    // 2. 우측 음장 글로우 (오른쪽 소리 강도에 비례해 화면 오른쪽에서 안쪽으로 확장)
-    val rightR = w * (0.48f + rightE * 0.42f)
-    val rightAlpha = ((0.06f + rightE * 0.34f) * vis).coerceIn(0f, 0.40f)
-    if (rightAlpha > 0.008f) {
-        drawCircle(
-            brush = Brush.radialGradient(
-                0.00f to rightCol.copy(alpha = rightAlpha),
-                0.55f to rightCol.copy(alpha = rightAlpha * 0.36f),
-                1.00f to Color.Transparent,
-                center = Offset(w, cy),
-                radius = rightR,
-            ),
-            radius = rightR,
-            center = Offset(w, cy),
-            blendMode = BlendMode.Screen,
-        )
-    }
-
-    // 3. 중앙 음장 코어 글로우 (가운데 보컬·킥 강도에 비례해 커버 뒤에서 은은히 확산)
-    val centerR = min(w, h) * (0.40f + centerE * 0.32f)
-    val centerAlpha = ((0.05f + centerE * 0.28f) * vis).coerceIn(0f, 0.34f)
-    if (centerAlpha > 0.008f) {
-        drawCircle(
-            brush = Brush.radialGradient(
-                0.00f to lerp(centerCol, Color.White, 0.16f).copy(alpha = centerAlpha),
-                0.60f to centerCol.copy(alpha = centerAlpha * 0.32f),
-                1.00f to Color.Transparent,
-                center = Offset(w * 0.5f, cy),
-                radius = centerR,
-            ),
-            radius = centerR,
-            center = Offset(w * 0.5f, cy),
-            blendMode = BlendMode.Screen,
-        )
-    }
-
-    // 4. 방향성 발광 스파크 (소리 방향에 맞춰 좌->중, 우->중, 중앙->상 상승)
-    for (sp in state.spatialSparks) {
-        val zoneE = when (sp.zone) {
-            -1 -> leftE
-            +1 -> rightE
-            else -> centerE
-        }
-        if (zoneE < 0.06f) continue
-        val lifeT = (sp.life / sp.maxLife.coerceAtLeast(0.1f)).coerceIn(0f, 1f)
-        val fade = sin(lifeT * PI).toFloat()
-        val a = (fade * (0.20f + zoneE * 0.65f) * vis).coerceIn(0f, 0.72f)
-        if (a <= 0.015f) continue
-        val px = sp.x * w
-        val py = sp.y * h
-        val col = when (sp.zone) {
-            -1 -> leftCol
-            +1 -> rightCol
-            else -> centerCol
-        }
-        val rPx = sp.sizeDp.dp.toPx() * (0.7f + zoneE * 0.65f)
-        drawCircle(
-            color = col.copy(alpha = a * 0.35f),
-            radius = rPx * 2.5f,
-            center = Offset(px, py),
-            blendMode = BlendMode.Screen,
-        )
-        drawCircle(
-            color = lerp(col, Color.White, 0.55f).copy(alpha = a),
-            radius = rPx,
-            center = Offset(px, py),
-            blendMode = BlendMode.Screen,
-        )
-    }
-}
-
-private fun DrawScope.drawSpatialCoverAura(
-    state: ReactiveVisualizerState,
-    leftCol: Color,
-    centerCol: Color,
-    rightCol: Color,
-    round: Boolean,
-    cornerPx: Float,
-    safeReach: Float,
-    vis: Float,
-    crestPath: Path,
-    fillPath: Path,
-    ptX: FloatArray,
-    ptY: FloatArray,
-) {
-    val w = size.width
-    val h = size.height
-    val maxHeightPx = (safeReach * 0.92f).coerceIn(6.dp.toPx(), safeReach.coerceAtLeast(6.dp.toPx()))
-
-    if (round) {
-        val count = ReactiveVisualizerState.BASS_ROUND_POINTS
-        val cx = w * 0.5f
-        val cy = h * 0.5f
-        val rBase = min(w, h) * 0.5f
-        crestPath.rewind()
-        for (i in 0 until count) {
-            val u = i.toFloat() / count
-            val theta = u * (2.0 * PI).toFloat() - (PI * 0.5).toFloat()
-            val nx = cos(theta)
-            val ny = sin(theta)
-            val amp = (state.spatialRoundWave[i] * maxHeightPx).coerceIn(0f, maxHeightPx * 1.15f)
-            val rad = rBase + amp
-            ptX[i] = cx + nx * rad
-            ptY[i] = cy + ny * rad
-        }
-        buildClosedCatmullRomPath(crestPath, ptX, ptY, count)
-        val col = when {
-            state.spatialLeft > state.spatialRight + 0.12f -> leftCol
-            state.spatialRight > state.spatialLeft + 0.12f -> rightCol
-            else -> centerCol
-        }
-        drawPath(
-            path = crestPath,
-            brush = Brush.radialGradient(
-                0.56f to col.copy(alpha = 0.08f * vis),
-                0.86f to col.copy(alpha = 0.42f * vis),
-                1.00f to lerp(col, Color.White, 0.45f).copy(alpha = 0.62f * vis),
-                center = Offset(cx, cy),
-                radius = rBase + maxHeightPx,
-            ),
-            blendMode = BlendMode.Screen,
-        )
-        drawPath(
-            path = crestPath,
-            color = lerp(col, Color.White, 0.55f).copy(alpha = 0.68f * vis),
-            style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-            blendMode = BlendMode.Screen,
-        )
-        return
-    }
-
-    val count = ReactiveVisualizerState.BASS_WAVE_POINTS
-    val safeCorner = cornerPx.coerceIn(0f, min(w, h) * 0.42f)
-    val inset = maxOf(safeCorner + 1.5.dp.toPx(), 3.dp.toPx()).coerceAtMost(min(w, h) * 0.44f)
-    val spanX = (w - inset * 2f).coerceAtLeast(16f)
-    val spanY = (h - inset * 2f).coerceAtLeast(16f)
-    val minEndBurialPx = 4.5.dp.toPx()
-    val tuck = (minEndBurialPx + 5.dp.toPx()).coerceAtMost(min(w, h) * 0.28f)
-
-    // 4면 독립 스테레오 색상: 0(상)=중앙, 1(우)=오른쪽, 2(하)=중앙, 3(좌)=왼쪽
-    for (side in 0..3) {
-        val wave = state.spatialSideWave[side]
-        var peak = 0f
-        for (v in wave) if (v > peak) peak = v
-        if (peak <= 0.015f) continue
-
-        val isHorizontal = side == 0 || side == 2
-        val span = if (isHorizontal) spanX else spanY
-        val reach = if (side == 2) maxHeightPx * 0.82f else maxHeightPx
-
-        fillSideWaveCoords(
-            side = side,
-            heights = wave,
-            count = count,
-            inset = inset,
-            span = span,
-            w = w,
-            h = h,
-            reach = reach,
-            offsetPx = 0f,
-            minEndBurialPx = minEndBurialPx,
-            ptX = ptX,
-            ptY = ptY,
-        )
-        buildOpenSideSolidPaths(
-            side = side,
-            ptX = ptX,
-            ptY = ptY,
-            count = count,
-            inset = inset,
-            w = w,
-            h = h,
-            tuck = tuck,
-            solidOut = fillPath,
-            crestOut = crestPath,
-        )
-
-        val sideColor = when (side) {
-            1 -> rightCol
-            3 -> leftCol
-            else -> centerCol
-        }
-        val crestColor = lerp(sideColor, Color.White, 0.48f)
-        val bodyAlpha = (0.34f * vis).coerceIn(0f, 0.46f)
-        val crestAlpha = (0.72f * vis).coerceIn(0f, 0.78f)
-        val extent = (maxHeightPx * peak * 1.05f).coerceAtLeast(10.dp.toPx())
-
-        val brush = when (side) {
-            0 -> Brush.verticalGradient(
-                listOf(crestColor.copy(alpha = bodyAlpha), sideColor.copy(alpha = bodyAlpha * 0.35f)),
-                startY = -extent,
-                endY = 2.dp.toPx(),
-            )
-            1 -> Brush.horizontalGradient(
-                listOf(sideColor.copy(alpha = bodyAlpha * 0.35f), crestColor.copy(alpha = bodyAlpha)),
-                startX = w - 2.dp.toPx(),
-                endX = w + extent,
-            )
-            2 -> Brush.verticalGradient(
-                listOf(sideColor.copy(alpha = bodyAlpha * 0.35f), crestColor.copy(alpha = bodyAlpha)),
-                startY = h - 2.dp.toPx(),
-                endY = h + extent,
-            )
-            else -> Brush.horizontalGradient(
-                listOf(crestColor.copy(alpha = bodyAlpha), sideColor.copy(alpha = bodyAlpha * 0.35f)),
-                startX = -extent,
-                endX = 2.dp.toPx(),
-            )
-        }
-
-        drawPath(path = fillPath, brush = brush, blendMode = BlendMode.Screen)
-        drawPath(
-            path = crestPath,
-            color = crestColor.copy(alpha = crestAlpha),
-            style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-            blendMode = BlendMode.Screen,
-        )
-    }
 }
 
 private fun buildClosedCatmullRomPath(path: Path, ptX: FloatArray, ptY: FloatArray, count: Int) {

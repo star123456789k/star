@@ -33,11 +33,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.prism.music.data.prefs.VisualizerStyle
 import com.prism.music.ui.components.rememberResumeCount
 import com.prism.music.ui.lockscreen.LockScreenGate
 import com.prism.music.ui.screens.settings.ChoiceRow
 import com.prism.music.ui.screens.settings.SliderRow
 import com.prism.music.ui.screens.settings.SwitchRow
+import com.prism.music.ui.theme.LocalAppSettings
 import kotlin.math.roundToInt
 
 object FloatingLyricsSettingsUi {
@@ -273,6 +275,39 @@ object FloatingLyricsSettingsUi {
                     }
                 )
 
+                val appSettings = LocalAppSettings.current
+                val edgeStatusInfo = when {
+                    appSettings.visualizer == VisualizerStyle.OFF ->
+                        "현재 재생 화면 비주얼라이저가 '끄기'로 되어 있습니다. (오토 · 멜로디 · 베이스 선택 시 자동 연동)"
+                    else ->
+                        "아일랜드가 켜져 있을 때 화면 전체 4면 가장자리에 '${appSettings.visualizer.label}' 비주얼라이저 이펙트를 전역으로 표시합니다"
+                }
+
+                SwitchRow(
+                    title = "전역 화면 가장자리 비주얼라이저",
+                    checked = config.edgeVisualizer,
+                    value = if (config.edgeVisualizer) {
+                        if (appSettings.visualizer == VisualizerStyle.OFF) "대기(끄기)" else "${appSettings.visualizer.label} 연동"
+                    } else null,
+                    info = edgeStatusInfo,
+                    onChange = { on ->
+                        FloatingLyricsSettings.update(context) { it.copy(edgeVisualizer = on) }
+                    }
+                )
+
+                if (config.edgeVisualizer) {
+                    SliderRow(
+                        title = "가장자리 비주얼라이저 강도",
+                        value = config.edgeVisualizerIntensity,
+                        range = FloatingLyricsConfig.EDGE_INTENSITY_RANGE,
+                        valueText = { "${(it * 100).roundToInt()}%" },
+                        info = "화면 테두리에 흐르는 오로라/베이스 웨이브의 밝기와 높이를 조절합니다",
+                        onSave = { v ->
+                            FloatingLyricsSettings.update(context) { it.copy(edgeVisualizerIntensity = v) }
+                        }
+                    )
+                }
+
                 SwitchRow(
                     title = "터치 통과 모드 (위치 잠금)",
                     checked = config.touchThrough,
@@ -351,7 +386,22 @@ object FloatingLyricsSettingsUi {
                         listOf(Color(0xFF1F2437), Color(0xFF131622))
                     )
                 )
-                .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(16.dp))
+                .border(
+                    width = if (config.edgeVisualizer) 2.2.dp else 1.dp,
+                    brush = if (config.edgeVisualizer) {
+                        Brush.sweepGradient(
+                            listOf(
+                                Color(0xFFA78BFA).copy(alpha = 0.72f),
+                                Color(0xFF38BDF8).copy(alpha = 0.72f),
+                                Color(0xFFF472B6).copy(alpha = 0.72f),
+                                Color(0xFFA78BFA).copy(alpha = 0.72f),
+                            )
+                        )
+                    } else {
+                        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.1f), Color.White.copy(alpha = 0.1f)))
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                )
                 .padding(bottom = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
