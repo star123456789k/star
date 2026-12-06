@@ -572,7 +572,7 @@ internal fun PlayerVisualizerRows() {
     PickCardsRow(
         tr(R.string.visualizer), VisualizerStyle.entries, s.visualizer, { it.label },
         info = words(
-            "재생 화면의 실시간 오디오 반응형 비주얼라이저(멜로디 / 베이스). 강조 색상을 사용합니다.",
+            "재생 화면의 실시간 오디오 반응형 비주얼라이저(오토 / 멜로디 / 베이스 / 공간 스테레오). 강조 색상을 사용합니다.",
             if (visualizerOn && s.reduceMotion) tr(R.string.reduce_motion_is_on_so_it) else null,
         ),
         changed = ch("visualizer"), onPick = { prefs.setVisualizer(it) },
@@ -663,6 +663,24 @@ internal fun PlayerVisualizerRows() {
         info = "보컬이 고조되는 구간에서 재생 화면 및 가사 화면의 현재 줄에 은은한 광채와 미세 호흡을 더합니다.",
         changed = !vocalLyrics,
     ) { com.prism.music.custom.CustomSettings.setVocalReactiveLyricsEnabled(context, it) }
+    val moodEffectOn = com.prism.music.custom.CustomSettings.rememberMoodEffectEnabled()
+    SwitchRow(
+        "곡 분위기 자동 이펙트 (AI · 가사)",
+        moodEffectOn,
+        info = "AI와 가사 키워드(비, 눈, 밤하늘, 벚꽃, 바다, 봄/여름/가을/겨울, 이별, 사랑 등 18종)를 분석해 배경에 감성 이펙트를 자동 매칭합니다.",
+        changed = !moodEffectOn,
+    ) { com.prism.music.custom.CustomSettings.setMoodEffectEnabled(context, it) }
+    if (moodEffectOn) {
+        val moodIntensity = com.prism.music.custom.CustomSettings.rememberMoodEffectIntensity()
+        ChoiceRow(
+            "분위기 이펙트 강도",
+            listOf(0, 1, 2),
+            moodIntensity,
+            { com.prism.music.custom.CustomSettings.MOOD_EFFECT_INTENSITY_LABELS[it] },
+            info = "재생 화면 배경에 나타나는 분위기 이펙트의 선명도와 밀도를 조절합니다.",
+            changed = moodIntensity != com.prism.music.custom.CustomSettings.DEFAULT_MOOD_EFFECT_INTENSITY,
+        ) { com.prism.music.custom.CustomSettings.setMoodEffectIntensity(context, it) }
+    }
 }
 
 /** Prism's own lock screen (1.8.2): the permission steps a phone still needs, then its layout and what it shows. */

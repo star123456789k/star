@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -383,43 +386,6 @@ fun PlayerOptionsSheet(
             if (!local) SheetIconButton(PrismIcons.Share, tr(R.string.share)) { sharing = true }
         }
         QuickActions(layout.tiles.mapNotNull { a -> items[a]?.firstOrNull()?.tile(a) }) { runAction(it, close) }
-        val storedViz = c.settings.stored.collectAsState().value.visualizer
-        val bassStarSpeedLevel = com.prism.music.custom.CustomSettings.rememberBassStarSpeedLevel()
-        val bassSpectrumOffsetDp = com.prism.music.custom.CustomSettings.rememberBassSpectrumOffsetDp()
-        val melodyVariant = com.prism.music.custom.CustomSettings.rememberMelodyVariant()
-        val bassHapticLevel = com.prism.music.custom.CustomSettings.rememberBassHapticLevel()
-        val bassHapticSyncMs = com.prism.music.custom.CustomSettings.rememberBassHapticSyncMs()
-        val scrubberHeatmap = com.prism.music.custom.CustomSettings.rememberScrubberHeatmapEnabled()
-        val scrubberHighlight = com.prism.music.custom.CustomSettings.rememberScrubberHighlightEnabled()
-        val hapticPreview = remember(context) { BassHapticEngine(context.applicationContext) }
-        VisualizerModeQuickCard(
-            selected = storedViz,
-            bassStarSpeedLevel = bassStarSpeedLevel,
-            bassSpectrumOffsetDp = bassSpectrumOffsetDp,
-            melodyVariant = melodyVariant,
-            bassHapticLevel = bassHapticLevel,
-            bassHapticSyncMs = bassHapticSyncMs,
-            scrubberHeatmap = scrubberHeatmap,
-            scrubberHighlight = scrubberHighlight,
-            pausedNotice = when {
-                storedViz != VisualizerStyle.OFF && settings.performancePauses(PerformancePart.VISUALIZER) ->
-                    "성능 모드에서 비주얼라이저가 일시 중지되어 있습니다"
-                storedViz != VisualizerStyle.OFF && settings.reduceMotion ->
-                    "동작 줄이기가 켜져 있어 비주얼라이저가 일시 중지되어 있습니다"
-                else -> null
-            },
-            onSelect = { c.settings.setVisualizer(it) },
-            onSelectBassStarSpeed = { com.prism.music.custom.CustomSettings.setBassStarSpeedLevel(context, it) },
-            onChangeBassSpectrumOffsetDp = { com.prism.music.custom.CustomSettings.setBassSpectrumOffsetDp(context, it) },
-            onSelectMelodyVariant = { com.prism.music.custom.CustomSettings.setMelodyVariant(context, it) },
-            onSelectBassHapticLevel = { lvl ->
-                com.prism.music.custom.CustomSettings.setBassHapticLevel(context, lvl)
-                if (lvl > 0) hapticPreview.preview(lvl)
-            },
-            onChangeBassHapticSyncMs = { com.prism.music.custom.CustomSettings.setBassHapticSyncMs(context, it) },
-            onToggleScrubberHeatmap = { com.prism.music.custom.CustomSettings.setScrubberHeatmapEnabled(context, !scrubberHeatmap) },
-            onToggleScrubberHighlight = { com.prism.music.custom.CustomSettings.setScrubberHighlightEnabled(context, !scrubberHighlight) },
-        )
         layout.groups.forEach { (group, actions) -> ActionGroup(group.label, actions.flatMap { items[it].orEmpty() }) { runAction(it, close) } }
         // Hidden with Edit this menu: folded here, a tap away.
         if (layout.more.isNotEmpty()) {
@@ -496,10 +462,68 @@ fun PlayerOptionsSheet(
         }
         val editRow = ActionItem(PrismIcons.Edit, tr(R.string.edit_this_menu), keepOpen = true) { editing = true }
         ActionGroup(null, listOfNotNull(refineLyricsRow, retranslateLyricsRow, editTranslatedTitleRow, retranslateTitleRow, sortArtistRow, settingsRow, editRow)) { runAction(it, close) }
+
+        // 비주얼라이저 · 서브우퍼 햅틱 · 분위기 자동 이펙트 카드 (옵션 시트 최하단 배치)
+        val storedViz = c.settings.stored.collectAsState().value.visualizer
+        val bassStarSpeedLevel = com.prism.music.custom.CustomSettings.rememberBassStarSpeedLevel()
+        val bassSpectrumOffsetDp = com.prism.music.custom.CustomSettings.rememberBassSpectrumOffsetDp()
+        val melodyVariant = com.prism.music.custom.CustomSettings.rememberMelodyVariant()
+        val bassHapticLevel = com.prism.music.custom.CustomSettings.rememberBassHapticLevel()
+        val bassHapticSyncMs = com.prism.music.custom.CustomSettings.rememberBassHapticSyncMs()
+        val scrubberHeatmap = com.prism.music.custom.CustomSettings.rememberScrubberHeatmapEnabled()
+        val scrubberHighlight = com.prism.music.custom.CustomSettings.rememberScrubberHighlightEnabled()
+        val moodEffectEnabled = com.prism.music.custom.CustomSettings.rememberMoodEffectEnabled()
+        val moodEffectIntensity = com.prism.music.custom.CustomSettings.rememberMoodEffectIntensity()
+        val moodEffectOverride = com.prism.music.custom.CustomSettings.rememberMoodEffectOverride()
+        val activeMood by com.prism.music.custom.CustomMoodEffects.activeMoodFlow.collectAsState()
+        val hapticPreview = remember(context) { BassHapticEngine(context.applicationContext) }
+        VisualizerModeQuickCard(
+            selected = storedViz,
+            bassStarSpeedLevel = bassStarSpeedLevel,
+            bassSpectrumOffsetDp = bassSpectrumOffsetDp,
+            melodyVariant = melodyVariant,
+            bassHapticLevel = bassHapticLevel,
+            bassHapticSyncMs = bassHapticSyncMs,
+            scrubberHeatmap = scrubberHeatmap,
+            scrubberHighlight = scrubberHighlight,
+            moodEffectEnabled = moodEffectEnabled,
+            moodEffectIntensity = moodEffectIntensity,
+            moodEffectOverride = moodEffectOverride,
+            activeMood = activeMood,
+            pausedNotice = when {
+                storedViz != VisualizerStyle.OFF && settings.performancePauses(PerformancePart.VISUALIZER) ->
+                    "성능 모드에서 비주얼라이저가 일시 중지되어 있습니다"
+                storedViz != VisualizerStyle.OFF && settings.reduceMotion ->
+                    "동작 줄이기가 켜져 있어 비주얼라이저가 일시 중지되어 있습니다"
+                else -> null
+            },
+            onSelect = { c.settings.setVisualizer(it) },
+            onSelectBassStarSpeed = { com.prism.music.custom.CustomSettings.setBassStarSpeedLevel(context, it) },
+            onChangeBassSpectrumOffsetDp = { com.prism.music.custom.CustomSettings.setBassSpectrumOffsetDp(context, it) },
+            onSelectMelodyVariant = { com.prism.music.custom.CustomSettings.setMelodyVariant(context, it) },
+            onSelectBassHapticLevel = { lvl ->
+                com.prism.music.custom.CustomSettings.setBassHapticLevel(context, lvl)
+                if (lvl > 0) hapticPreview.preview(lvl)
+            },
+            onChangeBassHapticSyncMs = { com.prism.music.custom.CustomSettings.setBassHapticSyncMs(context, it) },
+            onToggleScrubberHeatmap = { com.prism.music.custom.CustomSettings.setScrubberHeatmapEnabled(context, !scrubberHeatmap) },
+            onToggleScrubberHighlight = { com.prism.music.custom.CustomSettings.setScrubberHighlightEnabled(context, !scrubberHighlight) },
+            onSelectMoodMode = { mode ->
+                if (mode < 0) {
+                    com.prism.music.custom.CustomSettings.setMoodEffectEnabled(context, false)
+                } else {
+                    com.prism.music.custom.CustomSettings.setMoodEffectEnabled(context, true)
+                    com.prism.music.custom.CustomSettings.setMoodEffectIntensity(context, mode)
+                }
+            },
+            onSelectMoodOverride = { themeKey ->
+                com.prism.music.custom.CustomSettings.setMoodEffectOverride(context, themeKey)
+            },
+        )
     }
 }
 
-/** 재생 화면 옵션(⋯) 내 4단계 실시간 비주얼라이저 전환 카드 (끄기 / 오토 / 멜로디 / 베이스 + 전역 햅틱). */
+/** 재생 화면 옵션(⋯) 최하단의 5단계 실시간 비주얼라이저 전환 및 햅틱·분위기 이펙트 카드. */
 @Composable
 private fun VisualizerModeQuickCard(
     selected: VisualizerStyle,
@@ -510,6 +534,10 @@ private fun VisualizerModeQuickCard(
     bassHapticSyncMs: Int,
     scrubberHeatmap: Boolean,
     scrubberHighlight: Boolean,
+    moodEffectEnabled: Boolean,
+    moodEffectIntensity: Int,
+    moodEffectOverride: String,
+    activeMood: com.prism.music.custom.MoodMatchResult?,
     pausedNotice: String?,
     onSelect: (VisualizerStyle) -> Unit,
     onSelectBassStarSpeed: (Int) -> Unit,
@@ -519,6 +547,8 @@ private fun VisualizerModeQuickCard(
     onChangeBassHapticSyncMs: (Int) -> Unit,
     onToggleScrubberHeatmap: () -> Unit,
     onToggleScrubberHighlight: () -> Unit,
+    onSelectMoodMode: (Int) -> Unit,
+    onSelectMoodOverride: (String) -> Unit,
 ) {
     val ui = LocalUi.current
     val scheme = MaterialTheme.colorScheme
@@ -533,6 +563,7 @@ private fun VisualizerModeQuickCard(
             Triple(VisualizerStyle.AUTO, "오토", "Auto"),
             Triple(VisualizerStyle.MELODY, "멜로디", "Bloom"),
             Triple(VisualizerStyle.BASS, "베이스", "Pulse"),
+            Triple(VisualizerStyle.SPATIAL, "공간", "Stereo"),
         )
     }
     val speedLabels = com.prism.music.custom.CustomSettings.BASS_STAR_SPEED_LABELS
@@ -548,7 +579,7 @@ private fun VisualizerModeQuickCard(
         Column(Modifier.fillMaxWidth().padding(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 options.forEach { (mode, title, sub) ->
                     val isSelected = selected == mode
@@ -572,14 +603,14 @@ private fun VisualizerModeQuickCard(
                                     onSelect(mode)
                                 }
                             }
-                            .padding(vertical = 10.dp, horizontal = 4.dp),
+                            .padding(vertical = 10.dp, horizontal = 2.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 text = title,
                                 style = MaterialTheme.typography.labelLarge,
-                                fontSize = 12.5.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                 color = if (isSelected) scheme.onSurface else scheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -587,7 +618,7 @@ private fun VisualizerModeQuickCard(
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = sub,
-                                fontSize = 10.5.sp,
+                                fontSize = 9.5.sp,
                                 color = if (isSelected) accent else scheme.onSurfaceVariant.copy(alpha = 0.72f),
                                 maxLines = 1,
                             )
@@ -903,6 +934,139 @@ private fun VisualizerModeQuickCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                }
+            }
+            // 곡 분위기·가사 키워드 자동 매칭 이펙트 (비 · 눈 · 밤하늘 · 벚꽃 · 바다 · 계절 · 이별 · 사랑 등 18종)
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "곡 분위기 자동 이펙트 (AI·가사)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+                val statusLabel = when {
+                    !moodEffectEnabled -> "꺼짐"
+                    activeMood != null -> "${activeMood.theme.emoji} ${activeMood.theme.label}"
+                    else -> "키워드 탐색 중"
+                }
+                Text(
+                    text = statusLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (moodEffectEnabled) accent else scheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                listOf(-1 to "꺼짐", 0 to "은은", 1 to "보통", 2 to "화려").forEach { (mode, label) ->
+                    val active = if (mode < 0) !moodEffectEnabled else (moodEffectEnabled && moodEffectIntensity == mode)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(speedPillShape)
+                            .background(
+                                if (active) accent.copy(alpha = 0.24f)
+                                else scheme.onSurface.copy(alpha = 0.05f),
+                            )
+                            .border(
+                                width = if (active) 1.dp else 0.75.dp,
+                                color = if (active) accent.copy(alpha = 0.78f)
+                                else scheme.onSurface.copy(alpha = 0.10f),
+                                shape = speedPillShape,
+                            )
+                            .clickable {
+                                if (!active) {
+                                    haptics.click()
+                                    onSelectMoodMode(mode)
+                                }
+                            }
+                            .padding(vertical = 7.dp, horizontal = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 11.5.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (active) scheme.onSurface else scheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            if (moodEffectEnabled) {
+                Spacer(Modifier.height(6.dp))
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    item(key = "mood_auto") {
+                        val isAuto = moodEffectOverride.isBlank()
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    if (isAuto) accent.copy(alpha = 0.24f)
+                                    else scheme.onSurface.copy(alpha = 0.05f),
+                                )
+                                .border(
+                                    width = if (isAuto) 1.dp else 0.75.dp,
+                                    color = if (isAuto) accent.copy(alpha = 0.78f)
+                                    else scheme.onSurface.copy(alpha = 0.10f),
+                                    shape = RoundedCornerShape(999.dp),
+                                )
+                                .clickable {
+                                    if (!isAuto) {
+                                        haptics.click()
+                                        onSelectMoodOverride("")
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) {
+                            Text(
+                                text = "✨ 자동 매칭",
+                                fontSize = 11.sp,
+                                fontWeight = if (isAuto) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isAuto) scheme.onSurface else scheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    items(com.prism.music.custom.MoodEffectTheme.entries, key = { it.name }) { theme ->
+                        val active = moodEffectOverride == theme.name
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    if (active) accent.copy(alpha = 0.24f)
+                                    else scheme.onSurface.copy(alpha = 0.05f),
+                                )
+                                .border(
+                                    width = if (active) 1.dp else 0.75.dp,
+                                    color = if (active) accent.copy(alpha = 0.78f)
+                                    else scheme.onSurface.copy(alpha = 0.10f),
+                                    shape = RoundedCornerShape(999.dp),
+                                )
+                                .clickable {
+                                    haptics.click()
+                                    onSelectMoodOverride(if (active) "" else theme.name)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) {
+                            Text(
+                                text = "${theme.emoji} ${theme.label}",
+                                fontSize = 11.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (active) scheme.onSurface else scheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }

@@ -67,13 +67,17 @@ internal class BassHapticEngine(context: Context) {
 
     private var lastKickMs: Long = 0L
     private var lastRumbleMs: Long = 0L
+    private var kickHoldUntilMs: Long = 0L
     private var prevBass: Float = 0f
+    private var prevSub: Float = 0f
     private var lastAmp: Int = 0
     private var rumbling: Boolean = false
 
     fun reset(cancelActive: Boolean = false) {
         prevBass = 0f
+        prevSub = 0f
         lastAmp = 0
+        kickHoldUntilMs = 0L
         if (rumbling && cancelActive) {
             runCatching { vibrator?.cancel() }
         }
@@ -99,28 +103,35 @@ internal class BassHapticEngine(context: Context) {
 
         val safeBass = bassImpact.coerceIn(0f, 1f)
         val safeSub = subBassEnergy.coerceIn(0f, 1f)
+        val subDelta = safeSub - prevSub
         val now = SystemClock.elapsedRealtime()
 
         val kickThreshold = when (level) {
-            1 -> 0.56f
-            2 -> 0.45f
-            else -> 0.36f
+            1 -> 0.54f
+            2 -> 0.43f
+            else -> 0.35f
         }
         val kickCooldownMs = when (level) {
-            1 -> 135L
-            2 -> 115L
-            else -> 98L
+            1 -> 130L
+            2 -> 108L
+            else -> 92L
+        }
+        val subPunchThreshold = when (level) {
+            1 -> 0.48f
+            2 -> 0.38f
+            else -> 0.30f
         }
         val subEnter = when (level) {
-            1 -> 0.24f
-            2 -> 0.17f
-            else -> 0.12f
+            1 -> 0.38f
+            2 -> 0.29f
+            else -> 0.22f
         }
         val subExit = subEnter * 0.72f
 
         val risingKick = safeBass >= kickThreshold &&
-            (prevBass < kickThreshold * 0.90f || safeBass - prevBass >= 0.13f)
-        val kickReady = risingKick && (now - lastKickMs >= kickCooldownMs)
+            (prevBass < kickThreshold * 0.88f || safeBass - prevBass >= 0.14f)
+        val subPunch = safeSub >= subPunchThreshold && subDelta >= 0.11f
+        val kickReady = (risingKick || subPunch) && (now - lastKickMs >= kickCooldownMs)
 
         // 히스테리시스로 지속 극저음 구간 진입/유지 판정
         val subActive = if (rumbling) safeSub >= subExit else safeSub >= subEnter
@@ -129,32 +140,60 @@ internal class BassHapticEngine(context: Context) {
             val sustainAmp = if (subActive) computeSubAmplitude(safeSub, safeBass, level, subExit) else 0
 
             if (kickReady) {
-                val kickIntensity = ((safeBass - kickThreshold * 0.65f) / (1f - kickThreshold * 0.65f)).coerceIn(0f, 1f)
-                val kickAmp = computeKickAmplitude(kickIntensity, safeSub, level)
-                if (subActive && sustainAmp > 0) {
-                    // 지속 극저음 위에서 킥이 터짐: 강한 킥 어택(26ms) → 자연스럽게 지속 서브 럼블(54ms)로 연결 (끊김 0)
+                val bassNorm = ((safeBass - kickThreshold * 0.60f) / (1f - kickThreshold * 0.60f)).coerceIn(0f, 1f)
+                val subPunchNorm = if (subPunch) (subDelta * 3.2f + safeSub * 0.45f).coerceIn(0f, 1f) else 0f
+                val punchStrength = maxOf(bassNorm, subPunchNorm).coerceIn(0f, 1f)
+                val peakAmp = computeKickAmplitude(punchStrength, safeSub, level)
+
+                if (punchStrength >= 0.50f) {
+                    // 큰 베이스 킥 / 808 어택: 강렬한 타격 피크(30ms) -> 펀치 바디(34ms) -> 짧은 서브 테일(38ms)로 확실한 "퉁!" 체감
+                    val bodyAmp = (peakAmp * 0.56f).roundToInt().coerceIn(24, 195)
+                    val tailAmp = if (subActive) {
+                        sustainAmp.coerceAtLeast(16)
+                    } else {
+                        (peakAmp * 0.20f).roundToInt().coerceIn(10, 62)
+                    }
                     emit(
                         VibrationEffect.createWaveform(
-                            longArrayOf(26L, 54L),
-                            intArrayOf(kickAmp, sustainAmp),
+                            longArrayOf(30L, 34L, 38L),
+                            intArrayOf(peakAmp, bodyAmp, tailAmp),
                             -1,
                         )
                     )
-                    lastAmp = sustainAmp
-                    rumbling = true
+                    kickHoldUntilMs = now + 92L
+                    lastAmp = if (subActive) tailAmp else 0
+                    rumbling = subActive
                     lastRumbleMs = now
-                } else {
-                    // 건조한 단발 킥: 선명하고 묵직한 타격감
-                    fireDryKick(level, kickIntensity, kickAmp)
+                } else if (!subActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && supportsThud) {
+                    // 건조한 단발 중·소형 킥: THUD 프리미티브로 선명한 타격감
+                    fireDryKick(level, punchStrength, peakAmp)
+                    kickHoldUntilMs = now + 45L
                     lastAmp = 0
                     rumbling = false
+                } else {
+                    val bodyOrTail = if (subActive) {
+                        sustainAmp.coerceAtLeast(14)
+                    } else {
+                        (peakAmp * 0.30f).roundToInt().coerceAtLeast(12)
+                    }
+                    emit(
+                        VibrationEffect.createWaveform(
+                            longArrayOf(22L, 28L),
+                            intArrayOf(peakAmp, bodyOrTail),
+                            -1,
+                        )
+                    )
+                    kickHoldUntilMs = now + 50L
+                    lastAmp = if (subActive) sustainAmp else 0
+                    rumbling = subActive
+                    lastRumbleMs = now
                 }
                 lastKickMs = now
-            } else if (subActive && sustainAmp > 0) {
-                // 지속 극저음 럼블: 28ms마다 66ms 겹침 웨이브폼을 갱신해 아날로그 서브우퍼처럼 매끄럽게 연속 진동
+            } else if (now >= kickHoldUntilMs && subActive && sustainAmp > 0) {
+                // 지속 극저음 럼블: 킥 진폭의 1/3~1/4 수준으로 억제해 킥 어택과 뚜렷한 대비감을 유지
                 val elapsed = now - lastRumbleMs
                 val ampJump = kotlin.math.abs(sustainAmp - lastAmp)
-                if (!rumbling || elapsed >= 28L || (elapsed >= 16L && ampJump >= 24)) {
+                if (!rumbling || elapsed >= 30L || (elapsed >= 18L && ampJump >= 22)) {
                     val midAmp = if (lastAmp > 0) ((lastAmp + sustainAmp) / 2).coerceIn(1, 255) else sustainAmp
                     emit(
                         VibrationEffect.createWaveform(
@@ -167,11 +206,11 @@ internal class BassHapticEngine(context: Context) {
                     rumbling = true
                     lastRumbleMs = now
                 }
-            } else if (rumbling) {
-                // 극저음 노트가 끝나는 순간 잔진동 없이 부드럽게 테일 감쇠
-                val tailAmp = (lastAmp * 0.30f).roundToInt().coerceIn(0, 60)
+            } else if (now >= kickHoldUntilMs && rumbling && !subActive) {
+                // 극저음 노트가 끝나는 순간 잔진동 없이 부드럽게 감쇠
+                val tailAmp = (lastAmp * 0.30f).roundToInt().coerceIn(0, 48)
                 if (tailAmp >= 8) {
-                    emit(VibrationEffect.createOneShot(20L, tailAmp))
+                    emit(VibrationEffect.createOneShot(18L, tailAmp))
                 } else {
                     runCatching { vibrator?.cancel() }
                 }
@@ -179,16 +218,18 @@ internal class BassHapticEngine(context: Context) {
                 rumbling = false
             }
         } else {
-            // 진폭 제어 미지원 기기 폴백: 킥은 THUD, 지속 극저음은 빠른 저음 펄스 연타
+            // 진폭 제어 미지원 기기 폴백: 킥은 THUD, 지속 극저음은 약한 펄스
             if (kickReady) {
-                val kickIntensity = ((safeBass - kickThreshold * 0.65f) / (1f - kickThreshold * 0.65f)).coerceIn(0f, 1f)
-                fireDryKick(level, kickIntensity, 200)
+                val bassNorm = ((safeBass - kickThreshold * 0.60f) / (1f - kickThreshold * 0.60f)).coerceIn(0f, 1f)
+                val subPunchNorm = if (subPunch) (subDelta * 3.2f + safeSub * 0.45f).coerceIn(0f, 1f) else 0f
+                val punchStrength = maxOf(bassNorm, subPunchNorm).coerceIn(0f, 1f)
+                fireDryKick(level, punchStrength, 220)
                 lastKickMs = now
             } else if (subActive) {
                 val pulseGap = when (level) {
-                    1 -> 88L
-                    2 -> 70L
-                    else -> 56L
+                    1 -> 98L
+                    2 -> 78L
+                    else -> 64L
                 }
                 if (now - lastRumbleMs >= pulseGap) {
                     fireFallbackSubPulse(level, safeSub)
@@ -201,45 +242,46 @@ internal class BassHapticEngine(context: Context) {
         }
 
         prevBass = safeBass
+        prevSub = safeSub
     }
 
-    /** 설정 변경 시 사용자가 선택한 서브우퍼 강도를 즉시 체감할 수 있는 샘플 진동 (킥 + 짧은 서브우퍼 여운). */
+    /** 설정 변경 시 사용자가 선택한 서브우퍼 강도를 즉시 체감할 수 있는 샘플 진동 ("퉁! … 퉁—"). */
     fun preview(level: Int) {
         if (level <= 0 || !hasVibrator) return
         if (hasAmplitude) {
-            val kickAmp = computeKickAmplitude(0.80f, 0.72f, level)
-            val subAmp = computeSubAmplitude(0.70f, 0.25f, level, 0.10f)
-            val tailAmp = (subAmp * 0.45f).roundToInt().coerceIn(12, 255)
+            val kickAmp = computeKickAmplitude(0.88f, 0.72f, level)
+            val bodyAmp = (kickAmp * 0.56f).roundToInt().coerceIn(24, 195)
+            val subTail = computeSubAmplitude(0.68f, 0.15f, level, 0.12f)
             emit(
                 VibrationEffect.createWaveform(
-                    longArrayOf(28L, 72L, 44L),
-                    intArrayOf(kickAmp, subAmp, tailAmp),
+                    longArrayOf(30L, 32L, 85L, 32L, 36L, 42L),
+                    intArrayOf(kickAmp, bodyAmp, 0, kickAmp, bodyAmp, subTail),
                     -1,
                 )
             )
         } else {
-            fireDryKick(level, 0.80f, 200)
+            fireDryKick(level, 0.85f, 220)
         }
     }
 
     private fun computeSubAmplitude(sub: Float, bass: Float, level: Int, floor: Float): Int {
         val norm = ((sub - floor) / (1f - floor)).coerceIn(0f, 1f)
-        // 지수 곡선으로 약한 저음은 섬세하게, 808/드롭 극저음은 묵직하게 뻗어나가게 스케일링
-        val shaped = (norm.pow(1.22f) * 0.88f + bass * 0.20f).coerceIn(0f, 1f)
+        // 지속 극저음 럼블은 킥 어택과 선명히 구분되도록 낮은 진폭 대역(1/3~1/4 수준)으로 유지
+        val shaped = (norm.pow(1.30f) * 0.88f + bass * 0.15f).coerceIn(0f, 1f)
         val (minAmp, maxAmp) = when (level) {
-            1 -> 20 to 94
-            2 -> 34 to 170
-            else -> 54 to 238
+            1 -> 12 to 42
+            2 -> 18 to 72
+            else -> 28 to 112
         }
         return (minAmp + shaped * (maxAmp - minAmp)).roundToInt().coerceIn(1, 255)
     }
 
     private fun computeKickAmplitude(intensity: Float, sub: Float, level: Int): Int {
-        val boosted = (intensity * 0.82f + sub * 0.24f).coerceIn(0f, 1f)
+        val boosted = (intensity * 0.85f + sub * 0.22f).coerceIn(0f, 1f)
         val (minAmp, maxAmp) = when (level) {
-            1 -> 58 to 132
-            2 -> 108 to 220
-            else -> 168 to 255
+            1 -> 112 to 172
+            2 -> 172 to 238
+            else -> 218 to 255
         }
         return (minAmp + boosted * (maxAmp - minAmp)).roundToInt().coerceIn(24, 255)
     }

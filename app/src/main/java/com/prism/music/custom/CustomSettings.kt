@@ -32,6 +32,9 @@ object CustomSettings {
     private const val KEY_VOCAL_REACTIVE_LYRICS = "vocal_reactive_lyrics"
     private const val KEY_SCRUBBER_HEATMAP_ENABLED = "scrubber_heatmap_enabled"
     private const val KEY_SCRUBBER_HIGHLIGHT_ENABLED = "scrubber_highlight_enabled"
+    private const val KEY_MOOD_EFFECT_ENABLED = "mood_effect_enabled"
+    private const val KEY_MOOD_EFFECT_INTENSITY = "mood_effect_intensity"
+    private const val KEY_MOOD_EFFECT_OVERRIDE = "mood_effect_override"
 
     const val DEFAULT_BASS_STAR_SPEED_LEVEL = 2 // 0: 매우 느림, 1: 느림, 2: 보통, 3: 빠름, 4: 초고속
     val BASS_STAR_SPEED_LABELS = listOf("매우 느림", "느림", "보통", "빠름", "초고속")
@@ -55,6 +58,9 @@ object CustomSettings {
     const val MIN_BASS_HAPTIC_SYNC_MS = -200
     const val MAX_BASS_HAPTIC_SYNC_MS = 250
     const val DEFAULT_BASS_HAPTIC_SYNC_MS = 0
+
+    const val DEFAULT_MOOD_EFFECT_INTENSITY = 1 // 0: 은은하게, 1: 보통, 2: 화려하게
+    val MOOD_EFFECT_INTENSITY_LABELS = listOf("은은하게", "보통", "화려하게")
 
     const val DEFAULT_STRIP_SCALE = 1.0f
     const val DEFAULT_STRIP_TRANS_SCALE = 0.85f
@@ -82,6 +88,9 @@ object CustomSettings {
     private var _vocalReactiveLyricsFlow: MutableStateFlow<Boolean>? = null
     private var _scrubberHeatmapFlow: MutableStateFlow<Boolean>? = null
     private var _scrubberHighlightFlow: MutableStateFlow<Boolean>? = null
+    private var _moodEffectEnabledFlow: MutableStateFlow<Boolean>? = null
+    private var _moodEffectIntensityFlow: MutableStateFlow<Int>? = null
+    private var _moodEffectOverrideFlow: MutableStateFlow<String>? = null
 
     private fun getTranslationFlow(context: Context): MutableStateFlow<Boolean> {
         return _stripTranslationFlow ?: synchronized(this) {
@@ -463,6 +472,66 @@ object CustomSettings {
         getVocalReactiveLyricsFlow(context).value = enabled
     }
 
+    private fun getMoodEffectEnabledFlow(context: Context): MutableStateFlow<Boolean> {
+        return _moodEffectEnabledFlow ?: synchronized(this) {
+            _moodEffectEnabledFlow ?: MutableStateFlow(isMoodEffectEnabled(context)).also {
+                _moodEffectEnabledFlow = it
+            }
+        }
+    }
+
+    fun isMoodEffectEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_MOOD_EFFECT_ENABLED, true)
+    }
+
+    fun setMoodEffectEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_MOOD_EFFECT_ENABLED, enabled).commit()
+        getMoodEffectEnabledFlow(context).value = enabled
+    }
+
+    private fun getMoodEffectIntensityFlow(context: Context): MutableStateFlow<Int> {
+        return _moodEffectIntensityFlow ?: synchronized(this) {
+            _moodEffectIntensityFlow ?: MutableStateFlow(getMoodEffectIntensity(context)).also {
+                _moodEffectIntensityFlow = it
+            }
+        }
+    }
+
+    fun getMoodEffectIntensity(context: Context): Int {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getInt(KEY_MOOD_EFFECT_INTENSITY, DEFAULT_MOOD_EFFECT_INTENSITY)
+            .coerceIn(0, MOOD_EFFECT_INTENSITY_LABELS.lastIndex)
+    }
+
+    fun setMoodEffectIntensity(context: Context, level: Int) {
+        val clamped = level.coerceIn(0, MOOD_EFFECT_INTENSITY_LABELS.lastIndex)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putInt(KEY_MOOD_EFFECT_INTENSITY, clamped).commit()
+        getMoodEffectIntensityFlow(context).value = clamped
+    }
+
+    private fun getMoodEffectOverrideFlow(context: Context): MutableStateFlow<String> {
+        return _moodEffectOverrideFlow ?: synchronized(this) {
+            _moodEffectOverrideFlow ?: MutableStateFlow(getMoodEffectOverride(context)).also {
+                _moodEffectOverrideFlow = it
+            }
+        }
+    }
+
+    fun getMoodEffectOverride(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_MOOD_EFFECT_OVERRIDE, "") ?: ""
+    }
+
+    fun setMoodEffectOverride(context: Context, themeName: String) {
+        val clean = themeName.trim()
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_MOOD_EFFECT_OVERRIDE, clean).commit()
+        getMoodEffectOverrideFlow(context).value = clean
+    }
+
     fun reload(context: Context) {
         _stripTranslationFlow?.value = isStripTranslationEnabled(context)
         _stripLyricsScaleFlow?.value = getStripLyricsScale(context)
@@ -483,6 +552,9 @@ object CustomSettings {
         _vocalReactiveLyricsFlow?.value = isVocalReactiveLyricsEnabled(context)
         _scrubberHeatmapFlow?.value = isScrubberHeatmapEnabled(context)
         _scrubberHighlightFlow?.value = isScrubberHighlightEnabled(context)
+        _moodEffectEnabledFlow?.value = isMoodEffectEnabled(context)
+        _moodEffectIntensityFlow?.value = getMoodEffectIntensity(context)
+        _moodEffectOverrideFlow?.value = getMoodEffectOverride(context)
     }
 
     @Composable
@@ -633,6 +705,30 @@ object CustomSettings {
     fun rememberVocalReactiveLyricsEnabled(): Boolean {
         val context = LocalContext.current
         val flow = remember(context) { getVocalReactiveLyricsFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberMoodEffectEnabled(): Boolean {
+        val context = LocalContext.current
+        val flow = remember(context) { getMoodEffectEnabledFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberMoodEffectIntensity(): Int {
+        val context = LocalContext.current
+        val flow = remember(context) { getMoodEffectIntensityFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberMoodEffectOverride(): String {
+        val context = LocalContext.current
+        val flow = remember(context) { getMoodEffectOverrideFlow(context) }
         val state by flow.collectAsState()
         return state
     }

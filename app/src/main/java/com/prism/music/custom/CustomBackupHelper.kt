@@ -27,6 +27,7 @@ object CustomBackupHelper {
         CustomTranslationManager.COMMENT_CACHE_DIR_NAME, // CustomTranslationManager (유튜브 댓글 번역 · AI 요약 캐시)
         CustomTitleTranslator.CACHE_DIR_NAME,            // CustomTitleTranslator (곡명 자동 번역 · 직접 입력 번역 캐시)
         CustomSongStats.CACHE_DIR_NAME,                  // CustomSongStats (좋아요 수 · 음원 재생수 캐시)
+        CustomMoodEffects.CACHE_DIR_NAME,                // CustomMoodEffects (곡 분위기 · 가사 키워드 자동 이펙트 캐시)
         "translations",                                  // LyricsTranslator (Google 가사 번역 캐시)
     )
 
@@ -54,6 +55,7 @@ object CustomBackupHelper {
     fun onAfterRestore(context: Context) {
         runCatching { AiLyricsTranslator.clearMemoryCache() }
         runCatching { AiSongAnalyzer.clearMemoryCache() }
+        runCatching { CustomMoodEffects.clearMemoryCache() }
         runCatching { CustomTranslationManager.reloadFromDisk(context) }
         runCatching { CustomTitleTranslator.reloadFromDisk(context) }
         runCatching { CustomSongStats.reloadFromDisk(context) }

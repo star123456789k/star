@@ -1286,6 +1286,7 @@ enum class VisualizerStyle(val label: String, val note: String) {
     AUTO("오토", "곡의 분위기와 저음 킥 강도에 맞춰 멜로디 ↔ 베이스를 자연스럽게 자동 전환합니다."),
     MELODY("멜로디", "J-Pop·J-Rock용: 절제된 표지 호흡, 실크 웨이브와 오로라 블룸"),
     BASS("베이스", "Phonk·EDM용: 탄력 있는 킥 바운스, 통짜 밀착 스펙트럼과 우주 워프 파티클"),
+    SPATIAL("공간", "좌·우·중앙 스테레오 분리: 왼쪽·가운데·오른쪽 소리가 나는 방향에 맞춰 입체 반응"),
 }
 
 /** The parts under the player's title, in the order the listener arranged them. */

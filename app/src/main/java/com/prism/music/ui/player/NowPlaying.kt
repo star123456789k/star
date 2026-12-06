@@ -839,7 +839,11 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
             } else 0f
         })
     }
-    val reactiveAlbumColors = if (vizStyle == com.prism.music.data.prefs.VisualizerStyle.MELODY || vizStyle == com.prism.music.data.prefs.VisualizerStyle.AUTO) {
+    val reactiveAlbumColors = if (
+        vizStyle == com.prism.music.data.prefs.VisualizerStyle.MELODY ||
+        vizStyle == com.prism.music.data.prefs.VisualizerStyle.AUTO ||
+        vizStyle == com.prism.music.data.prefs.VisualizerStyle.SPATIAL
+    ) {
         rememberAlbumThreeColors(songArt, reactiveAccent)
     } else {
         remember(reactiveAccent) { AlbumThreeColors(reactiveAccent, reactiveAccent, reactiveAccent) }
@@ -980,6 +984,18 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                 accent = reactiveAccent,
                 visibility = { if (wide) 1f else (1f - fullBlur).coerceIn(0f, 1f) * (1f - 2f * p()).coerceIn(0f, 1f) },
                 coverCenterYFraction = if (wide) 0.42f else 0.35f,
+            )
+        }
+        // 곡 분위기·가사 키워드 자동 매칭 이펙트 (비, 눈, 밤하늘, 벚꽃, 바다, 계절, 이별, 사랑 등 18종)
+        if (!inkLight && !videoBehind && !settings.reduceMotion && !settings.performancePauses(com.prism.music.data.prefs.PerformancePart.VISUALIZER)) {
+            com.prism.music.custom.MoodEffectOverlayLayer(
+                song = song,
+                lyricsLines = lyricsState.lines,
+                isPlaying = isPlaying,
+                visible = !covered && !collapsePastHalf,
+                inkLight = inkLight,
+                reduceMotion = settings.reduceMotion,
+                visibility = { if (wide) 1f else (1f - fullBlur).coerceIn(0f, 1f) * (1f - 2f * p()).coerceIn(0f, 1f) },
             )
         }
         // Settings → Player → Background → "Animated cover fills the player" (1.7.4): the clip plays behind everything,
