@@ -936,7 +936,7 @@ private fun VisualizerModeQuickCard(
                     }
                 }
             }
-            // 곡 분위기·가사 키워드 자동 매칭 이펙트 (28종 · 베이스 모드 전용 이펙트 지원)
+            // 곡 분위기·가사 키워드 자동 매칭 이펙트 (42종 · 베이스 모드 전용 이펙트 지원)
             Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),

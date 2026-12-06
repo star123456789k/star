@@ -18,6 +18,7 @@ import androidx.core.graphics.ColorUtils
 import com.prism.music.data.prefs.VisualizerStyle
 import com.prism.music.playback.ReactiveAudioFrame
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.min
@@ -26,11 +27,11 @@ import kotlin.math.sin
 
 /**
  * 다이나믹 아일랜드 / 이펙트 전용 모드 시 화면 전체 가장자리와 라운드 코너까지 매끄럽게 감싸는
- * 슬림한 전역 분위기·오디오 반응형 링 오버레이.
+ * 고품질 전역 분위기 · 오디오 반응형 듀얼 링 오버레이.
  *
- * - 다른 앱 작업이나 터치를 전혀 방해하지 않도록 베젤 외곽(약 2~11dp)에만 얇고 은은하게 빛납니다.
- * - 기기 하드웨어 라운드 코너 반경을 자동 감지(API 31+)해 둥근 모서리까지 끊김 없이 링으로 연결합니다.
- * - 28종 곡 분위기 테마에 따라 링 그라데이션 패턴과 베젤 마이크로 이펙트(빗방울·눈결정·꽃잎·네온 러너·번개·별빛 등)가 달라집니다.
+ * - 다른 앱 작업이나 터치를 전혀 방해하지 않도록 베젤 외곽(약 2~11dp)에만 슬림하게 빛납니다.
+ * - 기기 하드웨어 라운드 코너 반경을 자동 감지(API 31+)해 네 모서리까지 끊김 없이 감쌉니다.
+ * - 역회전(Counter-rotating) 스페큘러 하이라이트 링 + 42종 곡 분위기별 전용 베젤 마이크로 이펙트를 제공합니다.
  */
 class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
 
@@ -60,8 +61,6 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
     private var bassBounce = 0f
     private var prevBass = 0f
     private var auroraTime = 0f
-    private var prevMoodAlpha = 0f
-    private var prevTheme: MoodEffectTheme? = null
 
     // 오토 씬 분류기
     private var autoBassAvg = 0f
@@ -72,28 +71,26 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
     private var autoTargetBass = false
     private var sceneBlend = 0f
 
-    // 베젤 외곽 2~10dp 안에 머무는 경량 마이크로 이펙트 풀 (24개 사전 할당, GC 0)
+    // 베젤 외곽 2~9.5dp 안에 머무는 경량 마이크로 이펙트 풀 (28개 사전 할당, GC 0)
     private class EdgeMicroParticle(
-        var pos: Float, // 0f..1f 진행도 (좌/우 변 또는 전체 둘레)
-        var offsetFrac: Float, // 베젤로부터의 얇은 거리 (0.15f..1f)
+        var pos: Float,
+        var offsetFrac: Float,
         var speed: Float,
         var phase: Float,
         var sizeScale: Float,
         var rotDeg: Float,
         var rotSpeed: Float,
-        val slot: Int,
     )
 
     private val microParticles = Array(MICRO_PARTICLE_COUNT) { i ->
         EdgeMicroParticle(
             pos = ((i * 0.618034f) % 1f),
-            offsetFrac = 0.20f + (i % 5) * 0.16f,
+            offsetFrac = 0.18f + (i % 5) * 0.17f,
             speed = 0.06f + (i % 6) * 0.022f,
             phase = i * 1.37f,
             sizeScale = 0.72f + (i % 4) * 0.22f,
             rotDeg = (i * 43f) % 360f,
             rotSpeed = ((i % 5) - 2) * 32f,
-            slot = i,
         )
     }
 
@@ -104,7 +101,9 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
 
     private var sweepShader: SweepGradient? = null
     private var neonRunnerShader: SweepGradient? = null
+    private var specularCometShader: SweepGradient? = null
     private val sweepMatrix = Matrix()
+    private val specularMatrix = Matrix()
     private var paletteDirty = true
 
     private val outerGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -118,6 +117,11 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
         strokeJoin = Paint.Join.ROUND
     }
     private val coreRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val specularRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
@@ -156,8 +160,6 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
 
     fun setMoodTheme(theme: MoodEffectTheme?) {
         if (activeMoodTheme != theme) {
-            prevTheme = activeMoodTheme
-            prevMoodAlpha = if (prevTheme != null) 1f else 0f
             activeMoodTheme = theme
             paletteDirty = true
             postInvalidateOnAnimation()
@@ -183,10 +185,6 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
         invalidate()
     }
 
-    /**
-     * 60fps 주기로 오디오 프레임을 반영합니다.
-     * 일시정지 후 페이드아웃이 완전히 끝나면 false를 반환합니다.
-     */
     fun stepAudio(frame: ReactiveAudioFrame, playing: Boolean, dtSec: Float): Boolean {
         val dt = dtSec.coerceIn(0.004f, 0.05f)
         val hasEffect = style != VisualizerStyle.OFF || activeMoodTheme != null
@@ -196,9 +194,9 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
         }
 
         presence = if (playing) {
-            (presence + dt / 0.35f).coerceAtMost(1f)
+            (presence + dt / 0.34f).coerceAtMost(1f)
         } else {
-            (presence - dt / 0.60f).coerceAtLeast(0f)
+            (presence - dt / 0.58f).coerceAtLeast(0f)
         }
         val pEase = presence * presence * (3f - 2f * presence)
 
@@ -223,17 +221,15 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
         bassBounce += (bounceTarget - bassBounce) * if (bounceTarget > bassBounce) 0.35f else 0.14f
 
         val timeSpeed = when (activeMoodTheme) {
-            MoodEffectTheme.NEON_CITY, MoodEffectTheme.CYBER, MoodEffectTheme.CLUB -> 1.45f
-            MoodEffectTheme.STORM, MoodEffectTheme.FIRE, MoodEffectTheme.FIREWORKS -> 1.25f
-            MoodEffectTheme.MOONLIGHT, MoodEffectTheme.DREAM, MoodEffectTheme.NOSTALGIA -> 0.68f
-            else -> 0.92f
+            MoodEffectTheme.NEON_CITY,
+            MoodEffectTheme.CYBER,
+            MoodEffectTheme.CLUB,
+            MoodEffectTheme.MIDNIGHT_DRIVE -> 1.48f
+            MoodEffectTheme.STORM, MoodEffectTheme.FIRE, MoodEffectTheme.FIREWORKS, MoodEffectTheme.RAINBOW -> 1.26f
+            MoodEffectTheme.MOONLIGHT, MoodEffectTheme.DREAM, MoodEffectTheme.NOSTALGIA, MoodEffectTheme.COFFEE_CAFE -> 0.70f
+            else -> 0.94f
         }
-        auroraTime += dt * (timeSpeed + rmsSmooth * 0.55f + bassBounce * 0.32f) * (0.28f + 0.72f * pEase)
-
-        if (prevMoodAlpha > 0f) {
-            prevMoodAlpha = (prevMoodAlpha - dt / 0.85f).coerceAtLeast(0f)
-            if (prevMoodAlpha <= 0f) prevTheme = null
-        }
+        auroraTime += dt * (timeSpeed + rmsSmooth * 0.58f + bassBounce * 0.34f) * (0.28f + 0.72f * pEase)
 
         when (style) {
             VisualizerStyle.MELODY -> sceneBlend = 0f
@@ -277,14 +273,21 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
             MoodEffectTheme.DAWN,
             MoodEffectTheme.OCEAN,
             MoodEffectTheme.SPRING,
-            MoodEffectTheme.SUMMER -> -1f
+            MoodEffectTheme.SUMMER,
+            MoodEffectTheme.LANTERN,
+            MoodEffectTheme.BUTTERFLY,
+            MoodEffectTheme.COFFEE_CAFE,
+            MoodEffectTheme.CHERRY_WINE,
+            MoodEffectTheme.UNDERWATER,
+            MoodEffectTheme.GOLD_LUXURY,
+            MoodEffectTheme.ANIME_MAGIC -> -1f
             else -> 1f
         }
         val speedScale = when (theme) {
             MoodEffectTheme.RAIN, MoodEffectTheme.STORM -> 3.4f
-            MoodEffectTheme.CYBER -> 2.1f
-            MoodEffectTheme.SNOW, MoodEffectTheme.WINTER, MoodEffectTheme.CHERRY_BLOSSOM -> 0.85f
-            MoodEffectTheme.MOONLIGHT, MoodEffectTheme.DREAM, MoodEffectTheme.NOSTALGIA -> 0.52f
+            MoodEffectTheme.CYBER, MoodEffectTheme.MIDNIGHT_DRIVE -> 2.2f
+            MoodEffectTheme.SNOW, MoodEffectTheme.WINTER, MoodEffectTheme.SNOWY_NIGHT, MoodEffectTheme.CHERRY_BLOSSOM -> 0.85f
+            MoodEffectTheme.MOONLIGHT, MoodEffectTheme.DREAM, MoodEffectTheme.NOSTALGIA, MoodEffectTheme.COFFEE_CAFE -> 0.54f
             else -> 1.0f
         }
         for (p in microParticles) {
@@ -326,29 +329,49 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
     }
 
     private fun ensureShaders(w: Float, h: Float) {
-        if (!paletteDirty && sweepShader != null) return
+        if (!paletteDirty && sweepShader != null && specularCometShader != null) return
         paletteDirty = false
 
         val theme = activeMoodTheme
+        val cx = w * 0.5f
+        val cy = h * 0.5f
         val ringPalette = themeRingColors(theme)
-        sweepShader = SweepGradient(
-            w * 0.5f,
-            h * 0.5f,
-            intArrayOf(ringPalette[0], ringPalette[1], ringPalette[2], ringPalette[3], ringPalette[0]),
-            null,
-        )
+        if (theme == MoodEffectTheme.RAINBOW) {
+            sweepShader = SweepGradient(
+                cx, cy,
+                intArrayOf(
+                    0xFFF43F5E.toInt(), 0xFFF97316.toInt(), 0xFFFACC15.toInt(),
+                    0xFF4ADE80.toInt(), 0xFF38BDF8.toInt(), 0xFFA855F7.toInt(), 0xFFF43F5E.toInt(),
+                ),
+                null,
+            )
+        } else {
+            sweepShader = SweepGradient(
+                cx, cy,
+                intArrayOf(ringPalette[0], ringPalette[1], ringPalette[2], ringPalette[3], ringPalette[0]),
+                null,
+            )
+        }
 
         val p = ringPalette[0]
         val s = ringPalette[2]
-        val pDim = ColorUtils.setAlphaComponent(p, 48)
-        val sDim = ColorUtils.setAlphaComponent(s, 48)
-        val pBright = ColorUtils.blendARGB(p, Color.WHITE, 0.38f)
-        val sBright = ColorUtils.blendARGB(s, Color.WHITE, 0.38f)
+        val pDim = ColorUtils.setAlphaComponent(p, 52)
+        val sDim = ColorUtils.setAlphaComponent(s, 52)
+        val pBright = ColorUtils.blendARGB(p, Color.WHITE, 0.42f)
+        val sBright = ColorUtils.blendARGB(s, Color.WHITE, 0.42f)
         neonRunnerShader = SweepGradient(
-            w * 0.5f,
-            h * 0.5f,
+            cx, cy,
             intArrayOf(pDim, pBright, Color.WHITE, pBright, sDim, sBright, Color.WHITE, sBright, pDim),
             floatArrayOf(0f, 0.14f, 0.22f, 0.30f, 0.50f, 0.64f, 0.72f, 0.80f, 1f),
+        )
+
+        // 역회전하는 유리빛 하이라이트 2줄기 스페큘러 셰이더
+        val crestA = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(p, Color.WHITE, 0.68f), 220)
+        val crestB = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(s, Color.WHITE, 0.68f), 220)
+        specularCometShader = SweepGradient(
+            cx, cy,
+            intArrayOf(Color.TRANSPARENT, crestA, Color.TRANSPARENT, Color.TRANSPARENT, crestB, Color.TRANSPARENT),
+            floatArrayOf(0f, 0.08f, 0.18f, 0.50f, 0.58f, 0.68f),
         )
     }
 
@@ -365,11 +388,24 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
             MoodEffectTheme.DAWN -> intArrayOf(0xFF6366F1.toInt(), 0xFFF472B6.toInt(), 0xFFFDBA74.toInt(), 0xFFFEF08A.toInt())
             MoodEffectTheme.FIREWORKS -> intArrayOf(0xFFFDE047.toInt(), 0xFFFB7185.toInt(), 0xFF38BDF8.toInt(), 0xFFC084FC.toInt())
             MoodEffectTheme.FIRE -> intArrayOf(0xFFDC2626.toInt(), 0xFFF97316.toInt(), 0xFFFDE047.toInt(), 0xFFEA580C.toInt())
-            MoodEffectTheme.OCEAN -> intArrayOf(0xFF0284C7.toInt(), 0xFF06B6D4.toInt(), 0xFF67E8F9.toInt(), 0xFF38BDF8.toInt())
+            MoodEffectTheme.OCEAN, MoodEffectTheme.UNDERWATER -> intArrayOf(0xFF0284C7.toInt(), 0xFF06B6D4.toInt(), 0xFF67E8F9.toInt(), 0xFF38BDF8.toInt())
             MoodEffectTheme.RAIN, MoodEffectTheme.BREAKUP -> intArrayOf(0xFF2563EB.toInt(), 0xFF60A5FA.toInt(), 0xFFBAE6FD.toInt(), 0xFF3B82F6.toInt())
             MoodEffectTheme.SNOW, MoodEffectTheme.WINTER -> intArrayOf(0xFF7DD3FC.toInt(), 0xFFE0F2FE.toInt(), 0xFFFFFFFF.toInt(), 0xFFA5F3FC.toInt())
             MoodEffectTheme.CHERRY_BLOSSOM -> intArrayOf(0xFFF472B6.toInt(), 0xFFF9A8D4.toInt(), 0xFFFCE7F3.toInt(), 0xFFF472B6.toInt())
             MoodEffectTheme.ROSE -> intArrayOf(0xFF9F1239.toInt(), 0xFFE11D48.toInt(), 0xFFFB7185.toInt(), 0xFFBE123C.toInt())
+            MoodEffectTheme.LANTERN -> intArrayOf(0xFFB45309.toInt(), 0xFFF59E0B.toInt(), 0xFFFEF08A.toInt(), 0xFFFB923C.toInt())
+            MoodEffectTheme.BUTTERFLY -> intArrayOf(0xFF60A5FA.toInt(), 0xFFC084FC.toInt(), 0xFF38BDF8.toInt(), 0xFFE879F9.toInt())
+            MoodEffectTheme.GOLD_LUXURY -> intArrayOf(0xFFB45309.toInt(), 0xFFFBBF24.toInt(), 0xFFFEF3C7.toInt(), 0xFFF59E0B.toInt())
+            MoodEffectTheme.RAINBOW -> intArrayOf(0xFFF43F5E.toInt(), 0xFFFACC15.toInt(), 0xFF4ADE80.toInt(), 0xFF38BDF8.toInt())
+            MoodEffectTheme.BLOOD_MOON -> intArrayOf(0xFF7F1D1D.toInt(), 0xFFDC2626.toInt(), 0xFFFB7185.toInt(), 0xFF991B1B.toInt())
+            MoodEffectTheme.CLOUD_SKY -> intArrayOf(0xFF0284C7.toInt(), 0xFF38BDF8.toInt(), 0xFFE0F2FE.toInt(), 0xFF7DD3FC.toInt())
+            MoodEffectTheme.COFFEE_CAFE -> intArrayOf(0xFF78350F.toInt(), 0xFFD97706.toInt(), 0xFFFDE68A.toInt(), 0xFFB45309.toInt())
+            MoodEffectTheme.MIDNIGHT_DRIVE -> intArrayOf(0xFFF59E0B.toInt(), 0xFFEF4444.toInt(), 0xFFE0F2FE.toInt(), 0xFFFBBF24.toInt())
+            MoodEffectTheme.ANIME_MAGIC -> intArrayOf(0xFF9333EA.toInt(), 0xFFA855F7.toInt(), 0xFF22D3EE.toInt(), 0xFFC084FC.toInt())
+            MoodEffectTheme.CHERRY_WINE -> intArrayOf(0xFF881337.toInt(), 0xFFBE123C.toInt(), 0xFFFCD34D.toInt(), 0xFFE11D48.toInt())
+            MoodEffectTheme.WATER_RIPPLE -> intArrayOf(0xFF0F766E.toInt(), 0xFF14B8A6.toInt(), 0xFFBAE6FD.toInt(), 0xFF38BDF8.toInt())
+            MoodEffectTheme.SUNFLOWER -> intArrayOf(0xFFCA8A04.toInt(), 0xFFFACC15.toInt(), 0xFF84CC16.toInt(), 0xFFFDE047.toInt())
+            MoodEffectTheme.SNOWY_NIGHT -> intArrayOf(0xFFEF4444.toInt(), 0xFFF59E0B.toInt(), 0xFF22C55E.toInt(), 0xFFE0F2FE.toInt())
             else -> intArrayOf(p, mid, s, ColorUtils.blendARGB(accentColor, p, 0.65f))
         }
     }
@@ -407,73 +443,84 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
         val cx = w * 0.5f
         val cy = h * 0.5f
         val speedDeg = when (theme) {
-            MoodEffectTheme.NEON_CITY, MoodEffectTheme.CYBER, MoodEffectTheme.CLUB -> 76f
-            MoodEffectTheme.FIRE, MoodEffectTheme.STORM -> 54f
-            MoodEffectTheme.LOVE -> 32f
-            else -> 28f
+            MoodEffectTheme.NEON_CITY, MoodEffectTheme.CYBER, MoodEffectTheme.CLUB, MoodEffectTheme.MIDNIGHT_DRIVE -> 78f
+            MoodEffectTheme.FIRE, MoodEffectTheme.STORM, MoodEffectTheme.RAINBOW -> 56f
+            MoodEffectTheme.LOVE, MoodEffectTheme.ANIME_MAGIC -> 36f
+            else -> 30f
         }
         sweepMatrix.setRotate((auroraTime * speedDeg) % 360f, cx, cy)
         sweepShader?.setLocalMatrix(sweepMatrix)
         neonRunnerShader?.setLocalMatrix(sweepMatrix)
 
-        // 테마 특성별 박자 감응도 (사랑: 심장박동 2박, 불꽃/폭풍: 강렬, 달빛/꿈: 은은함)
+        // 스페큘러 하이라이트 코멧은 반대 방향으로 조금 빠르게 회전해 입체감 강화
+        specularMatrix.setRotate((-(auroraTime * (speedDeg * 1.45f)) % 360f + 360f) % 360f, cx, cy)
+        specularCometShader?.setLocalMatrix(specularMatrix)
+
         val beatPulse = when (theme) {
             MoodEffectTheme.LOVE -> {
                 val s = sin(auroraTime * 3.8f)
                 val s2 = s * s
                 val hb = s2 * s2 * s2
-                0.22f * hb + kickImpulse * 0.35f
+                0.24f * hb + kickImpulse * 0.36f
             }
-            MoodEffectTheme.AURORA -> 0.16f * sin(auroraTime * 2.1f) + rmsSmooth * 0.25f
-            else -> kickImpulse * (0.28f + sceneBlend * 0.22f) + rmsSmooth * 0.22f
-        }.coerceIn(0f, 0.72f)
+            MoodEffectTheme.AURORA, MoodEffectTheme.WATER_RIPPLE -> 0.16f * sin(auroraTime * 2.1f) + rmsSmooth * 0.28f
+            else -> kickImpulse * (0.28f + sceneBlend * 0.22f) + rmsSmooth * 0.24f
+        }.coerceIn(0f, 0.74f)
 
         val isRunnerTheme = theme == MoodEffectTheme.NEON_CITY ||
             theme == MoodEffectTheme.CYBER ||
             theme == MoodEffectTheme.CLUB ||
-            style == VisualizerStyle.BASS && theme == null
+            theme == MoodEffectTheme.MIDNIGHT_DRIVE ||
+            (style == VisualizerStyle.BASS && theme == null)
 
         val activeShader = if (isRunnerTheme) neonRunnerShader else sweepShader
         val sizeScale = (intensityMul / FloatingLyricsConfig.DEFAULT_EDGE_INTENSITY).coerceIn(0.65f, 1.35f)
 
-        // 매우 슬림한 베젤 밀착형 링 크기 (작업 방해 없이 은은한 분위기 전달)
-        val coreStroke = ((1.45f + beatPulse * 0.75f) * sizeScale).coerceIn(1.0f, 2.8f) * density
-        val midStroke = ((3.1f + beatPulse * 1.4f) * sizeScale).coerceIn(2.0f, 5.4f) * density
-        val outerStroke = ((6.2f + beatPulse * 2.6f) * sizeScale).coerceIn(3.5f, 10.5f) * density
+        // 슬림하고 세련된 베젤 밀착형 링 크기 (화면 작업 방해 없음)
+        val coreStroke = ((1.55f + beatPulse * 0.80f) * sizeScale).coerceIn(1.1f, 2.9f) * density
+        val midStroke = ((3.3f + beatPulse * 1.5f) * sizeScale).coerceIn(2.1f, 5.6f) * density
+        val outerStroke = ((6.8f + beatPulse * 2.8f) * sizeScale).coerceIn(3.8f, 11.0f) * density
 
-        val baseRimAlpha = ((0.46f + rmsSmooth * 0.20f + beatPulse * 0.24f) * vis).coerceIn(0f, 0.80f)
-        val baseGlowAlpha = ((0.18f + rmsSmooth * 0.14f + beatPulse * 0.16f) * vis).coerceIn(0f, 0.38f)
+        val baseRimAlpha = ((0.50f + rmsSmooth * 0.22f + beatPulse * 0.26f) * vis).coerceIn(0f, 0.88f)
+        val baseGlowAlpha = ((0.20f + rmsSmooth * 0.15f + beatPulse * 0.17f) * vis).coerceIn(0f, 0.42f)
 
         // 1. 얇은 외곽 페더링 베젤 글로우 (2~8dp만 스며듬)
-        val washReach = ((7.5f + beatPulse * 3.5f) * sizeScale).coerceIn(4.5f, 13.5f) * density
+        val washReach = ((8.0f + beatPulse * 3.5f) * sizeScale).coerceIn(4.8f, 13.5f) * density
         val primaryTint = theme?.primaryColorInt ?: accentColor
         val secondaryTint = theme?.secondaryColorInt ?: color2
-        drawSlimEdgeWash(canvas, w, h, washReach, primaryTint, secondaryTint, baseGlowAlpha * 0.85f)
+        drawSlimEdgeWash(canvas, w, h, washReach, primaryTint, secondaryTint, baseGlowAlpha * 0.88f)
 
-        // 2. 기기 실제 라운드 코너까지 감싸는 3겹 링 (외곽 아우라 -> 중간 광채 -> 선명한 코어 링)
+        // 2. 기기 실제 라운드 코너까지 감싸는 3겹 링 + 스페큘러 하이라이트 아크
         buildInsetRingPath(w, h, outerStroke * 0.32f)
         outerGlowPaint.shader = activeShader
         outerGlowPaint.strokeWidth = outerStroke
-        outerGlowPaint.alpha = (baseGlowAlpha * 0.55f * 255f).roundToInt().coerceIn(0, 95)
+        outerGlowPaint.alpha = (baseGlowAlpha * 0.58f * 255f).roundToInt().coerceIn(0, 105)
         canvas.drawPath(borderPath, outerGlowPaint)
 
         buildInsetRingPath(w, h, midStroke * 0.42f)
         midAuraPaint.shader = activeShader
         midAuraPaint.strokeWidth = midStroke
-        midAuraPaint.alpha = (baseRimAlpha * 0.42f * 255f).roundToInt().coerceIn(0, 120)
+        midAuraPaint.alpha = (baseRimAlpha * 0.46f * 255f).roundToInt().coerceIn(0, 135)
         canvas.drawPath(borderPath, midAuraPaint)
 
         buildInsetRingPath(w, h, coreStroke * 0.55f)
         coreRimPaint.shader = activeShader
         coreRimPaint.strokeWidth = coreStroke
-        coreRimPaint.alpha = (baseRimAlpha * 255f).roundToInt().coerceIn(0, 210)
+        coreRimPaint.alpha = (baseRimAlpha * 255f).roundToInt().coerceIn(0, 232)
         canvas.drawPath(borderPath, coreRimPaint)
+
+        // 역회전 스페큘러 코멧 광채 링 (보석 같은 반짝임 포인트)
+        specularRimPaint.shader = specularCometShader
+        specularRimPaint.strokeWidth = (coreStroke * 1.15f).coerceAtLeast(1.4f * density)
+        specularRimPaint.alpha = ((0.48f + midHighSmooth * 0.32f + beatPulse * 0.25f) * vis * 255f).roundToInt().coerceIn(0, 235)
+        canvas.drawPath(borderPath, specularRimPaint)
 
         outerGlowPaint.shader = null
         midAuraPaint.shader = null
         coreRimPaint.shader = null
+        specularRimPaint.shader = null
 
-        // 3. 분위기 테마별 전용 베젤 마이크로 이펙트 (항상 화면 외곽 2~9dp 띠 안에서만 연출)
+        // 3. 42종 분위기 테마별 전용 베젤 마이크로 이펙트 (항상 화면 외곽 2~9.5dp 띠 안에서만 연출)
         if (theme != null && (!melodyClassic || style != VisualizerStyle.MELODY)) {
             drawThemeBezelMicroEffects(canvas, w, h, theme, vis, beatPulse)
         }
@@ -488,57 +535,82 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
         beatPulse: Float,
     ) {
         val marginMax = 8.5f * density
-        val cornerGuard = maxOf(cornerTL, cornerBR) * 0.75f
+        val cornerGuard = maxOf(cornerTL, cornerBR) * 0.72f
         val spanY = (h - cornerGuard * 2f).coerceAtLeast(20f)
         val spanX = (w - cornerGuard * 2f).coerceAtLeast(20f)
-        val aBase = ((0.38f + midHighSmooth * 0.26f + beatPulse * 0.22f) * vis).coerceIn(0f, 0.72f)
+        val aBase = ((0.42f + midHighSmooth * 0.28f + beatPulse * 0.24f) * vis).coerceIn(0f, 0.78f)
 
         when (theme) {
             MoodEffectTheme.RAIN, MoodEffectTheme.BREAKUP -> {
                 val col = if (theme == MoodEffectTheme.RAIN) 0xFFBAE6FD.toInt() else 0xFF93C5FD.toInt()
                 microPaint.style = Paint.Style.STROKE
                 microPaint.strokeWidth = 1.25f * density
-                for (i in 0 until 14) {
+                for (i in 0 until 16) {
                     val p = microParticles[i]
                     val left = i % 2 == 0
                     val x = if (left) (1.8f + p.offsetFrac * 5.0f) * density else w - (1.8f + p.offsetFrac * 5.0f) * density
                     val y = cornerGuard + p.pos.coerceIn(0f, 1f) * spanY
                     val len = (7f + p.sizeScale * 7f) * density
-                    microPaint.color = ColorUtils.setAlphaComponent(col, (aBase * 0.85f * 255f).roundToInt().coerceIn(0, 180))
+                    microPaint.color = ColorUtils.setAlphaComponent(col, (aBase * 0.85f * 255f).roundToInt().coerceIn(0, 185))
                     canvas.drawLine(x, y, x - 0.8f * density, y + len, microPaint)
                 }
             }
 
-            MoodEffectTheme.SNOW, MoodEffectTheme.WINTER -> {
-                val col = if (theme == MoodEffectTheme.WINTER) 0xFFA5F3FC.toInt() else Color.WHITE
-                for (i in 0 until 16) {
+            MoodEffectTheme.SNOW, MoodEffectTheme.WINTER, MoodEffectTheme.SNOWY_NIGHT -> {
+                val colA = when (theme) {
+                    MoodEffectTheme.WINTER -> 0xFFA5F3FC.toInt()
+                    MoodEffectTheme.SNOWY_NIGHT -> 0xFFFDE047.toInt()
+                    else -> Color.WHITE
+                }
+                for (i in 0 until 18) {
                     val p = microParticles[i]
                     val left = i % 2 == 0
                     val x = if (left) (2.2f + p.offsetFrac * 5.5f) * density else w - (2.2f + p.offsetFrac * 5.5f) * density
                     val y = cornerGuard + p.pos.coerceIn(0f, 1f) * spanY
-                    val a = (aBase * (0.6f + 0.4f * sin(auroraTime * 2f + p.phase)) * 255f).roundToInt().coerceIn(0, 185)
+                    val a = (aBase * (0.6f + 0.4f * sin(auroraTime * 2f + p.phase)) * 255f).roundToInt().coerceIn(0, 195)
+                    val col = if (theme == MoodEffectTheme.SNOWY_NIGHT && i % 3 == 1) 0xFFEF4444.toInt() else if (theme == MoodEffectTheme.SNOWY_NIGHT && i % 3 == 2) Color.WHITE else colA
                     microPaint.color = ColorUtils.setAlphaComponent(col, a)
                     if (i % 3 == 0) {
-                        drawTinyCrystal(canvas, x, y, 3.0f * density * p.sizeScale, p.rotDeg)
+                        drawTinyCrystal(canvas, x, y, 3.2f * density * p.sizeScale, p.rotDeg)
                     } else {
                         microPaint.style = Paint.Style.FILL
-                        canvas.drawCircle(x, y, 1.4f * density * p.sizeScale, microPaint)
+                        canvas.drawCircle(x, y, 1.45f * density * p.sizeScale, microPaint)
                     }
                 }
             }
 
-            MoodEffectTheme.CHERRY_BLOSSOM, MoodEffectTheme.ROSE, MoodEffectTheme.AUTUMN, MoodEffectTheme.FOREST, MoodEffectTheme.SPRING -> {
+            MoodEffectTheme.BUTTERFLY -> {
+                microPaint.style = Paint.Style.FILL
+                for (i in 0 until 12) {
+                    val p = microParticles[i]
+                    val left = i % 2 == 0
+                    val sway = sin(auroraTime * 2.4f + p.phase) * 1.8f * density
+                    val x = if (left) (3.0f + p.offsetFrac * 5.0f) * density + sway else w - (3.0f + p.offsetFrac * 5.0f) * density - sway
+                    val y = cornerGuard + p.pos.coerceIn(0f, 1f) * spanY
+                    val flap = 0.35f + 0.65f * abs(sin(auroraTime * 8.2f + p.phase))
+                    val col = if (i % 2 == 0) theme.primaryColorInt else theme.secondaryColorInt
+                    microPaint.color = ColorUtils.setAlphaComponent(col, (aBase * 0.9f * 255f).roundToInt().coerceIn(0, 195))
+                    drawTinyButterfly(canvas, x, y, 3.6f * density * p.sizeScale, flap, p.rotDeg * 0.12f)
+                }
+            }
+
+            MoodEffectTheme.CHERRY_BLOSSOM,
+            MoodEffectTheme.ROSE,
+            MoodEffectTheme.AUTUMN,
+            MoodEffectTheme.FOREST,
+            MoodEffectTheme.SPRING,
+            MoodEffectTheme.SUNFLOWER -> {
                 val cA = theme.primaryColorInt
                 val cB = theme.secondaryColorInt
                 microPaint.style = Paint.Style.FILL
-                for (i in 0 until 14) {
+                for (i in 0 until 16) {
                     val p = microParticles[i]
                     val left = i % 2 == 0
                     val sway = sin(auroraTime * 1.9f + p.phase) * 1.5f * density
                     val x = if (left) (2.5f + p.offsetFrac * 5.2f) * density + sway else w - (2.5f + p.offsetFrac * 5.2f) * density - sway
                     val y = cornerGuard + p.pos.coerceIn(0f, 1f) * spanY
                     val col = if (i % 2 == 0) cA else cB
-                    microPaint.color = ColorUtils.setAlphaComponent(col, (aBase * 0.85f * 255f).roundToInt().coerceIn(0, 185))
+                    microPaint.color = ColorUtils.setAlphaComponent(col, (aBase * 0.85f * 255f).roundToInt().coerceIn(0, 190))
                     canvas.save()
                     canvas.rotate(p.rotDeg, x, y)
                     val len = 3.2f * density * p.sizeScale
@@ -553,10 +625,17 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
                 }
             }
 
-            MoodEffectTheme.FIRE, MoodEffectTheme.SUNSET, MoodEffectTheme.SUMMER, MoodEffectTheme.DAWN, MoodEffectTheme.DESERT -> {
-                // 하단/측면 베젤 위로 피어오르는 작은 불티·태양 입자
+            MoodEffectTheme.LANTERN,
+            MoodEffectTheme.FIRE,
+            MoodEffectTheme.SUNSET,
+            MoodEffectTheme.SUMMER,
+            MoodEffectTheme.DAWN,
+            MoodEffectTheme.DESERT,
+            MoodEffectTheme.COFFEE_CAFE,
+            MoodEffectTheme.CHERRY_WINE,
+            MoodEffectTheme.BLOOD_MOON -> {
                 microPaint.style = Paint.Style.FILL
-                for (i in 0 until 16) {
+                for (i in 0 until 18) {
                     val p = microParticles[i]
                     val onBottom = i < 6
                     val x = if (onBottom) cornerGuard + p.pos.coerceIn(0f, 1f) * spanX
@@ -564,17 +643,39 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
                     else w - (2.0f + p.offsetFrac * 5.0f) * density
                     val y = if (onBottom) h - (2.0f + p.offsetFrac * 4.5f) * density
                     else cornerGuard + p.pos.coerceIn(0f, 1f) * spanY
-                    val flicker = 0.45f + 0.55f * sin(auroraTime * 5.5f + p.phase)
+                    val flicker = 0.45f + 0.55f * sin(auroraTime * 5.2f + p.phase)
                     val col = if (i % 2 == 0) theme.primaryColorInt else theme.secondaryColorInt
-                    microPaint.color = ColorUtils.setAlphaComponent(col, (aBase * flicker * 255f).roundToInt().coerceIn(0, 195))
-                    canvas.drawCircle(x, y, 1.5f * density * p.sizeScale, microPaint)
+                    microPaint.color = ColorUtils.setAlphaComponent(col, (aBase * flicker * 255f).roundToInt().coerceIn(0, 200))
+                    canvas.drawCircle(x, y, (if (theme == MoodEffectTheme.LANTERN) 2.0f else 1.5f) * density * p.sizeScale, microPaint)
                 }
             }
 
-            MoodEffectTheme.NIGHT_SKY, MoodEffectTheme.SPACE, MoodEffectTheme.MOONLIGHT, MoodEffectTheme.LOVE, MoodEffectTheme.FIREFLY, MoodEffectTheme.DREAM, MoodEffectTheme.NOSTALGIA -> {
-                // 라운드 가장자리를 따라 반짝이는 4각 별 / 진주 반딧불 보케
+            MoodEffectTheme.RAINBOW -> {
+                val rCols = intArrayOf(0xFFF43F5E.toInt(), 0xFFF97316.toInt(), 0xFFFACC15.toInt(), 0xFF4ADE80.toInt(), 0xFF38BDF8.toInt(), 0xFFA855F7.toInt())
                 microPaint.style = Paint.Style.FILL
-                for (i in 0 until 16) {
+                for (i in 0 until 18) {
+                    val p = microParticles[i]
+                    val left = i % 2 == 0
+                    val x = if (left) (2.2f + p.offsetFrac * 4.5f) * density else w - (2.2f + p.offsetFrac * 4.5f) * density
+                    val y = cornerGuard + p.pos.coerceIn(0f, 1f) * spanY
+                    val tw = 0.45f + 0.55f * ((sin(auroraTime * 3.2f + p.phase) + 1f) * 0.5f)
+                    microPaint.color = ColorUtils.setAlphaComponent(rCols[i % rCols.size], (aBase * tw * 255f).roundToInt().coerceIn(0, 195))
+                    drawTinyFourPointStar(canvas, x, y, 2.8f * density * p.sizeScale * tw)
+                }
+            }
+
+            MoodEffectTheme.NIGHT_SKY,
+            MoodEffectTheme.SPACE,
+            MoodEffectTheme.MOONLIGHT,
+            MoodEffectTheme.GOLD_LUXURY,
+            MoodEffectTheme.ANIME_MAGIC,
+            MoodEffectTheme.LOVE,
+            MoodEffectTheme.FIREFLY,
+            MoodEffectTheme.DREAM,
+            MoodEffectTheme.NOSTALGIA,
+            MoodEffectTheme.CLOUD_SKY -> {
+                microPaint.style = Paint.Style.FILL
+                for (i in 0 until 18) {
                     val p = microParticles[i]
                     val edgeZone = i % 4
                     val x: Float
@@ -587,9 +688,11 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
                     }
                     val tw = 0.35f + 0.65f * ((sin(auroraTime * 3.0f + p.phase) + 1f) * 0.5f)
                     val col = if (i % 2 == 0) theme.primaryColorInt else theme.secondaryColorInt
-                    microPaint.color = ColorUtils.setAlphaComponent(col, (aBase * tw * 255f).roundToInt().coerceIn(0, 195))
-                    if (theme == MoodEffectTheme.NIGHT_SKY || theme == MoodEffectTheme.SPACE || theme == MoodEffectTheme.MOONLIGHT) {
-                        drawTinyFourPointStar(canvas, x, y, 3.0f * density * p.sizeScale * tw)
+                    microPaint.color = ColorUtils.setAlphaComponent(col, (aBase * tw * 255f).roundToInt().coerceIn(0, 200))
+                    if (theme == MoodEffectTheme.NIGHT_SKY || theme == MoodEffectTheme.SPACE || theme == MoodEffectTheme.MOONLIGHT ||
+                        theme == MoodEffectTheme.GOLD_LUXURY || theme == MoodEffectTheme.ANIME_MAGIC
+                    ) {
+                        drawTinyFourPointStar(canvas, x, y, 3.1f * density * p.sizeScale * tw)
                     } else {
                         canvas.drawCircle(x, y, 1.65f * density * p.sizeScale, microPaint)
                     }
@@ -597,7 +700,6 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
             }
 
             MoodEffectTheme.STORM -> {
-                // 킥 타격 시 라운드 코너 베젤에 미세 전기 방전 아크
                 if (kickImpulse > 0.18f || (sin(auroraTime * 9f) > 0.88f)) {
                     val flashA = (maxOf(kickImpulse, 0.45f) * vis * 0.85f * 255f).roundToInt().coerceIn(0, 215)
                     microPaint.style = Paint.Style.STROKE
@@ -616,7 +718,6 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
             }
 
             MoodEffectTheme.FIREWORKS -> {
-                // 네 귀퉁이 베젤 근처에서 번갈아 터지는 작은 불꽃 스파클
                 val phase = (auroraTime * 0.65f) % 1f
                 val cornerIdx = ((auroraTime * 0.65f).toInt()) % 4
                 val cx = if (cornerIdx == 0 || cornerIdx == 3) marginMax * 1.4f else w - marginMax * 1.4f
@@ -638,18 +739,23 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
                 }
             }
 
-            MoodEffectTheme.AURORA, MoodEffectTheme.OCEAN, MoodEffectTheme.NEON_CITY, MoodEffectTheme.CYBER, MoodEffectTheme.CLUB -> {
-                // 이미 고대비 유영 SweepGradient 링 자체가 오로라·물결·네온 러너 효과를 깔끔하게 연출하므로
-                // 킥/고음 순간에만 얇은 외곽 하이라이트 스파크 점 몇 개만 절제 있게 배치
-                if (beatPulse > 0.12f) {
-                    microPaint.style = Paint.Style.FILL
-                    for (i in 0 until 8) {
-                        val p = microParticles[i]
-                        val x = if (i % 2 == 0) 2.2f * density else w - 2.2f * density
-                        val y = cornerGuard + p.pos.coerceIn(0f, 1f) * spanY
-                        microPaint.color = ColorUtils.setAlphaComponent(Color.WHITE, (beatPulse * aBase * 220f).roundToInt().coerceIn(0, 165))
-                        canvas.drawCircle(x, y, 1.35f * density, microPaint)
-                    }
+            MoodEffectTheme.AURORA,
+            MoodEffectTheme.OCEAN,
+            MoodEffectTheme.WATER_RIPPLE,
+            MoodEffectTheme.UNDERWATER,
+            MoodEffectTheme.NEON_CITY,
+            MoodEffectTheme.CYBER,
+            MoodEffectTheme.CLUB,
+            MoodEffectTheme.MIDNIGHT_DRIVE -> {
+                microPaint.style = Paint.Style.FILL
+                for (i in 0 until 12) {
+                    val p = microParticles[i]
+                    val x = if (i % 2 == 0) (2.0f + p.offsetFrac * 3.5f) * density else w - (2.0f + p.offsetFrac * 3.5f) * density
+                    val y = cornerGuard + p.pos.coerceIn(0f, 1f) * spanY
+                    val boost = maxOf(0.35f, beatPulse)
+                    val col = if (i % 3 == 0) Color.WHITE else theme.secondaryColorInt
+                    microPaint.color = ColorUtils.setAlphaComponent(col, (boost * aBase * 225f).roundToInt().coerceIn(0, 175))
+                    canvas.drawCircle(x, y, 1.35f * density, microPaint)
                 }
             }
         }
@@ -667,6 +773,19 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
             val dy = sin(a) * r
             canvas.drawLine(cx - dx, cy - dy, cx + dx, cy + dy, microPaint)
         }
+        canvas.restore()
+    }
+
+    private fun drawTinyButterfly(canvas: Canvas, cx: Float, cy: Float, sz: Float, flap: Float, tiltDeg: Float) {
+        val wx = sz * flap.coerceIn(0.3f, 1f)
+        canvas.save()
+        canvas.rotate(tiltDeg, cx, cy)
+        microPath.rewind()
+        microPath.moveTo(cx, cy)
+        microPath.cubicTo(cx + wx * 0.6f, cy - sz * 0.9f, cx + wx, cy - sz * 0.2f, cx, cy + sz * 0.4f)
+        microPath.cubicTo(cx - wx, cy - sz * 0.2f, cx - wx * 0.6f, cy - sz * 0.9f, cx, cy)
+        microPath.close()
+        canvas.drawPath(microPath, microPaint)
         canvas.restore()
     }
 
@@ -695,7 +814,7 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
         alpha: Float,
     ) {
         if (alpha <= 0.008f) return
-        val aInt = (alpha * 255f).roundToInt().coerceIn(0, 110)
+        val aInt = (alpha * 255f).roundToInt().coerceIn(0, 118)
         val c0 = ColorUtils.setAlphaComponent(primaryCol, aInt)
         val c1 = ColorUtils.setAlphaComponent(secondaryCol, aInt)
 
@@ -714,6 +833,6 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
     }
 
     companion object {
-        private const val MICRO_PARTICLE_COUNT = 24
+        private const val MICRO_PARTICLE_COUNT = 28
     }
 }

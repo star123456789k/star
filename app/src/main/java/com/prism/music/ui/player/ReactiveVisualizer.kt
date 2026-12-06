@@ -202,9 +202,6 @@ internal class ReactiveVisualizerState {
     /** 오토 씬 사비/클라이맥스 융합도 (0f: 단독 씬 ↔ 1f: 멜로디+베이스 동시 융합 폭발). */
     var climaxFusion: Float = 0f
 
-    /** 오토 씬 전환 순간 퍼지는 프리즘 광채 링 강도 (1f -> 0f, ~0.75초). */
-    var transitionShimmer: Float = 0f
-
     // 오토 씬 실시간 오디오 분류기 상태 (GC 0)
     private var autoKickDensity: Float = 0f
     private var autoBassAvg: Float = 0f
@@ -331,7 +328,6 @@ internal class ReactiveVisualizerState {
         presence = 0f
         sceneBlend = 0f
         climaxFusion = 0f
-        transitionShimmer = 0f
         autoKickDensity = 0f
         autoBassAvg = 0f
         autoMidHighAvg = 0f
@@ -384,7 +380,6 @@ internal class ReactiveVisualizerState {
             VisualizerStyle.MELODY -> {
                 sceneBlend = 0f
                 climaxFusion = 0f
-                transitionShimmer = 0f
                 stepMelodyPhysics(dt, pEase, bass, midHigh, rms)
                 clearBassMotion()
             }
@@ -392,7 +387,6 @@ internal class ReactiveVisualizerState {
             VisualizerStyle.BASS -> {
                 sceneBlend = 1f
                 climaxFusion = 0f
-                transitionShimmer = 0f
                 auroraTimeSec += dt * (0.85f + rms * 0.45f) * (0.20f + 0.80f * pEase)
                 stepBassPhysics(dt, pEase, bass, midHigh, rms, playing)
             }
@@ -423,11 +417,9 @@ internal class ReactiveVisualizerState {
                 if (enterBass) {
                     autoTargetBass = true
                     autoDwellSec = 0f
-                    transitionShimmer = 1f
                 } else if (returnMelody) {
                     autoTargetBass = false
                     autoDwellSec = 0f
-                    transitionShimmer = 1f
                 }
 
                 // 2) 멜로디(보컬·선율) + 저음(킥·베이스)이 함께 터지는 사비/클라이맥스 융합 판정!
@@ -437,7 +429,6 @@ internal class ReactiveVisualizerState {
                 if (!autoTargetClimax && (explosiveDrop || (bothHigh && autoClimaxDwellSec >= 1.5f))) {
                     autoTargetClimax = true
                     autoClimaxDwellSec = 0f
-                    transitionShimmer = 1f
                 } else if (autoTargetClimax && autoClimaxDwellSec >= 2.1f && exitClimax) {
                     autoTargetClimax = false
                     autoClimaxDwellSec = 0f
@@ -456,8 +447,6 @@ internal class ReactiveVisualizerState {
                 } else {
                     (climaxFusion - dt / 1.35f).coerceAtLeast(0f)
                 }
-
-                transitionShimmer = (transitionShimmer - dt / 0.78f).coerceAtLeast(0f)
 
                 val needMelody = sceneBlend < 0.995f || climaxFusion > 0.005f
                 val needBass = sceneBlend > 0.005f || climaxFusion > 0.005f
@@ -1525,7 +1514,7 @@ internal fun ReactiveCoverAura(
                         ptY = ptY,
                     )
                 }
-                // 클라이맥스 융합 시 표지 뒤쪽 듀얼 컬러 블룸 + 전환 프리즘 광채 링
+                // 클라이맥스 융합 시 표지 뒤쪽 은은한 듀얼 컬러 블룸
                 if (f > 0.02f) {
                     val cx = size.width * 0.5f
                     val cy = size.height * 0.5f
@@ -1540,28 +1529,6 @@ internal fun ReactiveCoverAura(
                             radius = burstR,
                         ),
                         radius = burstR,
-                        center = Offset(cx, cy),
-                        blendMode = BlendMode.Screen,
-                    )
-                }
-                val shimmer = state.transitionShimmer
-                if (shimmer > 0.01f) {
-                    val progress = 1f - shimmer
-                    val ease = 1f - (1f - progress) * (1f - progress)
-                    val cx = size.width * 0.5f
-                    val cy = size.height * 0.5f
-                    val rBase = min(size.width, size.height) * 0.52f
-                    val ringR = rBase + ease * (safeBassReach * 1.85f + 18.dp.toPx())
-                    val ringAlpha = (shimmer * (1f - progress * 0.5f) * 0.38f * vis).coerceIn(0f, 0.40f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            0.66f to Color.Transparent,
-                            0.86f to lerp(accent, Color.White, 0.38f).copy(alpha = ringAlpha),
-                            1.00f to Color.Transparent,
-                            center = Offset(cx, cy),
-                            radius = ringR,
-                        ),
-                        radius = ringR,
                         center = Offset(cx, cy),
                         blendMode = BlendMode.Screen,
                     )

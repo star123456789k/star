@@ -53,14 +53,14 @@ enum class MoodEffectTheme(
     SPRING("봄", "🌿", "봄바람, 봄날, 새싹, 꽃바람, 春, 春風, spring", 0xFF4ADE80.toInt(), 0xFFFDE68A.toInt()),
     SUMMER("여름", "☀️", "여름, 한여름, 태양, 해바라기, 청량, 夏, summer", 0xFFFACC15.toInt(), 0xFFFB923C.toInt()),
     AUTUMN("가을", "🍁", "가을, 낙엽, 단풍, 코스모스, 秋, 紅葉, autumn", 0xFFF97316.toInt(), 0xFFFBBF24.toInt()),
-    WINTER("겨울", "🧊", "겨울, 한겨울, 입김, 크리스마스, 서리, 冬, winter", 0xFF38BDF8.toInt(), 0xFFA5F3FC.toInt()),
+    WINTER("겨울", "🧊", "겨울, 한겨울, 입김, 서리, 빙하, 冬, winter", 0xFF38BDF8.toInt(), 0xFFA5F3FC.toInt()),
     BREAKUP("이별", "💧", "이별, 그리움, 눈물, 외로움, 슬픔, 別れ, 涙, goodbye", 0xFF3B82F6.toInt(), 0xFF93C5FD.toInt()),
     LOVE("사랑", "💗", "사랑, 설렘, 고백, 두근, 로맨스, 愛, 恋, love", 0xFFF43F5E.toInt(), 0xFFF9A8D4.toInt()),
     FIRE("불꽃", "🔥", "불꽃, 타올라, 화염, 불타, 열정, 炎, fire, flame", 0xFFEF4444.toInt(), 0xFFFACC15.toInt()),
     SUNSET("노을", "🌅", "노을, 석양, 황혼, 해질녘, 夕焼け, 黄昏, sunset", 0xFFF97316.toInt(), 0xFFEC4899.toInt()),
-    FIREFLY("반딧불", "✨", "반딧불, 숲속, 초원, 여름밤, 마법, 蛍, 森, firefly", 0xFFBEF264.toInt(), 0xFFFDE047.toInt()),
-    NEON_CITY("도시·네온", "🌃", "네온, 야경, 도시, 드라이브, 가로등, ネオン, neon, city", 0xFF06B6D4.toInt(), 0xFFEC4899.toInt()),
-    DREAM("꿈·몽환", "☁️", "꿈, 몽환, 구름, 환상, 날개, 夢, 雲, dream, cloud", 0xFFA78BFA.toInt(), 0xFF7DD3FC.toInt()),
+    FIREFLY("반딧불", "✨", "반딧불, 숲속, 초원, 여름밤, 마법, 蛍, firefly", 0xFFBEF264.toInt(), 0xFFFDE047.toInt()),
+    NEON_CITY("도시·네온", "🌃", "네온, 야경, 도시, 빌딩, 가로등, ネオン, neon, city", 0xFF06B6D4.toInt(), 0xFFEC4899.toInt()),
+    DREAM("꿈·몽환", "☁️", "꿈, 몽환, 환상, 날개, 夢, 雲, dream, daydream", 0xFFA78BFA.toInt(), 0xFF7DD3FC.toInt()),
     FIREWORKS("불꽃놀이", "🎆", "불꽃놀이, 축제, 파티, 팡파레, 폭죽, 花火, fireworks", 0xFFFDE047.toInt(), 0xFFFB7185.toInt()),
     STORM("폭풍·번개", "⚡", "폭풍, 번개, 천둥, 태풍, 벼락, 嵐, 雷, storm", 0xFF38BDF8.toInt(), 0xFFE2E8F0.toInt()),
     FOREST("숲·자연", "🌲", "숲, 나무, 나뭇잎, 초록, 들판, 森, 木々, 木漏れ日, forest", 0xFF22C55E.toInt(), 0xFFA3E635.toInt()),
@@ -72,7 +72,22 @@ enum class MoodEffectTheme(
     CYBER("사이버·신스", "💠", "사이버, 글리치, 디지털, 매트릭스, サイバー, cyber, glitch", 0xFF00F5D4.toInt(), 0xFFF43F5E.toInt()),
     CLUB("클럽·파티", "🪩", "춤, 댄스, 리듬, 비트, 미러볼, 클럽, ダンス, dance, disco", 0xFFEC4899.toInt(), 0xFF22D3EE.toInt()),
     ROSE("장미·유혹", "🌹", "장미, 가시, 매혹, 유혹, 벨벳, 루비, 薔薇, rose, crimson", 0xFFE11D48.toInt(), 0xFFFB7185.toInt()),
-    DESERT("사막·모래바람", "🏜️", "사막, 모래, 신기루, 오아시스, 砂漠, 砂, desert, sand, mirage", 0xFFD97706.toInt(), 0xFFFDE68A.toInt());
+    DESERT("사막·모래바람", "🏜️", "사막, 모래, 신기루, 오아시스, 砂漠, 砂, desert, sand, mirage", 0xFFD97706.toInt(), 0xFFFDE68A.toInt()),
+    // 신규 14종 분위기 테마 (총 42종)
+    LANTERN("풍등·등불", "🏮", "등불, 풍등, 소원, 촛불, 호롱불, ランタン, 灯り, lantern", 0xFFF59E0B.toInt(), 0xFFFEF08A.toInt()),
+    BUTTERFLY("나비·환상", "🦋", "나비, 호접몽, 날갯짓, 팔랑, 蝶, ちょう, butterfly", 0xFF60A5FA.toInt(), 0xFFC084FC.toInt()),
+    GOLD_LUXURY("골드·찬란", "👑", "황금, 다이아, 보석, 왕관, 영광, 輝き, 黄金, gold, diamond", 0xFFFBBF24.toInt(), 0xFFFEF3C7.toInt()),
+    RAINBOW("무지개·프리즘", "🌈", "무지개, 프리즘, 일곱빛깔, 스펙트럼, 虹, rainbow, prism", 0xFF38BDF8.toInt(), 0xFFF472B6.toInt()),
+    BLOOD_MOON("붉은 달·다크", "🩸", "월식, 블러드문, 핏빛, 그림자, 뱀파이어, 紅い月, 闇, eclipse", 0xFFDC2626.toInt(), 0xFFFB7185.toInt()),
+    CLOUD_SKY("푸른 하늘·구름", "🌤️", "파란 하늘, 흰구름, 비행운, 청명, 青空, 白い雲, blue sky", 0xFF38BDF8.toInt(), 0xFFE0F2FE.toInt()),
+    COFFEE_CAFE("카페·로파이", "☕", "커피, 라떼, 카페, 에스프레소, 비오는 창가, 珈琲, 喫茶店, coffee", 0xFFD97706.toInt(), 0xFFFDE68A.toInt()),
+    MIDNIGHT_DRIVE("새벽 드라이브", "🚗", "드라이브, 고속도로, 헤드라이트, 백미러, ドライブ, 夜道, highway", 0xFFF59E0B.toInt(), 0xFFEF4444.toInt()),
+    ANIME_MAGIC("마법·판타지", "🪄", "마법, 마법진, 주문, 요정, 신비, 魔法, 呪文, magic, spell", 0xFFA855F7.toInt(), 0xFF22D3EE.toInt()),
+    CHERRY_WINE("와인·재즈바", "🍷", "와인, 샴페인, 재즈, 칵테일, 위스키, ワイン, ジャズ, jazz, wine", 0xFFBE123C.toInt(), 0xFFFCD34D.toInt()),
+    WATER_RIPPLE("호수·물결", "🪷", "호수, 연못, 잔물결, 반영, 연꽃, 湖, 波紋, ripple, lake", 0xFF14B8A6.toInt(), 0xFFBAE6FD.toInt()),
+    UNDERWATER("심해·아쿠아리움", "🪼", "수족관, 아쿠아리움, 해파리, 물고기, 深海, クラゲ, aquarium, jellyfish", 0xFF0284C7.toInt(), 0xFF38BDF8.toInt()),
+    SUNFLOWER("해바라기·들꽃", "🌻", "해바라기, 민들레, 들꽃, 꽃밭, 햇살, ひまわり, 花畑, sunflower", 0xFFFACC15.toInt(), 0xFF84CC16.toInt()),
+    SNOWY_NIGHT("눈 오는 밤·성탄", "🎄", "크리스마스, 성탄절, 캐롤, 트리, 산타, 종소리, 聖夜, イブ, christmas", 0xFFF59E0B.toInt(), 0xFFEF4444.toInt());
 
     companion object {
         fun fromKey(raw: String?): MoodEffectTheme? {
@@ -91,11 +106,11 @@ data class MoodMatchResult(
 )
 
 /**
- * AI 가사 분석 + 다국어 키워드 추출 기반 28종 곡 분위기 자동 매칭 이펙트 엔진.
+ * AI 가사 분석 + 다국어 키워드 추출 기반 42종 곡 분위기 자동 매칭 이펙트 엔진.
  */
 object CustomMoodEffects {
     const val CACHE_DIR_NAME = "ai_mood_effect_cache"
-    private const val CACHE_VERSION = "v2"
+    private const val CACHE_VERSION = "v3"
 
     /** 재생 화면 분위기 이펙트가 현재 실제로 보이고 있는지(0f..1f) — 베이스 모드 흰 빛 대체용. */
     @Volatile
@@ -105,7 +120,7 @@ object CustomMoodEffects {
     val activeMoodFlow: StateFlow<MoodMatchResult?> = _activeMoodFlow
 
     private val memCache = object : LinkedHashMap<String, MoodMatchResult>(32, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, MoodMatchResult>?) = size > 80
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, MoodMatchResult>?) = size > 96
     }
     private val inFlightLocks = ConcurrentHashMap<String, Mutex>()
 
@@ -117,6 +132,11 @@ object CustomMoodEffects {
 
     private val KEYWORD_RULES = listOf(
         KeywordRule(
+            MoodEffectTheme.SNOWY_NIGHT,
+            strongWords = listOf("크리스마스", "성탄절", "화이트 크리스마스", "징글벨", "산타클로스", "크리스마스 이브", "クリスマス", "聖夜", "ジングルベル", "christmas", "xmas", "silent night", "santa"),
+            normalWords = listOf("트리", "캐롤", "선물", "이브", "종소리", "눈 오는 밤", "winter wonderland", "carol", "mistletoe"),
+        ),
+        KeywordRule(
             MoodEffectTheme.CHERRY_BLOSSOM,
             strongWords = listOf("벚꽃", "사쿠라", "꽃비", "桜", "さくら", "sakura", "cherry blossom", "cherry blossoms"),
             normalWords = listOf("꽃잎", "흩날리", "꽃잎이", "花びら", "petal", "petals"),
@@ -125,6 +145,71 @@ object CustomMoodEffects {
             MoodEffectTheme.FIREWORKS,
             strongWords = listOf("불꽃놀이", "폭죽", "팡파레", "花火", "打ち上げ花火", "firework", "fireworks"),
             normalWords = listOf("축제", "페스티벌", "파티", "祭り", "festival", "celebration"),
+        ),
+        KeywordRule(
+            MoodEffectTheme.BUTTERFLY,
+            strongWords = listOf("나비", "호접몽", "나비처럼", "나비가", "날갯짓", "蝶々", "胡蝶", "butterfly", "butterflies", "monarch"),
+            normalWords = listOf("번데기", "팔랑", "날개짓", "蝶", "ちょう", "flutter", "wings"),
+        ),
+        KeywordRule(
+            MoodEffectTheme.LANTERN,
+            strongWords = listOf("풍등", "등불", "청사초롱", "촛불", "초롱불", "ランタン", "灯篭", "提灯", "sky lantern", "lantern", "lanterns"),
+            normalWords = listOf("등불이", "작은 불빛", "소원을 빌", "candlelight", "candle", "wishing light"),
+        ),
+        KeywordRule(
+            MoodEffectTheme.ANIME_MAGIC,
+            strongWords = listOf("마법", "마법진", "마법처럼", "주문", "마녀", "판타지", "아르카나", "魔法", "呪文", "魔力", "magic", "magical", "arcane", "witchcraft"),
+            normalWords = listOf("기적", "요술", "신비한", "마력", "spell", "enchant", "wizard", "sorcery"),
+        ),
+        KeywordRule(
+            MoodEffectTheme.BLOOD_MOON,
+            strongWords = listOf("붉은 달", "블러드문", "월식", "개기월식", "뱀파이어", "핏빛", "紅い月", "ブラッドムーン", "月食", "blood moon", "eclipse", "vampire"),
+            normalWords = listOf("그림자", "어둠 속", "심연", "붉은 밤", "影", "闇", "crimson moon", "shadow", "darkness"),
+        ),
+        KeywordRule(
+            MoodEffectTheme.RAINBOW,
+            strongWords = listOf("무지개", "프리즘", "일곱빛깔", "오색", "스펙트럼", "虹", "虹色", "プリズム", "rainbow", "prism", "over the rainbow"),
+            normalWords = listOf("무지갯빛", "다채로운", "일곱 색", "multicolor", "spectrum"),
+        ),
+        KeywordRule(
+            MoodEffectTheme.GOLD_LUXURY,
+            strongWords = listOf("다이아몬드", "황금", "왕관", "크라운", "황금빛", "골드", "찬란", "ダイヤモンド", "黄金", "王冠", "diamond", "diamonds", "golden", "crown", "luxury"),
+            normalWords = listOf("보석", "반짝이는 금", "티아라", "빛나", "gold", "jewel", "treasure", "shine bright"),
+        ),
+        KeywordRule(
+            MoodEffectTheme.COFFEE_CAFE,
+            strongWords = listOf("아메리카노", "에스프레소", "카푸치노", "카페라떼", "카페", "커피", "원두", "티타임", "珈琲", "コーヒー", "カフェ", "coffee", "espresso", "cafe", "latte", "cappuccino"),
+            normalWords = listOf("라떼", "홍차", "찻잔", "로파이", "따뜻한 잔", "喫茶", "tea time", "lo-fi", "lofi"),
+        ),
+        KeywordRule(
+            MoodEffectTheme.MIDNIGHT_DRIVE,
+            strongWords = listOf("새벽 드라이브", "드라이브", "고속도로", "헤드라이트", "백미러", "차창", "와이퍼", "深夜ドライブ", "高速道路", "midnight drive", "highway", "headlight", "headlights"),
+            normalWords = listOf("핸들", "액셀", "밤길", "아스팔트", "ドライブ", "夜道", "driving", "rearview", "cruising"),
+        ),
+        KeywordRule(
+            MoodEffectTheme.CHERRY_WINE,
+            strongWords = listOf("와인", "샴페인", "재즈", "칵테일", "위스키", "버건디", "체리와인", "ワイン", "シャンパン", "ジャズ", "cherry wine", "champagne", "whiskey", "cocktail", "jazz"),
+            normalWords = listOf("바텐더", "취해", "건배", "라운지", "벨벳 밤", "bar", "lounge", "tipsy", "red wine"),
+        ),
+        KeywordRule(
+            MoodEffectTheme.UNDERWATER,
+            strongWords = listOf("아쿠아리움", "수족관", "해파리", "심해", "산호초", "인어", "물고기", "水族館", "クラゲ", "深海", "aquarium", "jellyfish", "underwater", "coral", "mermaid"),
+            normalWords = listOf("바닷속", "잠수", "유영", "숨을 참", "deep sea", "submerged", "dolphin"),
+        ),
+        KeywordRule(
+            MoodEffectTheme.WATER_RIPPLE,
+            strongWords = listOf("물결", "잔물결", "파문", "호수", "연못", "연꽃", "윤슬", "수면", "波紋", "湖", "水面", "ripple", "ripples", "lake", "pond", "lotus"),
+            normalWords = listOf("강물", "흐르는 물", "비친 모습", "맑은 물", "river", "stream", "reflection"),
+        ),
+        KeywordRule(
+            MoodEffectTheme.CLOUD_SKY,
+            strongWords = listOf("파란 하늘", "푸른 하늘", "뭉게구름", "비행운", "비행기", "구름 위", "청명", "青空", "ひこうき雲", "入道雲", "blue sky", "clear sky", "contrail", "above the clouds"),
+            normalWords = listOf("하늘을 보", "흰 구름", "맑은 하늘", "구름", "雲", "空", "sky", "clouds", "airplane"),
+        ),
+        KeywordRule(
+            MoodEffectTheme.SUNFLOWER,
+            strongWords = listOf("해바라기", "민들레", "코스모스", "들꽃", "꽃밭", "유채꽃", "ひまわり", "たんぽぽ", "花畑", "sunflower", "dandelion", "wildflower", "meadow"),
+            normalWords = listOf("꽃이 피", "들판", "노란 꽃", "화원", "blooming", "flower field", "daisy"),
         ),
         KeywordRule(
             MoodEffectTheme.AURORA,
@@ -164,7 +249,7 @@ object CustomMoodEffects {
         KeywordRule(
             MoodEffectTheme.FOREST,
             strongWords = listOf("나무들", "숲속", "울창한 숲", "나뭇잎", "피톤치드", "木々", "木漏れ日", "深い森", "forest", "woodland", "canopy"),
-            normalWords = listOf("숲", "나무", "초록빛", "들판", "풀잎", "산책길", "森", "緑", "木の葉", "woods", "trees", "nature", "leaves"),
+            normalWords = listOf("숲", "나무", "초록빛", "풀잎", "산책길", "森", "緑", "木の葉", "woods", "trees", "nature", "leaves"),
         ),
         KeywordRule(
             MoodEffectTheme.DAWN,
@@ -198,8 +283,8 @@ object CustomMoodEffects {
         ),
         KeywordRule(
             MoodEffectTheme.OCEAN,
-            strongWords = listOf("바닷가", "파도", "해변", "수평선", "백사장", "심해", "바닷물", "모래사장", "砂浜", "海辺", "波音", "ocean", "waves", "seashore"),
-            normalWords = listOf("바다", "물결", "항해", "푸른 물", "海", "波", "sea", "beach", "tide", "surf"),
+            strongWords = listOf("바닷가", "파도", "해변", "수평선", "백사장", "바닷물", "모래사장", "砂浜", "海辺", "波音", "ocean", "waves", "seashore"),
+            normalWords = listOf("바다", "항해", "푸른 물", "海", "波", "sea", "beach", "tide", "surf"),
         ),
         KeywordRule(
             MoodEffectTheme.SUNSET,
@@ -213,27 +298,27 @@ object CustomMoodEffects {
         ),
         KeywordRule(
             MoodEffectTheme.NEON_CITY,
-            strongWords = listOf("네온", "네온사인", "야경", "가로등", "고속도로", "미드나잇", "ネオン", "夜景", "都会", "neon", "skyline", "city lights"),
-            normalWords = listOf("도시", "빌딩", "드라이브", "새벽 거리", "전광판", "街灯", "midnight", "downtown", "freeway"),
+            strongWords = listOf("네온", "네온사인", "야경", "가로등", "미드나잇", "ネオン", "夜景", "都会", "neon", "skyline", "city lights"),
+            normalWords = listOf("도시", "빌딩", "새벽 거리", "전광판", "街灯", "midnight", "downtown"),
         ),
         KeywordRule(
             MoodEffectTheme.SPRING,
-            strongWords = listOf("봄바람", "봄날", "새봄", "꽃바람", "민들레", "새싹", "春風", "春の日", "springtime"),
+            strongWords = listOf("봄바람", "봄날", "새봄", "꽃바람", "새싹", "春風", "春の日", "springtime"),
             normalWords = listOf("봄이 ", "봄은 ", "봄의 ", "따스한", "꽃봉오리", "산들바람", "春", "spring", "breeze", "bloom"),
         ),
         KeywordRule(
             MoodEffectTheme.SUMMER,
-            strongWords = listOf("한여름", "뜨거운 태양", "해바라기", "여름밤", "여름날", "아이스", "真夏", "ひまわり", "summertime"),
+            strongWords = listOf("한여름", "뜨거운 태양", "여름밤", "여름날", "아이스", "真夏", "summertime"),
             normalWords = listOf("여름", "태양", "햇살", "청량", "선풍기", "夏", "太陽", "summer", "sunshine", "sunny"),
         ),
         KeywordRule(
             MoodEffectTheme.AUTUMN,
-            strongWords = listOf("가을", "낙엽", "단풍", "코스모스", "갈대", "은행나무", "紅葉", "落ち葉", "枯葉", "autumn", "fall leaves"),
+            strongWords = listOf("가을", "낙엽", "단풍", "갈대", "은행나무", "紅葉", "落ち葉", "枯葉", "autumn", "fall leaves"),
             normalWords = listOf("쓸쓸한 바람", "낙엽이", "붉은 잎", "秋", "あき", "september", "october"),
         ),
         KeywordRule(
             MoodEffectTheme.WINTER,
-            strongWords = listOf("한겨울", "입김", "크리스마스", "빙하", "고드름", "서리", "겨울밤", "真冬", "クリスマス", "frost", "christmas"),
+            strongWords = listOf("한겨울", "입김", "빙하", "고드름", "서리", "겨울밤", "真冬", "frost"),
             normalWords = listOf("겨울", "추위", "얼음", "시린", "찬 바람", "冬", "ふゆ", "winter", "december", "freezing"),
         ),
         KeywordRule(
@@ -253,8 +338,8 @@ object CustomMoodEffects {
         ),
         KeywordRule(
             MoodEffectTheme.DREAM,
-            strongWords = listOf("몽환", "백일몽", "꿈결", "꿈속", "뭉게구름", "유영", "幻想", "夢の中", "daydream", "floating"),
-            normalWords = listOf("꿈", "구름", "환상", "날개", "하늘을 날", "천사", "夢", "雲", "翼", "dream", "cloud", "clouds", "fantasy", "angel"),
+            strongWords = listOf("몽환", "백일몽", "꿈결", "꿈속", "유영", "幻想", "夢の中", "daydream", "floating"),
+            normalWords = listOf("꿈", "환상", "날개", "하늘을 날", "천사", "夢", "翼", "dream", "fantasy", "angel"),
         ),
     )
 
@@ -490,7 +575,7 @@ Return pure JSON only:
 }
 
 /**
- * 재생 화면 배경 위로 28종 곡 분위기 이펙트를 출력하고,
+ * 재생 화면 배경 위로 42종 곡 분위기 이펙트를 출력하고,
  * 베이스 모드 활성 시 흰색 다가오는 빛을 대체해 테마별 전용 3D 워프 이펙트를 그리는 컴포저블.
  */
 @Composable

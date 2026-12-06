@@ -667,7 +667,7 @@ internal fun PlayerVisualizerRows() {
     SwitchRow(
         "곡 분위기 자동 이펙트 (AI · 가사)",
         moodEffectOn,
-        info = "AI와 가사 키워드(비, 눈, 밤하늘, 벚꽃, 바다, 숲, 오로라, 우주, 달빛, 새벽, 레트로, 사이버, 클럽, 장미, 사막 등 28종)를 분석해 배경에 감성 이펙트와 베이스 모드 전용 워프 이펙트를 자동 매칭합니다.",
+        info = "AI와 가사 키워드(비, 눈, 벚꽃, 밤하늘, 풍등, 나비, 무지개, 골드, 마법, 심해, 카페, 새벽 드라이브 등 42종)를 분석해 배경과 아일랜드 링에 전용 이펙트를 자동 매칭합니다.",
         changed = !moodEffectOn,
     ) { com.prism.music.custom.CustomSettings.setMoodEffectEnabled(context, it) }
     if (moodEffectOn) {
