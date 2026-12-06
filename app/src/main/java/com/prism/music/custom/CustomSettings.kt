@@ -25,7 +25,7 @@ object CustomSettings {
     private const val KEY_TITLE_TRANSLATION_SCALE = "title_translation_scale"
     private const val KEY_EXTENDED_LIQUID_GLASS = "extended_liquid_glass"
     private const val KEY_BASS_STAR_SPEED_LEVEL = "bass_star_speed_level"
-    private const val KEY_BASS_SPECTRUM_HEIGHT = "bass_spectrum_height"
+    private const val KEY_BASS_SPECTRUM_OFFSET_DP = "bass_spectrum_offset_dp"
     private const val KEY_MELODY_VARIANT = "melody_visualizer_variant"
 
     const val DEFAULT_BASS_STAR_SPEED_LEVEL = 2 // 0: 매우 느림, 1: 느림, 2: 보통, 3: 빠름, 4: 초고속
@@ -35,9 +35,9 @@ object CustomSettings {
     fun bassStarSpeedMultiplier(level: Int): Float =
         BASS_STAR_SPEED_MULTIPLIERS[level.coerceIn(0, BASS_STAR_SPEED_MULTIPLIERS.lastIndex)]
 
-    const val MIN_BASS_SPECTRUM_HEIGHT = 0.30f
-    const val MAX_BASS_SPECTRUM_HEIGHT = 5.00f
-    const val DEFAULT_BASS_SPECTRUM_HEIGHT = 1.00f
+    const val MIN_BASS_SPECTRUM_OFFSET_DP = -16f
+    const val MAX_BASS_SPECTRUM_OFFSET_DP = 16f
+    const val DEFAULT_BASS_SPECTRUM_OFFSET_DP = 0f
 
     const val MELODY_VARIANT_CURRENT = 0
     const val MELODY_VARIANT_BUILD42 = 1
@@ -63,7 +63,7 @@ object CustomSettings {
     private var _titleTranslationScaleFlow: MutableStateFlow<Float>? = null
     private var _extendedLiquidGlassFlow: MutableStateFlow<Boolean>? = null
     private var _bassStarSpeedLevelFlow: MutableStateFlow<Int>? = null
-    private var _bassSpectrumHeightFlow: MutableStateFlow<Float>? = null
+    private var _bassSpectrumOffsetDpFlow: MutableStateFlow<Float>? = null
     private var _melodyVariantFlow: MutableStateFlow<Int>? = null
 
     private fun getTranslationFlow(context: Context): MutableStateFlow<Boolean> {
@@ -299,25 +299,25 @@ object CustomSettings {
         getBassStarSpeedLevelFlow(context).value = clamped
     }
 
-    private fun getBassSpectrumHeightFlow(context: Context): MutableStateFlow<Float> {
-        return _bassSpectrumHeightFlow ?: synchronized(this) {
-            _bassSpectrumHeightFlow ?: MutableStateFlow(getBassSpectrumHeight(context)).also {
-                _bassSpectrumHeightFlow = it
+    private fun getBassSpectrumOffsetDpFlow(context: Context): MutableStateFlow<Float> {
+        return _bassSpectrumOffsetDpFlow ?: synchronized(this) {
+            _bassSpectrumOffsetDpFlow ?: MutableStateFlow(getBassSpectrumOffsetDp(context)).also {
+                _bassSpectrumOffsetDpFlow = it
             }
         }
     }
 
-    fun getBassSpectrumHeight(context: Context): Float {
+    fun getBassSpectrumOffsetDp(context: Context): Float {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getFloat(KEY_BASS_SPECTRUM_HEIGHT, DEFAULT_BASS_SPECTRUM_HEIGHT)
-            .coerceIn(MIN_BASS_SPECTRUM_HEIGHT, MAX_BASS_SPECTRUM_HEIGHT)
+        return prefs.getFloat(KEY_BASS_SPECTRUM_OFFSET_DP, DEFAULT_BASS_SPECTRUM_OFFSET_DP)
+            .coerceIn(MIN_BASS_SPECTRUM_OFFSET_DP, MAX_BASS_SPECTRUM_OFFSET_DP)
     }
 
-    fun setBassSpectrumHeight(context: Context, scale: Float) {
-        val clamped = scale.coerceIn(MIN_BASS_SPECTRUM_HEIGHT, MAX_BASS_SPECTRUM_HEIGHT)
+    fun setBassSpectrumOffsetDp(context: Context, offsetDp: Float) {
+        val clamped = offsetDp.coerceIn(MIN_BASS_SPECTRUM_OFFSET_DP, MAX_BASS_SPECTRUM_OFFSET_DP)
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putFloat(KEY_BASS_SPECTRUM_HEIGHT, clamped).apply()
-        getBassSpectrumHeightFlow(context).value = clamped
+        prefs.edit().putFloat(KEY_BASS_SPECTRUM_OFFSET_DP, clamped).apply()
+        getBassSpectrumOffsetDpFlow(context).value = clamped
     }
 
     private fun getMelodyVariantFlow(context: Context): MutableStateFlow<Int> {
@@ -354,7 +354,7 @@ object CustomSettings {
         _titleTranslationScaleFlow?.value = getTitleTranslationScale(context)
         _extendedLiquidGlassFlow?.value = isExtendedLiquidGlassEnabled(context)
         _bassStarSpeedLevelFlow?.value = getBassStarSpeedLevel(context)
-        _bassSpectrumHeightFlow?.value = getBassSpectrumHeight(context)
+        _bassSpectrumOffsetDpFlow?.value = getBassSpectrumOffsetDp(context)
         _melodyVariantFlow?.value = getMelodyVariant(context)
     }
 
@@ -455,9 +455,9 @@ object CustomSettings {
     }
 
     @Composable
-    fun rememberBassSpectrumHeight(): Float {
+    fun rememberBassSpectrumOffsetDp(): Float {
         val context = LocalContext.current
-        val flow = remember(context) { getBassSpectrumHeightFlow(context) }
+        val flow = remember(context) { getBassSpectrumOffsetDpFlow(context) }
         val state by flow.collectAsState()
         return state
     }

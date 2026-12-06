@@ -805,7 +805,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
     val reactiveAccent = onDark(MaterialTheme.colorScheme.primary)
     val reactiveVisible = !covered && !videoMode && (wide || (!lyricsOpen && !queueOpen && !statsOpen))
     val bassStarSpeedLevel = com.prism.music.custom.CustomSettings.rememberBassStarSpeedLevel()
-    val bassSpectrumHeight = com.prism.music.custom.CustomSettings.rememberBassSpectrumHeight()
+    val bassSpectrumOffsetDp = com.prism.music.custom.CustomSettings.rememberBassSpectrumOffsetDp()
     val melodyVariant = com.prism.music.custom.CustomSettings.rememberMelodyVariant()
     val melodyClassicBuild42 = melodyVariant == com.prism.music.custom.CustomSettings.MELODY_VARIANT_BUILD42
     val reactiveState = rememberReactiveVisualizer(
@@ -815,7 +815,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         visible = reactiveVisible,
         reduceMotion = settings.reduceMotion,
         bassStarSpeedMultiplier = com.prism.music.custom.CustomSettings.bassStarSpeedMultiplier(bassStarSpeedLevel),
-        bassSpectrumHeightScale = bassSpectrumHeight,
+        bassSpectrumOffsetDp = bassSpectrumOffsetDp,
         melodyClassicBuild42 = melodyClassicBuild42,
     )
     val reactiveAlbumColors = if (vizStyle == com.prism.music.data.prefs.VisualizerStyle.MELODY) {

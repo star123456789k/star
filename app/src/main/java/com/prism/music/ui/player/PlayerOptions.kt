@@ -385,12 +385,12 @@ fun PlayerOptionsSheet(
         QuickActions(layout.tiles.mapNotNull { a -> items[a]?.firstOrNull()?.tile(a) }) { runAction(it, close) }
         val storedViz = c.settings.stored.collectAsState().value.visualizer
         val bassStarSpeedLevel = com.prism.music.custom.CustomSettings.rememberBassStarSpeedLevel()
-        val bassSpectrumHeight = com.prism.music.custom.CustomSettings.rememberBassSpectrumHeight()
+        val bassSpectrumOffsetDp = com.prism.music.custom.CustomSettings.rememberBassSpectrumOffsetDp()
         val melodyVariant = com.prism.music.custom.CustomSettings.rememberMelodyVariant()
         VisualizerModeQuickCard(
             selected = storedViz,
             bassStarSpeedLevel = bassStarSpeedLevel,
-            bassSpectrumHeight = bassSpectrumHeight,
+            bassSpectrumOffsetDp = bassSpectrumOffsetDp,
             melodyVariant = melodyVariant,
             pausedNotice = when {
                 storedViz != VisualizerStyle.OFF && settings.performancePauses(PerformancePart.VISUALIZER) ->
@@ -401,7 +401,7 @@ fun PlayerOptionsSheet(
             },
             onSelect = { c.settings.setVisualizer(it) },
             onSelectBassStarSpeed = { com.prism.music.custom.CustomSettings.setBassStarSpeedLevel(context, it) },
-            onChangeBassSpectrumHeight = { com.prism.music.custom.CustomSettings.setBassSpectrumHeight(context, it) },
+            onChangeBassSpectrumOffsetDp = { com.prism.music.custom.CustomSettings.setBassSpectrumOffsetDp(context, it) },
             onSelectMelodyVariant = { com.prism.music.custom.CustomSettings.setMelodyVariant(context, it) },
         )
         layout.groups.forEach { (group, actions) -> ActionGroup(group.label, actions.flatMap { items[it].orEmpty() }) { runAction(it, close) } }
@@ -488,12 +488,12 @@ fun PlayerOptionsSheet(
 private fun VisualizerModeQuickCard(
     selected: VisualizerStyle,
     bassStarSpeedLevel: Int,
-    bassSpectrumHeight: Float,
+    bassSpectrumOffsetDp: Float,
     melodyVariant: Int,
     pausedNotice: String?,
     onSelect: (VisualizerStyle) -> Unit,
     onSelectBassStarSpeed: (Int) -> Unit,
-    onChangeBassSpectrumHeight: (Float) -> Unit,
+    onChangeBassSpectrumOffsetDp: (Float) -> Unit,
     onSelectMelodyVariant: (Int) -> Unit,
 ) {
     val ui = LocalUi.current
@@ -633,9 +633,15 @@ private fun VisualizerModeQuickCard(
                 }
             }
             if (selected == VisualizerStyle.BASS) {
-                var heightSlider by remember { mutableStateOf(bassSpectrumHeight) }
-                androidx.compose.runtime.LaunchedEffect(bassSpectrumHeight) {
-                    if (kotlin.math.abs(heightSlider - bassSpectrumHeight) > 0.04f) heightSlider = bassSpectrumHeight
+                var offsetSlider by remember { mutableStateOf(bassSpectrumOffsetDp) }
+                androidx.compose.runtime.LaunchedEffect(bassSpectrumOffsetDp) {
+                    if (kotlin.math.abs(offsetSlider - bassSpectrumOffsetDp) > 0.6f) offsetSlider = bassSpectrumOffsetDp
+                }
+                val shownDp = kotlin.math.round(offsetSlider).toInt()
+                val shownText = when {
+                    shownDp > 0 -> "+${shownDp}dp"
+                    shownDp < 0 -> "${shownDp}dp"
+                    else -> "0dp"
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(
@@ -644,29 +650,29 @@ private fun VisualizerModeQuickCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "스펙트럼 높이",
+                        text = "스펙트럼 기준선 (안쪽 ↔ 바깥쪽)",
                         style = MaterialTheme.typography.labelMedium,
                         color = scheme.onSurfaceVariant,
                     )
                     Text(
-                        text = "${kotlin.math.round(heightSlider * 100f).toInt()}%",
+                        text = shownText,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = accent,
                     )
                 }
                 com.prism.music.ui.components.PrismSlider(
-                    value = heightSlider,
+                    value = offsetSlider,
                     onValueChange = { raw ->
-                        heightSlider = raw
-                        onChangeBassSpectrumHeight(kotlin.math.round(raw * 100f) / 100f)
+                        offsetSlider = raw
+                        onChangeBassSpectrumOffsetDp(kotlin.math.round(raw * 2f) / 2f)
                     },
                     onValueChangeFinished = {
-                        val clean = (kotlin.math.round(heightSlider * 100f) / 100f).let { if (it in 0.95f..1.05f) 1.0f else it }
-                        heightSlider = clean
-                        onChangeBassSpectrumHeight(clean)
+                        val clean = (kotlin.math.round(offsetSlider * 2f) / 2f).let { if (it in -0.7f..0.7f) 0f else it }
+                        offsetSlider = clean
+                        onChangeBassSpectrumOffsetDp(clean)
                     },
-                    valueRange = com.prism.music.custom.CustomSettings.MIN_BASS_SPECTRUM_HEIGHT..com.prism.music.custom.CustomSettings.MAX_BASS_SPECTRUM_HEIGHT,
+                    valueRange = com.prism.music.custom.CustomSettings.MIN_BASS_SPECTRUM_OFFSET_DP..com.prism.music.custom.CustomSettings.MAX_BASS_SPECTRUM_OFFSET_DP,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(4.dp))

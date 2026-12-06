@@ -190,8 +190,8 @@ internal class ReactiveVisualizerState {
     /** 베이스 모드 우주 여행 빛 파티클 속도 배율 (매우 느림 0.35x ~ 초고속 2.25x). */
     @Volatile var bassStarSpeedMultiplier: Float = 1.0f
 
-    /** 베이스 모드 스펙트럼 높이 배율 (30% ~ 500%). */
-    @Volatile var bassSpectrumHeightScale: Float = 1.0f
+    /** 베이스 모드 스펙트럼 기준선 오프셋 (-16dp 표지 안쪽 매립 ~ +16dp 바깥쪽 돌출). */
+    @Volatile var bassSpectrumOffsetDp: Float = 0f
 
     /** 멜로디 모드 스타일 전환 (false: 현재 와이드·풍성함 / true: 빌드 42 간결 클래식). */
     @Volatile var melodyClassicBuild42: Boolean = false
@@ -459,10 +459,10 @@ internal class ReactiveVisualizerState {
                     (2f * v0 - 5f * v1 + 4f * v2 - v3) * f2 +
                     (-v0 + 3f * v1 - 3f * v2 + v3) * f3
                 )).coerceIn(0f, 1f)
-            // 마스터링된 음원(평균 밴드 0.65~0.85)에서도 기저가 붕 뜨지 않도록 바닥을 낮추고 피크 대비를 극대화
-            val aboveFloor = ((raw - 0.42f) / 0.58f).coerceIn(0f, 1f)
-            val localContrast = ((raw - avgBand * 0.92f) * 2.65f).coerceIn(0f, 1f)
-            return (aboveFloor.pow(2.20f) * 0.22f + localContrast.pow(1.35f) * 0.78f).coerceIn(0f, 1f)
+            // 마스터링된 음원에서도 골짜기는 깔끔하게 내려가고 피크는 역동적으로 솟는 대비 프로파일
+            val aboveFloor = ((raw - 0.30f) / 0.70f).coerceIn(0f, 1f)
+            val localContrast = ((raw - avgBand * 0.84f) * 2.35f).coerceIn(0f, 1f)
+            return (aboveFloor.pow(1.85f) * 0.28f + localContrast.pow(1.35f) * 0.72f).coerceIn(0f, 1f)
         }
 
         for (side in 0 until 4) {
@@ -538,7 +538,7 @@ internal fun rememberReactiveVisualizer(
     visible: Boolean,
     reduceMotion: Boolean,
     bassStarSpeedMultiplier: Float = 1.0f,
-    bassSpectrumHeightScale: Float = 1.0f,
+    bassSpectrumOffsetDp: Float = 0f,
     melodyClassicBuild42: Boolean = false,
 ): ReactiveVisualizerState? {
     if (style == VisualizerStyle.OFF || reduceMotion) return null
@@ -562,7 +562,7 @@ internal fun rememberReactiveVisualizer(
     val audioActive = renderEligible && isPlaying
     val state = remember { ReactiveVisualizerState() }
     state.bassStarSpeedMultiplier = bassStarSpeedMultiplier
-    state.bassSpectrumHeightScale = bassSpectrumHeightScale
+    state.bassSpectrumOffsetDp = bassSpectrumOffsetDp
     state.melodyClassicBuild42 = melodyClassicBuild42
 
     DisposableEffect(audioActive) {
@@ -1524,7 +1524,8 @@ private fun DrawScope.drawMelodyCoverAuraBuild42(
 /**
  * 베이스 모드 통짜(Solid Seamless Filled) 밀착 스펙트럼:
  * - 선/막대 구분 없이 매끄러운 큐빅 베지어 실루엣으로 통째로 채워지며,
- *   사용자 높이 슬라이더(25%~180%)에 맞춰 높이와 기저 매립 깊이가 실시간으로 조절됩니다.
+ *   사용자 기준선 오프셋(-16dp 표지 안쪽 매립 ~ +16dp 바깥쪽 돌출)에 따라
+ *   하한선이 표지 안쪽에서 바깥쪽으로 자연스럽게 빠져나오거나 더 깊게 매립됩니다.
  */
 private fun DrawScope.drawBassSolidSpectrum(
     state: ReactiveVisualizerState,
@@ -1543,10 +1544,10 @@ private fun DrawScope.drawBassSolidSpectrum(
     val h = size.height
     val deepAccent = lerp(accent, Color.Black, 0.24f)
     val brightAccent = lerp(accent, Color.White, 0.30f)
-    val hScale = state.bassSpectrumHeightScale.coerceIn(0.30f, 5.00f)
+    val offsetPx = state.bassSpectrumOffsetDp.coerceIn(-16f, 16f).dp.toPx()
 
-    // 표지 뒤쪽 화사하고 안정적인 강조색 아우라 (높이를 크게 올려도 눈뽕 없도록 아우라 반경은 완만히 제한)
-    val coreR = min(w, h) * 0.58f + safeReach * (0.65f + min(hScale, 2.4f) * 0.24f)
+    // 표지 뒤쪽 화사하고 안정적인 강조색 아우라
+    val coreR = min(w, h) * 0.58f + safeReach * 0.85f + offsetPx.coerceAtLeast(0f) * 0.35f
     drawCircle(
         Brush.radialGradient(
             0.48f to accent.copy(alpha = (0.22f + state.bassBounce * 0.22f) * vis),
@@ -1563,19 +1564,13 @@ private fun DrawScope.drawBassSolidSpectrum(
     if (round) {
         val cx = w * 0.5f
         val cy = h * 0.5f
-        val scaledReach = safeReach * hScale
-        val sinkPx = if (hScale <= 1.0f) {
-            min(safeReach * 0.38f, 9.dp.toPx()) + (1f - hScale) * 3.dp.toPx()
-        } else {
-            maxOf(4.5.dp.toPx(), min(safeReach * 0.36f, 8.5.dp.toPx()) - (hScale - 1f) * 1.4.dp.toPx())
-        }
-        val baseR = min(w, h) * 0.5f - sinkPx
+        val baseR = (min(w, h) * 0.5f + offsetPx).coerceAtLeast(min(w, h) * 0.25f)
         val count = ReactiveVisualizerState.BASS_ROUND_POINTS
         for (i in 0 until count) {
             val angle = (i.toFloat() / count) * (2.0 * PI).toFloat() - (PI * 0.5).toFloat()
             val nx = cos(angle); val ny = sin(angle)
             val bottomSoft = if (ny > 0.45f) 0.80f else 1f
-            val len = state.roundWave[i] * (scaledReach * bottomSoft + sinkPx)
+            val len = state.roundWave[i] * safeReach * bottomSoft
             ptX[i] = cx + nx * (baseR + len)
             ptY[i] = cy + ny * (baseR + len)
         }
@@ -1586,7 +1581,7 @@ private fun DrawScope.drawBassSolidSpectrum(
                 0.65f to deepAccent.copy(alpha = 0.78f * vis),
                 1.0f to brightAccent.copy(alpha = 0.92f * vis),
                 center = Offset(cx, cy),
-                radius = min(w, h) * 0.5f + scaledReach.coerceAtLeast(4.dp.toPx()),
+                radius = (baseR + safeReach).coerceAtLeast(min(w, h) * 0.5f + 4.dp.toPx()),
             ),
         )
         drawPath(
@@ -1604,30 +1599,26 @@ private fun DrawScope.drawBassSolidSpectrum(
     }
 
     // 사각형/둥근 사각형 표지 4면 통짜(Solid Seamless) 연속 웨이브:
-    // - inset을 라운드 반경(cornerPx + 1.5dp) 이상으로 잡아 라운드 모서리 뒤에 잔여 조각이 남지 않음
-    // - 높이 슬라이더(hScale)에 맞춰 스펙트럼 높이와 기저 매립 깊이(baseSinkPx)를 함께 조절
+    // - 양 끝점은 항상 라운드 안쪽(inset = cornerPx + 1.5dp) 표지 내부(-4.5dp 이하)에 고정해 모서리 돌출/단차 없음
+    // - offsetPx가 음수면 표지 안쪽으로 더 깊게 매립, 0dp면 테두리 밀착, 양수면 바깥으로 부드럽게 빠져나옴
     val count = ReactiveVisualizerState.BASS_WAVE_POINTS
     val safeCorner = cornerPx.coerceIn(0f, min(w, h) * 0.42f)
     val inset = maxOf(safeCorner + 1.5.dp.toPx(), 3.dp.toPx()).coerceAtMost(min(w, h) * 0.44f)
     val spanX = (w - inset * 2f).coerceAtLeast(16f)
     val spanY = (h - inset * 2f).coerceAtLeast(16f)
-    val baseSinkPx = if (hScale <= 1.0f) {
-        min(safeReach * 0.28f, 7.dp.toPx()) + (1f - hScale) * 4.dp.toPx()
-    } else {
-        maxOf(4.dp.toPx(), min(safeReach * 0.26f, 6.5.dp.toPx()) - (hScale - 1f) * 1.2.dp.toPx())
-    }
-    val tuck = (baseSinkPx + 5.dp.toPx()).coerceAtMost(min(w, h) * 0.22f)
+    val minEndBurialPx = 4.5.dp.toPx()
+    val tuck = (maxOf(minEndBurialPx, -offsetPx) + 5.dp.toPx()).coerceAtMost(min(w, h) * 0.28f)
 
     for (side in 0 until 4) {
         val wave = state.sideWave[side]
         val echo = state.sideEcho[side]
         val isHorizontal = side == 0 || side == 2
         val span = if (isHorizontal) spanX else spanY
-        val reach = ((if (side == 2) safeReach * 0.76f else safeReach) * hScale).coerceAtLeast(4.dp.toPx())
-        val sinkPx = if (side == 2) baseSinkPx * 0.85f else baseSinkPx
+        val reach = if (side == 2) safeReach * 0.78f else safeReach
+        val sideOffsetPx = if (side == 2 && offsetPx > 0f) offsetPx * 0.80f else offsetPx
 
-        // 1) 뒤쪽 잔상 에코 통짜 웨이브 (동일한 매립 기저선으로 조용할 때 떠 보이지 않음)
-        fillSideWaveCoords(side, echo, count, inset, span, w, h, reach * 1.04f, sinkPx, ptX, ptY)
+        // 1) 뒤쪽 잔상 에코 통짜 웨이브 (동일한 기준선 오프셋 적용)
+        fillSideWaveCoords(side, echo, count, inset, span, w, h, reach * 1.05f, sideOffsetPx, minEndBurialPx, ptX, ptY)
         buildOpenSideSolidPaths(side, ptX, ptY, count, inset, w, h, tuck, echoPath, crestPath)
         drawPath(
             path = echoPath,
@@ -1636,28 +1627,29 @@ private fun DrawScope.drawBassSolidSpectrum(
         )
 
         // 2) 전면 주 통짜 웨이브 (선 구분 없이 표지 경계에서 외곽 봉우리까지 그라데이션 통짜 채움)
-        fillSideWaveCoords(side, wave, count, inset, span, w, h, reach, sinkPx, ptX, ptY)
+        fillSideWaveCoords(side, wave, count, inset, span, w, h, reach, sideOffsetPx, minEndBurialPx, ptX, ptY)
         buildOpenSideSolidPaths(side, ptX, ptY, count, inset, w, h, tuck, fillPath, crestPath)
 
+        val gradReach = (reach + sideOffsetPx.coerceAtLeast(0f)).coerceAtLeast(6.dp.toPx())
         val gradBrush = when (side) {
             0 -> Brush.verticalGradient(
                 listOf(brightAccent.copy(alpha = 0.94f * vis), accent.copy(alpha = 0.88f * vis), deepAccent.copy(alpha = 0.82f * vis)),
-                startY = -reach,
+                startY = -gradReach,
                 endY = 2.dp.toPx(),
             )
             1 -> Brush.horizontalGradient(
                 listOf(deepAccent.copy(alpha = 0.82f * vis), accent.copy(alpha = 0.88f * vis), brightAccent.copy(alpha = 0.94f * vis)),
                 startX = w - 2.dp.toPx(),
-                endX = w + reach,
+                endX = w + gradReach,
             )
             2 -> Brush.verticalGradient(
                 listOf(deepAccent.copy(alpha = 0.82f * vis), accent.copy(alpha = 0.88f * vis), brightAccent.copy(alpha = 0.94f * vis)),
                 startY = h - 2.dp.toPx(),
-                endY = h + reach,
+                endY = h + gradReach,
             )
             else -> Brush.horizontalGradient(
                 listOf(brightAccent.copy(alpha = 0.94f * vis), accent.copy(alpha = 0.88f * vis), deepAccent.copy(alpha = 0.82f * vis)),
-                startX = -reach,
+                startX = -gradReach,
                 endX = 2.dp.toPx(),
             )
         }
@@ -1665,7 +1657,7 @@ private fun DrawScope.drawBassSolidSpectrum(
         // 통짜 채움
         drawPath(path = fillPath, brush = gradBrush)
 
-        // 외곽 네온 글로우 + 선명한 림 하이라이트 (기저 매립 덕분에 모서리 돌출 없음)
+        // 외곽 네온 글로우 + 선명한 림 하이라이트 (모서리 양 끝점은 표지 안쪽 고정이라 돌출 없음)
         drawPath(
             path = crestPath,
             color = accent.copy(alpha = (0.26f + state.bassBounce * 0.22f) * vis),
@@ -1689,15 +1681,26 @@ private fun fillSideWaveCoords(
     w: Float,
     h: Float,
     reach: Float,
-    sinkPx: Float,
+    offsetPx: Float,
+    minEndBurialPx: Float,
     ptX: FloatArray,
     ptY: FloatArray,
 ) {
     val denom = (count - 1).coerceAtLeast(1)
-    val totalTravel = reach + sinkPx
+    val endLen = -maxOf(minEndBurialPx, -offsetPx)
     for (i in 0 until count) {
-        val pos = inset + (i.toFloat() / denom) * span
-        val len = heights[i] * totalTravel - sinkPx
+        val t = i.toFloat() / denom
+        val pos = inset + t * span
+        val baseLen = if (i == 0 || i == count - 1) {
+            endLen
+        } else if (offsetPx > endLen) {
+            // 양 끝 모서리에서 부드러운 어깨 곡선으로 빠져나와 수직 단차/모서리 잔여물 방지
+            val shoulder = sin(t * PI).toFloat().coerceIn(0f, 1f).pow(0.32f)
+            endLen + (offsetPx - endLen) * shoulder
+        } else {
+            offsetPx
+        }
+        val len = baseLen + heights[i] * reach
         when (side) {
             0 -> { ptX[i] = pos; ptY[i] = -len }
             1 -> { ptX[i] = w + len; ptY[i] = pos }

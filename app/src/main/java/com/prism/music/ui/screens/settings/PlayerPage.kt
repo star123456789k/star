@@ -579,17 +579,24 @@ internal fun PlayerVisualizerRows() {
     }
     if (s.visualizer == VisualizerStyle.BASS) {
         val context = LocalContext.current
-        val heightScale = com.prism.music.custom.CustomSettings.rememberBassSpectrumHeight()
+        val offsetDp = com.prism.music.custom.CustomSettings.rememberBassSpectrumOffsetDp()
         SliderRow(
-            "스펙트럼 높이",
-            heightScale,
-            com.prism.music.custom.CustomSettings.MIN_BASS_SPECTRUM_HEIGHT..com.prism.music.custom.CustomSettings.MAX_BASS_SPECTRUM_HEIGHT,
-            { "${kotlin.math.round(it * 100f).toInt()}%" },
-            info = "베이스 모드 앨범 커버 주변 스펙트럼의 높이를 슬라이더로 자유롭게 조절합니다.",
-            changed = kotlin.math.abs(heightScale - com.prism.music.custom.CustomSettings.DEFAULT_BASS_SPECTRUM_HEIGHT) > 0.02f,
+            "스펙트럼 기준선",
+            offsetDp,
+            com.prism.music.custom.CustomSettings.MIN_BASS_SPECTRUM_OFFSET_DP..com.prism.music.custom.CustomSettings.MAX_BASS_SPECTRUM_OFFSET_DP,
+            { v ->
+                val n = kotlin.math.round(v).toInt()
+                when {
+                    n > 0 -> "+${n}dp"
+                    n < 0 -> "${n}dp"
+                    else -> "0dp"
+                }
+            },
+            info = "베이스 모드 스펙트럼의 하한 위치를 앨범 커버 안쪽(음수: 매립)에서 바깥쪽(양수: 돌출)까지 조절합니다.",
+            changed = kotlin.math.abs(offsetDp - com.prism.music.custom.CustomSettings.DEFAULT_BASS_SPECTRUM_OFFSET_DP) > 0.4f,
         ) { raw ->
-            val clean = (kotlin.math.round(raw * 100f) / 100f).let { if (it in 0.95f..1.05f) 1.0f else it }
-            com.prism.music.custom.CustomSettings.setBassSpectrumHeight(context, clean)
+            val clean = (kotlin.math.round(raw * 2f) / 2f).let { if (it in -0.7f..0.7f) 0f else it }
+            com.prism.music.custom.CustomSettings.setBassSpectrumOffsetDp(context, clean)
         }
         val speedLevel = com.prism.music.custom.CustomSettings.rememberBassStarSpeedLevel()
         ChoiceRow(
