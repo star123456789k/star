@@ -27,6 +27,9 @@ object CustomSettings {
     private const val KEY_BASS_STAR_SPEED_LEVEL = "bass_star_speed_level"
     private const val KEY_BASS_SPECTRUM_OFFSET_DP = "bass_spectrum_offset_dp"
     private const val KEY_MELODY_VARIANT = "melody_visualizer_variant"
+    private const val KEY_COMMENT_PULSE_ENABLED = "comment_pulse_enabled"
+    private const val KEY_BASS_HAPTIC_LEVEL = "bass_haptic_level"
+    private const val KEY_VOCAL_REACTIVE_LYRICS = "vocal_reactive_lyrics"
 
     const val DEFAULT_BASS_STAR_SPEED_LEVEL = 2 // 0: 매우 느림, 1: 느림, 2: 보통, 3: 빠름, 4: 초고속
     val BASS_STAR_SPEED_LABELS = listOf("매우 느림", "느림", "보통", "빠름", "초고속")
@@ -43,6 +46,9 @@ object CustomSettings {
     const val MELODY_VARIANT_BUILD42 = 1
     const val DEFAULT_MELODY_VARIANT = MELODY_VARIANT_CURRENT
     val MELODY_VARIANT_LABELS = listOf("와이드 오로라", "간결한 클래식")
+
+    const val DEFAULT_BASS_HAPTIC_LEVEL = 0 // 0: 끄기, 1: 미세, 2: 보통, 3: 강함
+    val BASS_HAPTIC_LABELS = listOf("끄기", "미세", "보통", "강함")
 
     const val DEFAULT_STRIP_SCALE = 1.0f
     const val DEFAULT_STRIP_TRANS_SCALE = 0.85f
@@ -65,6 +71,9 @@ object CustomSettings {
     private var _bassStarSpeedLevelFlow: MutableStateFlow<Int>? = null
     private var _bassSpectrumOffsetDpFlow: MutableStateFlow<Float>? = null
     private var _melodyVariantFlow: MutableStateFlow<Int>? = null
+    private var _commentPulseEnabledFlow: MutableStateFlow<Boolean>? = null
+    private var _bassHapticLevelFlow: MutableStateFlow<Int>? = null
+    private var _vocalReactiveLyricsFlow: MutableStateFlow<Boolean>? = null
 
     private fun getTranslationFlow(context: Context): MutableStateFlow<Boolean> {
         return _stripTranslationFlow ?: synchronized(this) {
@@ -341,6 +350,65 @@ object CustomSettings {
         getMelodyVariantFlow(context).value = clamped
     }
 
+    private fun getCommentPulseEnabledFlow(context: Context): MutableStateFlow<Boolean> {
+        return _commentPulseEnabledFlow ?: synchronized(this) {
+            _commentPulseEnabledFlow ?: MutableStateFlow(isCommentPulseEnabled(context)).also {
+                _commentPulseEnabledFlow = it
+            }
+        }
+    }
+
+    fun isCommentPulseEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_COMMENT_PULSE_ENABLED, true)
+    }
+
+    fun setCommentPulseEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_COMMENT_PULSE_ENABLED, enabled).commit()
+        getCommentPulseEnabledFlow(context).value = enabled
+    }
+
+    private fun getBassHapticLevelFlow(context: Context): MutableStateFlow<Int> {
+        return _bassHapticLevelFlow ?: synchronized(this) {
+            _bassHapticLevelFlow ?: MutableStateFlow(getBassHapticLevel(context)).also {
+                _bassHapticLevelFlow = it
+            }
+        }
+    }
+
+    fun getBassHapticLevel(context: Context): Int {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getInt(KEY_BASS_HAPTIC_LEVEL, DEFAULT_BASS_HAPTIC_LEVEL)
+            .coerceIn(0, BASS_HAPTIC_LABELS.lastIndex)
+    }
+
+    fun setBassHapticLevel(context: Context, level: Int) {
+        val clamped = level.coerceIn(0, BASS_HAPTIC_LABELS.lastIndex)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putInt(KEY_BASS_HAPTIC_LEVEL, clamped).commit()
+        getBassHapticLevelFlow(context).value = clamped
+    }
+
+    private fun getVocalReactiveLyricsFlow(context: Context): MutableStateFlow<Boolean> {
+        return _vocalReactiveLyricsFlow ?: synchronized(this) {
+            _vocalReactiveLyricsFlow ?: MutableStateFlow(isVocalReactiveLyricsEnabled(context)).also {
+                _vocalReactiveLyricsFlow = it
+            }
+        }
+    }
+
+    fun isVocalReactiveLyricsEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_VOCAL_REACTIVE_LYRICS, true)
+    }
+
+    fun setVocalReactiveLyricsEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_VOCAL_REACTIVE_LYRICS, enabled).commit()
+        getVocalReactiveLyricsFlow(context).value = enabled
+    }
+
     fun reload(context: Context) {
         _stripTranslationFlow?.value = isStripTranslationEnabled(context)
         _stripLyricsScaleFlow?.value = getStripLyricsScale(context)
@@ -356,6 +424,9 @@ object CustomSettings {
         _bassStarSpeedLevelFlow?.value = getBassStarSpeedLevel(context)
         _bassSpectrumOffsetDpFlow?.value = getBassSpectrumOffsetDp(context)
         _melodyVariantFlow?.value = getMelodyVariant(context)
+        _commentPulseEnabledFlow?.value = isCommentPulseEnabled(context)
+        _bassHapticLevelFlow?.value = getBassHapticLevel(context)
+        _vocalReactiveLyricsFlow?.value = isVocalReactiveLyricsEnabled(context)
     }
 
     @Composable
@@ -466,6 +537,30 @@ object CustomSettings {
     fun rememberMelodyVariant(): Int {
         val context = LocalContext.current
         val flow = remember(context) { getMelodyVariantFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberCommentPulseEnabled(): Boolean {
+        val context = LocalContext.current
+        val flow = remember(context) { getCommentPulseEnabledFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberBassHapticLevel(): Int {
+        val context = LocalContext.current
+        val flow = remember(context) { getBassHapticLevelFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberVocalReactiveLyricsEnabled(): Boolean {
+        val context = LocalContext.current
+        val flow = remember(context) { getVocalReactiveLyricsFlow(context) }
         val state by flow.collectAsState()
         return state
     }

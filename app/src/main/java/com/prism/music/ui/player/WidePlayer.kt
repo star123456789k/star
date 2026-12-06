@@ -124,6 +124,8 @@ internal fun WidePlayerContent(
     reactiveStyle: com.prism.music.data.prefs.VisualizerStyle = com.prism.music.data.prefs.VisualizerStyle.OFF,
     reactiveAccent: Color = Color.White,
     reactiveAlbumTint: Color = reactiveAccent,
+    vocalEnergy: (() -> Float)? = null,
+    pulseMarks: List<Float> = emptyList(),
 ) {
     val c = LocalContainer.current
     val pc = c.player
@@ -136,7 +138,7 @@ internal fun WidePlayerContent(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             // What's on the player (1.8.0) hides parts here too.
             if (settings.shows(PlayerPart.PROGRESS)) {
-                PlayheadScrubber(position, pc.shownDuration) {
+                PlayheadScrubber(position, pc.shownDuration, pulseMarks = pulseMarks) {
                     if (!BestPartChip() && settings.showQuality) QualityLabel(Modifier.align(Alignment.Center), selected = pane == PlayerPane.STATS) {
                         onPane(if (pane == PlayerPane.STATS) PlayerPane.LYRICS else PlayerPane.STATS)
                     }
@@ -185,7 +187,7 @@ internal fun WidePlayerContent(
             Column(Modifier.fillMaxWidth().weight(1f).windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 32.dp, vertical = 8.dp)) {
                 PlayerCredits(song, onMore, onCollapse, onComments)
                 Spacer(Modifier.height(4.dp))
-                CurrentLyricStrip(lyricsState, isPlaying && !covered) { }
+                CurrentLyricStrip(lyricsState, isPlaying && !covered, vocalEnergy = vocalEnergy) { }
                 deck(true)
             }
         }
@@ -231,7 +233,7 @@ internal fun WidePlayerContent(
             Crossfade(pane, Modifier.weight(1f).fillMaxWidth(), animationSpec = tween(220), label = "pane") { p ->
                 when (p) {
                     PlayerPane.LYRICS -> Column(Modifier.fillMaxSize()) {
-                        LyricsPanel(lyricsState, isPlaying && !covered, controlsOpen = true, onRevealControls = {}, onHideControls = {}, modifier = Modifier.weight(1f).fillMaxWidth(), lyricsGround = false, onChangeSource = onLyricsSource)
+                        LyricsPanel(lyricsState, isPlaying && !covered, controlsOpen = true, onRevealControls = {}, onHideControls = {}, modifier = Modifier.weight(1f).fillMaxWidth(), lyricsGround = false, onChangeSource = onLyricsSource, vocalEnergy = vocalEnergy)
                         LyricsButtonsRow(song, lyricsState, onChangeSource = onLyricsSource, onNeedsDownload = onSingNeedsDownload, onAnalyze = onAnalyze)
                         Spacer(Modifier.height(10.dp))
                     }
@@ -258,6 +260,8 @@ private fun WideCover(
     reactiveStyle: com.prism.music.data.prefs.VisualizerStyle = com.prism.music.data.prefs.VisualizerStyle.OFF,
     reactiveAccent: Color = Color.White,
     reactiveAlbumTint: Color = reactiveAccent,
+    vocalEnergy: (() -> Float)? = null,
+    pulseMarks: List<Float> = emptyList(),
 ) {
     val c = LocalContainer.current
     val pc = c.player
@@ -327,13 +331,8 @@ private fun WideCover(
                         else -> settings.player.artCorners.dp.toPx()
                     }
                 }
-                val maxOutwardPx = with(density) {
-                    when {
-                        reactiveStyle == com.prism.music.data.prefs.VisualizerStyle.BASS -> 24.dp
-                        melodyClassic -> 18.dp
-                        else -> 48.dp
-                    }.toPx()
-                }
+                val melodyMaxOutwardPx = with(density) { (if (melodyClassic) 18.dp else 48.dp).toPx() }
+                val bassMaxOutwardPx = with(density) { 24.dp.toPx() }
                 ReactiveCoverAura(
                     state = reactiveState,
                     style = reactiveStyle,
@@ -341,7 +340,8 @@ private fun WideCover(
                     albumTint = reactiveAlbumTint,
                     round = isRoundCover,
                     cornerPx = cornerPx,
-                    maxOutwardPx = maxOutwardPx,
+                    maxOutwardPx = melodyMaxOutwardPx,
+                    bassMaxOutwardPx = bassMaxOutwardPx,
                     visibility = wideVis,
                     modifier = Modifier.matchParentSize(),
                 )

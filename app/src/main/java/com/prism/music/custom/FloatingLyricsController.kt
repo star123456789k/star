@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.PowerManager
@@ -14,7 +15,9 @@ import android.view.Gravity
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import androidx.media3.common.Player
+import androidx.palette.graphics.Palette
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -27,6 +30,8 @@ import com.prism.music.data.lyrics.LyricsTranslator
 import com.prism.music.data.model.Song
 import com.prism.music.data.model.hiRes
 import com.prism.music.playback.CarLyricsCard
+import com.prism.music.playback.ReactiveAudioEngine
+import com.prism.music.playback.ReactiveAudioFrame
 import com.prism.music.playback.toSong
 import com.prism.music.ui.player.defaultTranslateTarget
 import com.prism.music.ui.tv.TvDevice
@@ -71,11 +76,15 @@ class FloatingLyricsController(
     private var loadJob: Job? = null
     private var translateJob: Job? = null
     private var tickJob: Job? = null
+    private var audioJob: Job? = null
     private var pauseHideJob: Job? = null
 
     private var overlayView: FloatingLyricsOverlayView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var receiverRegistered = false
+    private var audioAcquired = false
+    private val audioFrame = ReactiveAudioFrame(ReactiveAudioEngine.BAND_COUNT)
+    private var currentAccentColor: Int = DEFAULT_ACCENT_COLOR
 
     private var config = FloatingLyricsSettings.get(context)
     private var appVisible = c.visible.value
@@ -174,6 +183,7 @@ class FloatingLyricsController(
         loadJob?.cancel()
         translateJob?.cancel()
         tickJob?.cancel()
+        stopAudioReactiveLoop()
         pauseHideJob?.cancel()
         unregisterScreenReceiver()
         detachOverlay()
@@ -216,9 +226,11 @@ class FloatingLyricsController(
         currentLyrics = null
         currentTranslation = null
         currentArtwork = null
+        currentAccentColor = DEFAULT_ACCENT_COLOR
 
         overlayView?.setSongMeta(song.title, song.artistText)
         overlayView?.setArtwork(null)
+        overlayView?.setAccentColor(currentAccentColor)
         overlayView?.updateLyric("♪ ${song.title}", song.artistText, isFallbackTitle = true)
 
         loadJob?.cancel()
@@ -244,6 +256,7 @@ class FloatingLyricsController(
         if (TvDevice.isTv(context)) return
         val playing = player.isPlaying || (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)
         overlayView?.setPlaying(playing)
+        syncAudioReactiveLoop()
 
         pauseHideJob?.cancel()
         if (playing) {
@@ -266,12 +279,15 @@ class FloatingLyricsController(
     private fun loadSongResources(song: Song) {
         loadJob?.cancel()
         loadJob = scope.launch(Dispatchers.Main) {
-            // 1. 앨범 아트 로드
+            // 1. 앨범 아트 로드 & 오디오 반응형 테두리 강조색 추출
             launch {
                 val bmp = withContext(Dispatchers.IO) { fetchArtwork(song.thumbnail) }
+                val accent = withContext(Dispatchers.Default) { extractAccentColor(bmp) }
                 if (currentSongId == song.id) {
                     currentArtwork = bmp
+                    currentAccentColor = accent
                     overlayView?.setArtwork(bmp)
+                    overlayView?.setAccentColor(accent)
                 }
             }
 
@@ -362,6 +378,7 @@ class FloatingLyricsController(
         if (!show) {
             tickJob?.cancel()
             tickJob = null
+            stopAudioReactiveLoop()
             detachOverlay()
             return
         }
@@ -378,6 +395,7 @@ class FloatingLyricsController(
         }
 
         startTickerIfNeeded()
+        syncAudioReactiveLoop()
         tickOnce()
     }
 
@@ -422,6 +440,7 @@ class FloatingLyricsController(
             view.updateLyric("♪ ${s.title}", s.artistText, isFallbackTitle = true)
         }
         view.setArtwork(currentArtwork)
+        view.setAccentColor(currentAccentColor)
         view.setPlaying(player.isPlaying)
 
         try {
@@ -520,6 +539,77 @@ class FloatingLyricsController(
         }
     }
 
+    private fun syncAudioReactiveLoop() {
+        val needAudio = overlayView != null &&
+            config.audioReactiveBorder &&
+            player.isPlaying &&
+            screenInteractive &&
+            currentSongId != null
+        if (!needAudio) {
+            stopAudioReactiveLoop()
+            return
+        }
+        if (!audioAcquired) {
+            ReactiveAudioEngine.acquire()
+            audioAcquired = true
+        }
+        if (audioJob?.isActive == true) return
+        audioJob = scope.launch(Dispatchers.Main) {
+            var smoothRms = 0f
+            var smoothBass = 0f
+            var smoothMid = 0f
+            while (isActive) {
+                val view = overlayView
+                val songId = currentSongId
+                if (view == null || songId == null || !config.audioReactiveBorder || !player.isPlaying) {
+                    break
+                }
+                val matched = ReactiveAudioEngine.sampleAt(player.currentPosition, songId.hashCode(), audioFrame)
+                if (!matched) audioFrame.decay(0.033f)
+
+                smoothRms += (audioFrame.rmsEnergy - smoothRms) * 0.25f
+                smoothBass += (audioFrame.bassImpact - smoothBass) * 0.42f
+                smoothMid += (audioFrame.midHighEnergy - smoothMid) * 0.30f
+
+                val bands = audioFrame.bands
+                val lowB = ((bands.getOrNull(2) ?: 0f) + (bands.getOrNull(5) ?: 0f)) * 0.5f
+                val midB = ((bands.getOrNull(14) ?: 0f) + (bands.getOrNull(18) ?: 0f)) * 0.5f
+                val highB = ((bands.getOrNull(26) ?: 0f) + (bands.getOrNull(31) ?: 0f)) * 0.5f
+
+                view.updateAudioPulse(smoothRms, smoothBass, smoothMid, lowB, midB, highB)
+                delay(33L)
+            }
+            stopAudioReactiveLoop()
+        }
+    }
+
+    private fun stopAudioReactiveLoop() {
+        audioJob?.cancel()
+        audioJob = null
+        if (audioAcquired) {
+            audioAcquired = false
+            ReactiveAudioEngine.release()
+        }
+        audioFrame.clear()
+        overlayView?.clearAudioPulse()
+    }
+
+    private fun extractAccentColor(bmp: Bitmap?): Int {
+        if (bmp == null || bmp.isRecycled) return DEFAULT_ACCENT_COLOR
+        return runCatching {
+            val palette = Palette.from(bmp).maximumColorCount(12).clearFilters().generate()
+            val rgb = palette.vibrantSwatch?.rgb
+                ?: palette.lightVibrantSwatch?.rgb
+                ?: palette.dominantSwatch?.rgb
+                ?: return@runCatching DEFAULT_ACCENT_COLOR
+            val hsl = FloatArray(3)
+            ColorUtils.colorToHSL(rgb, hsl)
+            hsl[1] = (hsl[1] * 1.18f).coerceIn(0.45f, 0.92f)
+            hsl[2] = hsl[2].coerceIn(0.56f, 0.78f)
+            ColorUtils.HSLToColor(hsl)
+        }.getOrDefault(DEFAULT_ACCENT_COLOR)
+    }
+
     private fun tickOnce() {
         val view = overlayView ?: return
         val song = currentSong ?: return
@@ -582,5 +672,6 @@ class FloatingLyricsController(
 
     companion object {
         private const val TAG = "FloatingLyrics"
+        private val DEFAULT_ACCENT_COLOR = Color.rgb(167, 139, 250)
     }
 }

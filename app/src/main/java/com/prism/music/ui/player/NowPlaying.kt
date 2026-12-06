@@ -799,8 +799,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
     }
     val roomyCover = settings.coverSize != com.prism.music.data.prefs.CoverSize.STANDARD
 
-    // ---------------------------------------------------------------- Reactive Visualizer (Off / 멜로디 / 베이스)
-    // Off, 시트 덮임, 가사/대기열/통계 열림(세로), 비디오 모드, 일시정지, Reduce motion, 백그라운드/화면 꺼짐 시 즉시 중단.
+    // ---------------------------------------------------------------- Reactive Visualizer (Off / 오토 / 멜로디 / 베이스) + 햅틱 + 보컬 연동
     val vizStyle = settings.visualizer
     val reactiveAccent = onDark(MaterialTheme.colorScheme.primary)
     val reactiveVisible = !covered && !videoMode && (wide || (!lyricsOpen && !queueOpen && !statsOpen))
@@ -808,6 +807,9 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
     val bassSpectrumOffsetDp = com.prism.music.custom.CustomSettings.rememberBassSpectrumOffsetDp()
     val melodyVariant = com.prism.music.custom.CustomSettings.rememberMelodyVariant()
     val melodyClassicBuild42 = melodyVariant == com.prism.music.custom.CustomSettings.MELODY_VARIANT_BUILD42
+    val bassHapticLevel = com.prism.music.custom.CustomSettings.rememberBassHapticLevel()
+    val vocalReactiveLyricsOn = com.prism.music.custom.CustomSettings.rememberVocalReactiveLyricsEnabled()
+    val commentPulseOn = com.prism.music.custom.CustomSettings.rememberCommentPulseEnabled()
     val reactiveState = rememberReactiveVisualizer(
         style = vizStyle,
         songId = song.id,
@@ -817,11 +819,51 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         bassStarSpeedMultiplier = com.prism.music.custom.CustomSettings.bassStarSpeedMultiplier(bassStarSpeedLevel),
         bassSpectrumOffsetDp = bassSpectrumOffsetDp,
         melodyClassicBuild42 = melodyClassicBuild42,
+        bassHapticLevel = bassHapticLevel,
     )
-    val reactiveAlbumColors = if (vizStyle == com.prism.music.data.prefs.VisualizerStyle.MELODY) {
+    // 비주얼라이저가 꺼져 있거나 가사 화면이 열려 있을 때도 보컬 연동 가사 및 저음 킥 햅틱을 끊김 없이 유지
+    val mainHandlesAudio = reactiveState != null && reactiveVisible
+    val auxVocalState = rememberReactiveVocalAndHapticState(
+        songId = song.id,
+        isPlaying = isPlaying,
+        active = !covered && !videoMode && !mainHandlesAudio,
+        enableVocal = vocalReactiveLyricsOn,
+        bassHapticLevel = if (mainHandlesAudio) 0 else bassHapticLevel,
+        reduceMotion = settings.reduceMotion,
+    )
+    val vocalEnergyReader: (() -> Float)? = remember(vocalReactiveLyricsOn, settings.reduceMotion, reactiveState, auxVocalState, mainHandlesAudio) {
+        if (!vocalReactiveLyricsOn || settings.reduceMotion) null
+        else ({
+            if (mainHandlesAudio && reactiveState != null) {
+                @Suppress("UNUSED_VARIABLE") val tick = reactiveState.frameTick.longValue
+                reactiveState.vocalEnergySmooth
+            } else if (auxVocalState != null) {
+                @Suppress("UNUSED_VARIABLE") val tick = auxVocalState.frameTick.longValue
+                auxVocalState.vocalEnergy
+            } else 0f
+        })
+    }
+    val reactiveAlbumColors = if (vizStyle == com.prism.music.data.prefs.VisualizerStyle.MELODY || vizStyle == com.prism.music.data.prefs.VisualizerStyle.AUTO) {
         rememberAlbumThreeColors(songArt, reactiveAccent)
     } else {
         remember(reactiveAccent) { AlbumThreeColors(reactiveAccent, reactiveAccent, reactiveAccent) }
+    }
+    // 유튜브 타임스탬프 명댓글 펄스 (한국어 자동 번역)
+    val pulseMoments = com.prism.music.custom.CustomCommentPulse.rememberPulseMoments(
+        song = song,
+        durationMs = pc.shownDuration,
+        enabled = commentPulseOn,
+    )
+    val pulseMarks = remember(pulseMoments, pc.shownDuration) {
+        val dur = pc.shownDuration
+        if (dur <= 0L || pulseMoments.isEmpty()) emptyList()
+        else pulseMoments.mapNotNull { m -> (m.timeMs.toFloat() / dur).takeIf { it in 0.01f..0.99f } }
+    }
+    val activeCommentPulse by remember(pulseMoments) {
+        derivedStateOf {
+            if (pulseMoments.isEmpty()) null
+            else com.prism.music.custom.CustomCommentPulse.activeMomentAt(pulseMoments, position.value)
+        }
     }
 
     // Only ever the song's album (tapping it opens the album); nothing for songs without one.
@@ -1173,6 +1215,8 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
             reactiveStyle = vizStyle,
             reactiveAccent = reactiveAccent,
             reactiveAlbumTint = reactiveAlbumColors.c0,
+            vocalEnergy = vocalEnergyReader,
+            pulseMarks = pulseMarks,
         ) else
         Column(Modifier.fillMaxSize().windowInsetsPadding(statusBarRoom()).navigationBarsPadding().then(skipGesture), horizontalAlignment = Alignment.CenterHorizontally) {
             // ------------------------------------------------ Handle + caption
@@ -1326,18 +1370,16 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                 }
                             }
                             val sideRoomDp = (PLAYER_GUTTER + (sleeveMaxWidth - artWidth) / 2f - 2.dp).coerceAtLeast(10.dp)
-                            val maxOutwardPx = with(density) {
-                                when {
-                                    vizStyle == com.prism.music.data.prefs.VisualizerStyle.BASS ->
-                                        minOf(28.dp, sideRoomDp).toPx()
-                                    melodyClassicBuild42 ->
-                                        // 빌드 42(클래식) 멜로디 모드: 간결하고 단정한 22dp 도달 폭
-                                        minOf(22.dp, sideRoomDp).toPx()
-                                    else ->
-                                        // 현재 멜로디 모드: 사각형 한계선에 갇히지 않고 크고 시원하게 넘실거리도록 넉넉한 도달 폭 부여
-                                        maxOf(54.dp, sideRoomDp * 2.1f).coerceAtMost(72.dp).toPx()
+                            val melodyMaxOutwardPx = with(density) {
+                                if (melodyClassicBuild42) {
+                                    // 간결한 클래식 멜로디 모드: 단정한 22dp 도달 폭
+                                    minOf(22.dp, sideRoomDp).toPx()
+                                } else {
+                                    // 와이드 오로라 멜로디 모드: 사각형 한계선에 갇히지 않는 넉넉한 도달 폭
+                                    maxOf(54.dp, sideRoomDp * 2.1f).coerceAtMost(72.dp).toPx()
                                 }
                             }
+                            val bassMaxOutwardPx = with(density) { minOf(28.dp, sideRoomDp).toPx() }
                             ReactiveCoverAura(
                                 state = reactiveState,
                                 style = vizStyle,
@@ -1345,7 +1387,8 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                 albumTint = reactiveAlbumColors.c0,
                                 round = isRoundCover,
                                 cornerPx = cornerPx,
-                                maxOutwardPx = maxOutwardPx,
+                                maxOutwardPx = melodyMaxOutwardPx,
+                                bassMaxOutwardPx = bassMaxOutwardPx,
                                 visibility = coverReactiveVis,
                                 modifier = Modifier.matchParentSize(),
                             )
@@ -1410,6 +1453,17 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                         playFlash?.let { flash ->
                             LaunchedEffect(flash) { delay(700); playFlash = null }
                             PlayFlashSign(flash, artShape, Modifier.matchParentSize())
+                        }
+                        // 앨범 커버 하단 모서리(제목·아티스트명 바로 위)에 뜨는 타임스탬프 명댓글 펄스 칩
+                        if (commentPulseOn && !collapsePastHalf && !heroMode && !coverAway && !videoMode && !lyricsOpen && !queueOpen && !statsOpen) {
+                            com.prism.music.custom.CommentPulseOverlayChip(
+                                moment = activeCommentPulse,
+                                accent = reactiveAccent,
+                                onClick = { showComments = true },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                            )
                         }
                     }
 
@@ -1603,6 +1657,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                             onHideControls = { if (!controlsStay) lyricsControlsOpen = false },
                             modifier = Modifier.fillMaxSize().padding(top = HEADER_HEIGHT).graphicsLayer { alpha = panelFade },
                             onChangeSource = { showProviders = true },
+                            vocalEnergy = vocalEnergyReader,
                         )
                     }
                     if (statsOpen && panelsSettled) {
@@ -1720,8 +1775,8 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                             val spacing = deckSpacing(parts, settings.shows(PlayerPart.VOLUME), small, tight = tightDeck)
                             spacing.parts.forEachIndexed { i, part ->
                                 when (part) {
-                                    com.prism.music.data.prefs.DeckPart.STRIP -> CurrentLyricStrip(lyricsState, isPlaying && !covered && !controlsGone, overScrubber = stripOverScrubber(spacing.parts, i), onClick = openLyrics)
-                                    com.prism.music.data.prefs.DeckPart.SCRUBBER -> PlayheadScrubber(position, pc.shownDuration) {
+                                    com.prism.music.data.prefs.DeckPart.STRIP -> CurrentLyricStrip(lyricsState, isPlaying && !covered && !controlsGone, overScrubber = stripOverScrubber(spacing.parts, i), vocalEnergy = vocalEnergyReader, onClick = openLyrics)
+                                    com.prism.music.data.prefs.DeckPart.SCRUBBER -> PlayheadScrubber(position, pc.shownDuration, pulseMarks = pulseMarks) {
                                         // Settings → Player → "Stream quality" hides it (the full stats stay in the ⋯ menu).
                                         // In a song's opening seconds the middle offers its best part instead, while it's still ahead.
                                         // Q0 (1.8.8.5): nothing during a skip-blend; until the hand-over the stream is still the old song's.

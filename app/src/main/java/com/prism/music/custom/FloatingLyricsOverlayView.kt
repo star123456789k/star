@@ -6,11 +6,15 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import androidx.core.graphics.ColorUtils
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
@@ -66,6 +70,23 @@ class FloatingLyricsOverlayView(
 
     private val islandBg = GradientDrawable()
     private val artBg = GradientDrawable()
+
+    // 실시간 오디오 호흡 테두리 렌더링 리소스 (사전 할당, GC 0)
+    private val rimPath = Path()
+    private val rimRect = RectF()
+    private val rimRadii = FloatArray(8)
+    private val rimMatrix = Matrix()
+    private val rimGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val rimStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private var rimShader: SweepGradient? = null
+    private var rimShaderW = -1f
+    private var rimShaderH = -1f
+    private var rimShaderAccent = 0
+    private var accentColorInt: Int = Color.rgb(167, 139, 250)
+    private var audioRms: Float = 0f
+    private var audioBass: Float = 0f
+    private var audioMidHigh: Float = 0f
+    private var rimAngleDeg: Float = 0f
 
     private var currentConfig = FloatingLyricsConfig()
     private var topCutoutClearancePx = 0
@@ -403,10 +424,97 @@ class FloatingLyricsOverlayView(
         playingState = isPlaying
         playPauseBtn.text = if (isPlaying) "⏸" else "▶"
         waveView.setAnimating(isPlaying)
+        if (!isPlaying) {
+            clearAudioPulse()
+        }
         islandContainer.animate()
             .alpha(if (isPlaying) 1f else 0.78f)
             .setDuration(200L)
             .start()
+    }
+
+    fun setAccentColor(colorInt: Int) {
+        accentColorInt = colorInt
+        rimShaderAccent = 0
+        waveView.setAccentColor(colorInt)
+        invalidate()
+    }
+
+    fun updateAudioPulse(rms: Float, bass: Float, midHigh: Float, lowBand: Float, midBand: Float, highBand: Float) {
+        if (!currentConfig.audioReactiveBorder) return
+        audioRms = rms.coerceIn(0f, 1f)
+        audioBass = bass.coerceIn(0f, 1f)
+        audioMidHigh = midHigh.coerceIn(0f, 1f)
+        rimAngleDeg = (rimAngleDeg + 2.0f + audioRms * 3.2f + audioBass * 4.6f) % 360f
+        waveView.updateLiveBands(lowBand, midBand, highBand)
+        invalidate()
+    }
+
+    fun clearAudioPulse() {
+        audioRms = 0f
+        audioBass = 0f
+        audioMidHigh = 0f
+        waveView.clearLiveBands()
+        invalidate()
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (!currentConfig.audioReactiveBorder) return
+        val energy = (audioRms * 0.55f + audioBass * 0.75f + audioMidHigh * 0.25f).coerceIn(0f, 1f)
+        if (!playingState && energy <= 0.01f) return
+
+        val cw = islandContainer.width.toFloat()
+        val ch = islandContainer.height.toFloat()
+        if (cw <= 4f || ch <= 4f) return
+
+        val left = islandContainer.left.toFloat() + islandContainer.translationX
+        val top = islandContainer.top.toFloat() + islandContainer.translationY
+        val inset = 0.85f * density
+        rimRect.set(left + inset, top + inset, left + cw - inset, top + ch - inset)
+
+        val s = currentConfig.scale.coerceIn(FloatingLyricsConfig.SCALE_RANGE)
+        val bottomR = (22f * s * density - inset).coerceAtLeast(0f)
+        val topR = if (currentConfig.style == FloatingIslandStyle.NOTCH_CONNECTED) 0f else (24f * s * density - inset).coerceAtLeast(0f)
+        rimRadii[0] = topR; rimRadii[1] = topR; rimRadii[2] = topR; rimRadii[3] = topR
+        rimRadii[4] = bottomR; rimRadii[5] = bottomR; rimRadii[6] = bottomR; rimRadii[7] = bottomR
+
+        rimPath.rewind()
+        rimPath.addRoundRect(rimRect, rimRadii, Path.Direction.CW)
+
+        val cx = rimRect.centerX()
+        val cy = rimRect.centerY()
+        if (rimShader == null || rimShaderW != cw || rimShaderH != ch || rimShaderAccent != accentColorInt) {
+            rimShaderW = cw
+            rimShaderH = ch
+            rimShaderAccent = accentColorInt
+            val bright = ColorUtils.blendARGB(accentColorInt, Color.WHITE, 0.45f)
+            val soft = ColorUtils.setAlphaComponent(accentColorInt, 110)
+            val dim = ColorUtils.setAlphaComponent(accentColorInt, 38)
+            rimShader = SweepGradient(
+                cx,
+                cy,
+                intArrayOf(dim, soft, bright, accentColorInt, soft, dim),
+                floatArrayOf(0f, 0.18f, 0.42f, 0.58f, 0.82f, 1f),
+            )
+        }
+
+        rimMatrix.reset()
+        rimMatrix.setRotate(rimAngleDeg, cx, cy)
+        rimShader?.setLocalMatrix(rimMatrix)
+
+        val glowAlpha = ((0.16f + audioRms * 0.22f + audioBass * 0.26f) * 255f).roundToInt().coerceIn(28, 175)
+        val strokeAlpha = ((0.40f + audioRms * 0.26f + audioBass * 0.30f) * 255f).roundToInt().coerceIn(85, 245)
+
+        rimGlowPaint.shader = rimShader
+        rimGlowPaint.alpha = glowAlpha
+        rimGlowPaint.strokeWidth = (2.3f + audioBass * 2.1f) * density
+        canvas.drawPath(rimPath, rimGlowPaint)
+
+        rimStrokePaint.shader = rimShader
+        rimStrokePaint.alpha = strokeAlpha
+        rimStrokePaint.strokeWidth = (1.0f + audioBass * 0.65f) * density
+        canvas.drawPath(rimPath, rimStrokePaint)
     }
 
     fun updateLyric(primary: String, secondary: String?, isFallbackTitle: Boolean = false) {
@@ -482,7 +590,7 @@ class FloatingLyricsOverlayView(
     }
 
     /**
-     * 다이나믹 아일랜드 우측 3막대 미니 오디오 파형 뷰
+     * 다이나믹 아일랜드 우측 3막대 미니 오디오 파형 뷰 (실시간 저·중·고역 FFT 밴드 우선, 미사용 시 부드러운 사인파 폴백)
      */
     private class IslandWaveView(context: Context) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -490,9 +598,31 @@ class FloatingLyricsOverlayView(
             style = Paint.Style.FILL
         }
         private val rect = RectF()
+        private var accentColor = Color.rgb(167, 139, 250)
         private var phase = 0f
         private var animating = false
         private var animator: ValueAnimator? = null
+        private var liveMode = false
+        private val liveBands = FloatArray(3)
+
+        fun setAccentColor(colorInt: Int) {
+            accentColor = colorInt
+            invalidate()
+        }
+
+        fun updateLiveBands(low: Float, mid: Float, high: Float) {
+            liveMode = true
+            liveBands[0] = (liveBands[0] + (low.coerceIn(0f, 1f) - liveBands[0]) * 0.42f)
+            liveBands[1] = (liveBands[1] + (mid.coerceIn(0f, 1f) - liveBands[1]) * 0.42f)
+            liveBands[2] = (liveBands[2] + (high.coerceIn(0f, 1f) - liveBands[2]) * 0.42f)
+            invalidate()
+        }
+
+        fun clearLiveBands() {
+            liveMode = false
+            liveBands.fill(0f)
+            invalidate()
+        }
 
         fun setAnimating(active: Boolean) {
             if (animating == active) return
@@ -505,13 +635,15 @@ class FloatingLyricsOverlayView(
                     interpolator = LinearInterpolator()
                     addUpdateListener {
                         phase = it.animatedValue as Float
-                        invalidate()
+                        if (!liveMode) invalidate()
                     }
                     start()
                 }
             } else {
                 animator?.cancel()
                 animator = null
+                liveMode = false
+                liveBands.fill(0f)
                 invalidate()
             }
         }
@@ -532,14 +664,20 @@ class FloatingLyricsOverlayView(
             val gap = w * 0.14f
             val barW = (w - gap * (barCount - 1)) / barCount
             val radius = barW / 2f
-            paint.color = if (animating) Color.argb(240, 178, 152, 255) else Color.argb(120, 255, 255, 255)
+            paint.color = if (animating) {
+                ColorUtils.setAlphaComponent(accentColor, 240)
+            } else {
+                Color.argb(120, 255, 255, 255)
+            }
 
             for (i in 0 until barCount) {
-                val frac = if (animating) {
-                    val wave = (sin(phase.toDouble() + i * 1.45) + 1.0) / 2.0
-                    (0.28 + wave * 0.72).toFloat()
-                } else {
-                    if (i == 1) 0.45f else 0.28f
+                val frac = when {
+                    animating && liveMode -> (0.22f + liveBands[i] * 0.78f).coerceIn(0.22f, 1f)
+                    animating -> {
+                        val wave = (sin(phase.toDouble() + i * 1.45) + 1.0) / 2.0
+                        (0.28 + wave * 0.72).toFloat()
+                    }
+                    else -> if (i == 1) 0.45f else 0.28f
                 }
                 val barH = (h * frac).coerceAtLeast(barW)
                 val left = i * (barW + gap)

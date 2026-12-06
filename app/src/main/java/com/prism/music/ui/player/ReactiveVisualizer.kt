@@ -193,8 +193,28 @@ internal class ReactiveVisualizerState {
     /** 베이스 모드 스펙트럼 기준선 오프셋 (-16dp 표지 안쪽 매립 ~ +16dp 바깥쪽 돌출). */
     @Volatile var bassSpectrumOffsetDp: Float = 0f
 
-    /** 멜로디 모드 스타일 전환 (false: 현재 와이드·풍성함 / true: 빌드 42 간결 클래식). */
+    /** 멜로디 모드 스타일 전환 (false: 와이드 오로라 / true: 간결한 클래식). */
     @Volatile var melodyClassicBuild42: Boolean = false
+
+    /** 저음 킥 연동 촉각 햅틱 강도 (0: 끄기, 1: 미세, 2: 보통, 3: 강함). */
+    @Volatile var bassHapticLevel: Int = 0
+
+    /** 오토 씬 크로스페이드 진행도 (0f: 멜로디 ↔ 1f: 베이스). */
+    var sceneBlend: Float = 0f
+
+    /** 오토 씬 전환 순간 퍼지는 프리즘 광채 링 강도 (1f -> 0f, ~0.75초). */
+    var transitionShimmer: Float = 0f
+
+    // 오토 씬 실시간 오디오 분류기 상태 (GC 0)
+    private var autoKickDensity: Float = 0f
+    private var autoBassAvg: Float = 0f
+    private var autoMidHighAvg: Float = 0f
+    private var autoRmsAvg: Float = 0f
+    private var autoTargetBass: Boolean = false
+    private var autoDwellSec: Float = 0f
+
+    // 보컬 성량 연동 가사 타이포용 부드러운 에너지 (0f..1f)
+    var vocalEnergySmooth: Float = 0f
 
     // 공통 시간·페이즈
     var auroraTimeSec: Float = 0f
@@ -292,9 +312,24 @@ internal class ReactiveVisualizerState {
         return p * p * (3f - 2f * p)
     }
 
+    /** 오토 씬 크로스페이드용 Smoothstep 곡선 (0f: 멜로디 ↔ 1f: 베이스). */
+    fun smoothSceneBlend(): Float {
+        val b = sceneBlend.coerceIn(0f, 1f)
+        return b * b * (3f - 2f * b)
+    }
+
     fun resetToRest() {
         frame.clear()
         presence = 0f
+        sceneBlend = 0f
+        transitionShimmer = 0f
+        autoKickDensity = 0f
+        autoBassAvg = 0f
+        autoMidHighAvg = 0f
+        autoRmsAvg = 0f
+        autoTargetBass = false
+        autoDwellSec = 0f
+        vocalEnergySmooth = 0f
         melodyBreath = 0f
         melodyHaloRms = 0f
         melodyShimmer = 0f
@@ -315,7 +350,7 @@ internal class ReactiveVisualizerState {
         frameTick.longValue++
     }
 
-    fun stepPhysics(dtSec: Float, style: VisualizerStyle, playing: Boolean) {
+    fun stepPhysics(dtSec: Float, style: VisualizerStyle, playing: Boolean, haptics: BassHapticEngine? = null) {
         val dt = dtSec.coerceIn(0.001f, 0.05f)
 
         presence = if (playing) {
@@ -329,95 +364,75 @@ internal class ReactiveVisualizerState {
         val midHigh = frame.midHighEnergy * pEase
         val rms = frame.rmsEnergy * pEase
 
+        // 보컬 성량 연동 에너지 (가사 스트립 공유용)
+        val vocalTarget = (midHigh * 0.72f + rms * 0.28f).coerceIn(0f, 1f)
+        val vocalAlpha = 1f - exp((-dt / 0.110f).toDouble()).toFloat()
+        vocalEnergySmooth += (vocalTarget - vocalEnergySmooth) * vocalAlpha
+
+        // 저음 킥 촉각 햅틱 (설정에서 켰을 때만 동작, 0=끄기)
+        haptics?.step(frame.bassImpact, bassHapticLevel, playing)
+
         when (style) {
             VisualizerStyle.MELODY -> {
-                val breathAlpha = 1f - exp((-dt / 0.060f).toDouble()).toFloat()
-                melodyBreath += (bass - melodyBreath) * breathAlpha
-                val rmsAlpha = 1f - exp((-dt / 0.20f).toDouble()).toFloat()
-                melodyHaloRms += (rms - melodyHaloRms) * rmsAlpha
-                val shimmerAlpha = 1f - exp((-dt / 0.070f).toDouble()).toFloat()
-                melodyShimmer += (midHigh - melodyShimmer) * shimmerAlpha
-
-                if (melodyClassicBuild42) {
-                    auroraTimeSec += dt * (0.72f + rms * 0.42f) * (0.25f + 0.75f * pEase)
-                    silkPhase += dt * (1.05f + midHigh * 1.90f + bass * 0.50f) * (0.20f + 0.80f * pEase)
-                    for (b in classicBokeh) {
-                        b.y -= b.speedY * dt * (0.58f + rms * 0.65f) * (0.25f + 0.75f * pEase)
-                        if (b.y < -0.06f) b.y = 1.06f
-                    }
-                } else {
-                    auroraTimeSec += dt * (0.85f + rms * 0.55f) * (0.25f + 0.75f * pEase)
-                    silkPhase += dt * (1.35f + midHigh * 2.20f + bass * 0.65f) * (0.20f + 0.80f * pEase)
-                    for (b in bokeh) {
-                        b.y -= b.speedY * dt * (0.65f + rms * 0.80f + (if (b.isSpark) midHigh * 0.45f else 0f)) * (0.25f + 0.75f * pEase)
-                        if (b.y < -0.06f) b.y = 1.06f
-                    }
-                }
-
-                kickImpulse = 0f
-                shakeXDp = 0f
-                shakeYDp = 0f
-                rotationDeg = 0f
-                chromaPx = 0f
-                bassBounce = 0f
-                bassBackdropPulse = 0f
+                sceneBlend = 0f
+                transitionShimmer = 0f
+                stepMelodyPhysics(dt, pEase, bass, midHigh, rms)
+                clearBassMotion()
             }
 
             VisualizerStyle.BASS -> {
+                sceneBlend = 1f
+                transitionShimmer = 0f
                 auroraTimeSec += dt * (0.85f + rms * 0.45f) * (0.20f + 0.80f * pEase)
+                stepBassPhysics(dt, pEase, bass, midHigh, rms, playing)
+            }
 
-                val targetBounce = bass.pow(1.8f)
-                val bounceAlpha = if (targetBounce >= bassBounce) 1f else 1f - exp((-dt / 0.070f).toDouble()).toFloat()
-                bassBounce += (targetBounce - bassBounce) * bounceAlpha
+            VisualizerStyle.AUTO -> {
+                // 최근 2~2.5초 구간 오디오 특성(킥 밀도, 저음 우세도, 전체 성량)으로 씬 자동 분류
+                val slowAlpha = 1f - exp((-dt / 1.90f).toDouble()).toFloat()
+                autoBassAvg += (bass - autoBassAvg) * slowAlpha
+                autoMidHighAvg += (midHigh - autoMidHighAvg) * slowAlpha
+                autoRmsAvg += (rms - autoRmsAvg) * slowAlpha
 
-                val targetPulse = bass.pow(1.35f)
-                val pulseAlpha = 1f - exp((-dt / (if (targetPulse > bassBackdropPulse) 0.070f else 0.20f)).toDouble()).toFloat()
-                bassBackdropPulse += (targetPulse - bassBackdropPulse) * pulseAlpha
+                val kickHit = playing && bass >= 0.50f && (prevBass < 0.48f || bass - prevBass >= 0.16f)
+                val kickDecay = exp((-dt / 2.20f).toDouble()).toFloat()
+                autoKickDensity = (autoKickDensity * kickDecay + if (kickHit) 0.36f else 0f).coerceIn(0f, 1.25f)
 
-                val rmsAlpha = 1f - exp((-dt / 0.22f).toDouble()).toFloat()
-                bassRmsSmooth += (rms - bassRmsSmooth) * rmsAlpha
+                val bassDominance = (autoBassAvg / (autoMidHighAvg * 0.62f + 0.18f)).coerceIn(0f, 1.5f)
+                val bassScore = (autoKickDensity * 0.46f + autoBassAvg * 0.32f + bassDominance * 0.20f + autoRmsAvg * 0.14f)
+                    .coerceIn(0f, 1.3f)
 
-                kickCooldownSec = (kickCooldownSec - dt).coerceAtLeast(0f)
-                val isHardKick = playing && bass >= HARD_KICK_THRESHOLD && (prevBass < HARD_KICK_THRESHOLD || kickCooldownSec <= 0f)
-                if (isHardKick) {
-                    val over = ((bass - HARD_KICK_THRESHOLD) / (1f - HARD_KICK_THRESHOLD)).coerceIn(0f, 1f)
-                    kickImpulse = (0.72f + 0.28f * over).coerceAtLeast(kickImpulse)
-                    kickDir = -kickDir
-                    kickAngle += 2.39996f
-                    kickCooldownSec = 0.115f
+                if (playing) autoDwellSec += dt
+                val enterBass = !autoTargetBass && autoDwellSec >= 2.5f && (bassScore >= 0.54f || (bass >= 0.78f && autoRmsAvg >= 0.40f))
+                val returnMelody = autoTargetBass && autoDwellSec >= 2.9f && bassScore <= 0.34f
+                if (enterBass) {
+                    autoTargetBass = true
+                    autoDwellSec = 0f
+                    transitionShimmer = 1f
+                } else if (returnMelody) {
+                    autoTargetBass = false
+                    autoDwellSec = 0f
+                    transitionShimmer = 1f
                 }
 
-                if (kickImpulse > 0.008f) {
-                    kickImpulse *= exp((-dt / 0.032f).toDouble()).toFloat()
-                    val osc = sin(kickImpulse * 14f)
-                    shakeXDp = 2.5f * kickImpulse * kickDir * cos(kickAngle)
-                    shakeYDp = 2.1f * kickImpulse * sin(kickAngle) * (0.6f + 0.4f * osc)
-                    rotationDeg = 0.78f * kickImpulse * kickDir
-                    chromaPx = 1.75f * kickImpulse
+                // 1.25초에 걸쳐 부드럽게 멜로디 ↔ 베이스 크로스페이드
+                val targetBlend = if (autoTargetBass) 1f else 0f
+                sceneBlend = if (targetBlend > sceneBlend) {
+                    (sceneBlend + dt / 1.25f).coerceAtMost(1f)
                 } else {
-                    kickImpulse = 0f
-                    shakeXDp = 0f
-                    shakeYDp = 0f
-                    rotationDeg = 0f
-                    chromaPx = 0f
+                    (sceneBlend - dt / 1.25f).coerceAtLeast(0f)
                 }
+                transitionShimmer = (transitionShimmer - dt / 0.75f).coerceAtLeast(0f)
 
-                // 통짜 연속 스펙트럼(최소 높이 0dp로 표지에 완벽 밀착) 갱신
-                updateSolidBassWave(dt, pEase, bass, midHigh)
-
-                // 우주 여행 흰색 빛 파티클(3D 원근 워프) — 사용자 선택 속도 배율 적용!
-                val speedMul = bassStarSpeedMultiplier.coerceIn(0.25f, 3.0f)
-                val warpSpeed = (0.20f + bassBounce * 0.96f + rms * 0.28f) * speedMul * (0.15f + 0.85f * pEase)
-                for (star in warpStars) {
-                    star.prevZ = star.z
-                    star.z -= warpSpeed * dt * (0.72f + 0.56f * star.sizeScale)
-                    if (star.z <= 0.055f) {
-                        starRecycleCounter++
-                        star.z = 0.96f + ((starRecycleCounter * 0.137f) % 0.06f)
-                        star.prevZ = star.z
-                        star.angle = ((star.angle + 2.3999632f + starRecycleCounter * 0.07f) % (2.0 * PI).toFloat())
-                        star.radialSpread = 0.32f + (((starRecycleCounter * 0.618034f) % 1f) * 1.24f)
-                    }
+                if (sceneBlend < 0.995f) {
+                    stepMelodyPhysics(dt, pEase, bass, midHigh, rms)
+                } else {
+                    auroraTimeSec += dt * (0.85f + rms * 0.45f) * (0.20f + 0.80f * pEase)
+                }
+                if (sceneBlend > 0.005f) {
+                    stepBassPhysics(dt, pEase, bass, midHigh, rms, playing)
+                } else {
+                    clearBassMotion()
                 }
             }
 
@@ -426,6 +441,97 @@ internal class ReactiveVisualizerState {
 
         prevBass = bass
         frameTick.longValue++
+    }
+
+    private fun clearBassMotion() {
+        kickImpulse = 0f
+        shakeXDp = 0f
+        shakeYDp = 0f
+        rotationDeg = 0f
+        chromaPx = 0f
+        bassBounce = 0f
+        bassBackdropPulse = 0f
+    }
+
+    private fun stepMelodyPhysics(dt: Float, pEase: Float, bass: Float, midHigh: Float, rms: Float) {
+        val breathAlpha = 1f - exp((-dt / 0.060f).toDouble()).toFloat()
+        melodyBreath += (bass - melodyBreath) * breathAlpha
+        val rmsAlpha = 1f - exp((-dt / 0.20f).toDouble()).toFloat()
+        melodyHaloRms += (rms - melodyHaloRms) * rmsAlpha
+        val shimmerAlpha = 1f - exp((-dt / 0.070f).toDouble()).toFloat()
+        melodyShimmer += (midHigh - melodyShimmer) * shimmerAlpha
+
+        if (melodyClassicBuild42) {
+            auroraTimeSec += dt * (0.72f + rms * 0.42f) * (0.25f + 0.75f * pEase)
+            silkPhase += dt * (1.05f + midHigh * 1.90f + bass * 0.50f) * (0.20f + 0.80f * pEase)
+            for (b in classicBokeh) {
+                b.y -= b.speedY * dt * (0.58f + rms * 0.65f) * (0.25f + 0.75f * pEase)
+                if (b.y < -0.06f) b.y = 1.06f
+            }
+        } else {
+            auroraTimeSec += dt * (0.85f + rms * 0.55f) * (0.25f + 0.75f * pEase)
+            silkPhase += dt * (1.35f + midHigh * 2.20f + bass * 0.65f) * (0.20f + 0.80f * pEase)
+            for (b in bokeh) {
+                b.y -= b.speedY * dt * (0.65f + rms * 0.80f + (if (b.isSpark) midHigh * 0.45f else 0f)) * (0.25f + 0.75f * pEase)
+                if (b.y < -0.06f) b.y = 1.06f
+            }
+        }
+    }
+
+    private fun stepBassPhysics(dt: Float, pEase: Float, bass: Float, midHigh: Float, rms: Float, playing: Boolean) {
+        val targetBounce = bass.pow(1.8f)
+        val bounceAlpha = if (targetBounce >= bassBounce) 1f else 1f - exp((-dt / 0.070f).toDouble()).toFloat()
+        bassBounce += (targetBounce - bassBounce) * bounceAlpha
+
+        val targetPulse = bass.pow(1.35f)
+        val pulseAlpha = 1f - exp((-dt / (if (targetPulse > bassBackdropPulse) 0.070f else 0.20f)).toDouble()).toFloat()
+        bassBackdropPulse += (targetPulse - bassBackdropPulse) * pulseAlpha
+
+        val rmsAlpha = 1f - exp((-dt / 0.22f).toDouble()).toFloat()
+        bassRmsSmooth += (rms - bassRmsSmooth) * rmsAlpha
+
+        kickCooldownSec = (kickCooldownSec - dt).coerceAtLeast(0f)
+        val isHardKick = playing && bass >= HARD_KICK_THRESHOLD && (prevBass < HARD_KICK_THRESHOLD || kickCooldownSec <= 0f)
+        if (isHardKick) {
+            val over = ((bass - HARD_KICK_THRESHOLD) / (1f - HARD_KICK_THRESHOLD)).coerceIn(0f, 1f)
+            kickImpulse = (0.72f + 0.28f * over).coerceAtLeast(kickImpulse)
+            kickDir = -kickDir
+            kickAngle += 2.39996f
+            kickCooldownSec = 0.115f
+        }
+
+        if (kickImpulse > 0.008f) {
+            kickImpulse *= exp((-dt / 0.032f).toDouble()).toFloat()
+            val osc = sin(kickImpulse * 14f)
+            shakeXDp = 2.5f * kickImpulse * kickDir * cos(kickAngle)
+            shakeYDp = 2.1f * kickImpulse * sin(kickAngle) * (0.6f + 0.4f * osc)
+            rotationDeg = 0.78f * kickImpulse * kickDir
+            chromaPx = 1.75f * kickImpulse
+        } else {
+            kickImpulse = 0f
+            shakeXDp = 0f
+            shakeYDp = 0f
+            rotationDeg = 0f
+            chromaPx = 0f
+        }
+
+        // 통짜 연속 스펙트럼 갱신
+        updateSolidBassWave(dt, pEase, bass, midHigh)
+
+        // 우주 여행 흰색 빛 파티클(3D 원근 워프) — 사용자 선택 속도 배율 적용
+        val speedMul = bassStarSpeedMultiplier.coerceIn(0.25f, 3.0f)
+        val warpSpeed = (0.20f + bassBounce * 0.96f + rms * 0.28f) * speedMul * (0.15f + 0.85f * pEase)
+        for (star in warpStars) {
+            star.prevZ = star.z
+            star.z -= warpSpeed * dt * (0.72f + 0.56f * star.sizeScale)
+            if (star.z <= 0.055f) {
+                starRecycleCounter++
+                star.z = 0.96f + ((starRecycleCounter * 0.137f) % 0.06f)
+                star.prevZ = star.z
+                star.angle = ((star.angle + 2.3999632f + starRecycleCounter * 0.07f) % (2.0 * PI).toFloat())
+                star.radialSpread = 0.32f + (((starRecycleCounter * 0.618034f) % 1f) * 1.24f)
+            }
+        }
     }
 
     /**
@@ -540,9 +646,11 @@ internal fun rememberReactiveVisualizer(
     bassStarSpeedMultiplier: Float = 1.0f,
     bassSpectrumOffsetDp: Float = 0f,
     melodyClassicBuild42: Boolean = false,
+    bassHapticLevel: Int = 0,
 ): ReactiveVisualizerState? {
     if (style == VisualizerStyle.OFF || reduceMotion) return null
 
+    val context = LocalContext.current
     val pc = LocalContainer.current.player
     val view = LocalView.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -561,21 +669,30 @@ internal fun rememberReactiveVisualizer(
     val renderEligible = visible && lifecycleStarted
     val audioActive = renderEligible && isPlaying
     val state = remember { ReactiveVisualizerState() }
+    val hapticEngine = remember(context) { BassHapticEngine(context.applicationContext) }
     state.bassStarSpeedMultiplier = bassStarSpeedMultiplier
     state.bassSpectrumOffsetDp = bassSpectrumOffsetDp
     state.melodyClassicBuild42 = melodyClassicBuild42
+    state.bassHapticLevel = bassHapticLevel
 
     DisposableEffect(audioActive) {
         if (audioActive) {
             ReactiveAudioEngine.acquire()
-            onDispose { ReactiveAudioEngine.release() }
+            onDispose {
+                hapticEngine.reset()
+                ReactiveAudioEngine.release()
+            }
         } else {
+            hapticEngine.reset()
             onDispose { }
         }
     }
 
     DisposableEffect(renderEligible) {
-        if (!renderEligible) state.resetToRest()
+        if (!renderEligible) {
+            hapticEngine.reset()
+            state.resetToRest()
+        }
         onDispose { }
     }
 
@@ -633,7 +750,7 @@ internal fun rememberReactiveVisualizer(
                 } else {
                     state.frame.decay(dtSec * 1.15f)
                 }
-                state.stepPhysics(dtSec, style, playing = isPlaying)
+                state.stepPhysics(dtSec, style, playing = isPlaying, haptics = hapticEngine)
 
                 if (!isPlaying && state.presence <= 0.004f && state.frame.isNearZero()) {
                     state.resetToRest()
@@ -645,6 +762,116 @@ internal fun rememberReactiveVisualizer(
     }
 
     return state
+}
+
+/**
+ * 비주얼라이저가 꺼져 있거나 가사 화면이 열려 있을 때도 보컬 성량 연동 가사 타이포와
+ * 저음 킥 촉각 햅틱을 제로 리컴포지션으로 구동하는 경량 오디오 팔로워.
+ */
+internal class ReactiveVocalState {
+    val frameTick = mutableLongStateOf(0L)
+    var vocalEnergy: Float = 0f
+    var rmsEnergy: Float = 0f
+}
+
+@Composable
+internal fun rememberReactiveVocalAndHapticState(
+    songId: String,
+    isPlaying: Boolean,
+    active: Boolean,
+    enableVocal: Boolean,
+    bassHapticLevel: Int,
+    reduceMotion: Boolean,
+): ReactiveVocalState? {
+    val needVocal = enableVocal && !reduceMotion
+    val needHaptic = bassHapticLevel > 0
+    if (!needVocal && !needHaptic) return null
+
+    val context = LocalContext.current
+    val pc = LocalContainer.current.player
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+
+    var lifecycleStarted by remember(lifecycle) {
+        mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, _ ->
+            lifecycleStarted = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+
+    val running = active && isPlaying && lifecycleStarted
+    val state = remember { ReactiveVocalState() }
+    val frame = remember { ReactiveAudioFrame(ReactiveAudioEngine.BAND_COUNT) }
+    val hapticEngine = remember(context) { BassHapticEngine(context.applicationContext) }
+
+    DisposableEffect(running) {
+        if (running) {
+            ReactiveAudioEngine.acquire()
+            onDispose {
+                hapticEngine.reset()
+                ReactiveAudioEngine.release()
+            }
+        } else {
+            hapticEngine.reset()
+            onDispose { }
+        }
+    }
+
+    val jumps by pc.jumps.collectAsState()
+    LaunchedEffect(running, songId, jumps, bassHapticLevel, needVocal) {
+        if (!running) {
+            state.vocalEnergy = 0f
+            state.rmsEnergy = 0f
+            state.frameTick.longValue++
+            return@LaunchedEffect
+        }
+        val mediaIdHash = songId.hashCode()
+        var shownPosMs = pc.position.toDouble()
+        var lastNanos = -1L
+
+        while (true) {
+            withFrameNanos { nowNanos ->
+                val actualPosMs = pc.position
+                val player = pc.player
+                val dtSec: Float
+                if (lastNanos < 0L) {
+                    shownPosMs = actualPosMs.toDouble()
+                    dtSec = 1f / 60f
+                } else {
+                    val dtMs = ((nowNanos - lastNanos) / 1_000_000.0).coerceIn(0.5, 50.0)
+                    dtSec = (dtMs / 1000.0).toFloat()
+                    if (player?.isPlaying == true) {
+                        val speed = player.playbackParameters.speed.coerceIn(0.25f, 4f)
+                        shownPosMs += dtMs * speed
+                        val err = actualPosMs - shownPosMs
+                        shownPosMs = if (abs(err) > 250.0) actualPosMs.toDouble() else shownPosMs + err * 0.06
+                    } else {
+                        shownPosMs = actualPosMs.toDouble()
+                    }
+                }
+                lastNanos = nowNanos
+
+                val matched = ReactiveAudioEngine.sampleAt(shownPosMs.toLong(), mediaIdHash, frame)
+                if (!matched) frame.decay(dtSec)
+
+                if (needHaptic) {
+                    hapticEngine.step(frame.bassImpact, bassHapticLevel, playing = true)
+                }
+                if (needVocal) {
+                    val targetV = (frame.midHighEnergy * 0.74f + frame.rmsEnergy * 0.26f).coerceIn(0f, 1f)
+                    val a = 1f - exp((-dtSec / 0.115f).toDouble()).toFloat()
+                    state.vocalEnergy += (targetV - state.vocalEnergy) * a
+                    state.rmsEnergy += (frame.rmsEnergy - state.rmsEnergy) * a
+                    state.frameTick.longValue++
+                }
+            }
+        }
+    }
+
+    return if (needVocal) state else null
 }
 
 // ---------------------------------------------------------------------------- 배경 오로라/가장자리 발광 & 우주 여행 파티클
@@ -668,6 +895,13 @@ internal fun ReactiveBackdropLayer(
         when (style) {
             VisualizerStyle.MELODY -> drawMelodyBackdrop(state, albumColors, accent, vis)
             VisualizerStyle.BASS -> drawBassBackdrop(state, accent, coverCenterYFraction, vis)
+            VisualizerStyle.AUTO -> {
+                val b = state.smoothSceneBlend()
+                val mVis = vis * (1f - b)
+                val bVis = vis * b
+                if (mVis > 0.008f) drawMelodyBackdrop(state, albumColors, accent, mVis)
+                if (bVis > 0.008f) drawBassBackdrop(state, accent, coverCenterYFraction, bVis)
+            }
             VisualizerStyle.OFF -> {}
         }
     }
@@ -1123,6 +1357,18 @@ internal fun Modifier.reactiveCoverLayer(
                         rotZ = state.rotationDeg * pVis
                     }
                 }
+                VisualizerStyle.AUTO -> {
+                    val b = state.smoothSceneBlend()
+                    val mScale = 0.032f * state.melodyBreath * (1f - b)
+                    val bScale = 0.068f * state.bassBounce * b
+                    extraScale = 1f + (mScale + bScale) * pVis
+                    if (b > 0.05f && state.kickImpulse > 0.008f) {
+                        val kVis = pVis * b
+                        shakeX = state.shakeXDp.dp.toPx() * kVis
+                        shakeY = state.shakeYDp.dp.toPx() * kVis
+                        rotZ = state.rotationDeg * kVis
+                    }
+                }
                 VisualizerStyle.OFF -> {}
             }
         }
@@ -1141,15 +1387,16 @@ internal fun Modifier.reactiveCoverChroma(
     state: ReactiveVisualizerState?,
     style: VisualizerStyle,
     visibility: () -> Float,
-): Modifier = if (state == null || style != VisualizerStyle.BASS || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+): Modifier = if (state == null || (style != VisualizerStyle.BASS && style != VisualizerStyle.AUTO) || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
     this
 } else {
     this.graphicsLayer {
         @Suppress("UNUSED_VARIABLE")
         val tick = state.frameTick.longValue
-        val pVis = visibility().coerceIn(0f, 1f) * state.smoothPresence()
+        val sceneMul = if (style == VisualizerStyle.AUTO) state.smoothSceneBlend() else 1f
+        val pVis = visibility().coerceIn(0f, 1f) * state.smoothPresence() * sceneMul
         val chroma = state.chromaEffect
-        renderEffect = if (pVis > 0.01f && chroma != null && state.kickImpulse > 0.008f && state.chromaPx > 0.08f) {
+        renderEffect = if (pVis > 0.02f && chroma != null && state.kickImpulse > 0.008f && state.chromaPx > 0.08f) {
             chroma.renderEffectOrNull(size.width, size.height, state.chromaPx * pVis)
         } else {
             null
@@ -1157,7 +1404,7 @@ internal fun Modifier.reactiveCoverChroma(
     }
 }
 
-// ---------------------------------------------------------------------------- 표지 외곽 스펙트럼 (화려한 멜로디 리본 / 통짜 밀착 베이스 웨이브)
+// ---------------------------------------------------------------------------- 표지 외곽 스펙트럼 (화려한 멜로디 리본 / 통짜 밀착 베이스 웨이브 / 오토 크로스페이드)
 
 @Composable
 internal fun ReactiveCoverAura(
@@ -1168,6 +1415,7 @@ internal fun ReactiveCoverAura(
     round: Boolean,
     cornerPx: Float,
     maxOutwardPx: Float,
+    bassMaxOutwardPx: Float = maxOutwardPx,
     visibility: () -> Float,
     modifier: Modifier = Modifier,
 ) {
@@ -1184,7 +1432,8 @@ internal fun ReactiveCoverAura(
         val vis = (visibility().coerceIn(0f, 1f) * state.smoothPresence()).coerceIn(0f, 1f)
         if (vis <= 0.005f || size.width <= 1f || size.height <= 1f) return@Canvas
 
-        val safeReach = maxOutwardPx.coerceAtLeast(10.dp.toPx())
+        val safeMelodyReach = maxOutwardPx.coerceAtLeast(10.dp.toPx())
+        val safeBassReach = bassMaxOutwardPx.coerceAtLeast(10.dp.toPx())
         when (style) {
             VisualizerStyle.MELODY -> drawMelodyCoverAura(
                 state = state,
@@ -1192,7 +1441,7 @@ internal fun ReactiveCoverAura(
                 albumTint = albumTint,
                 round = round,
                 cornerPx = cornerPx,
-                safeReach = safeReach,
+                safeReach = safeMelodyReach,
                 vis = vis,
                 silkPath = wavePath,
                 ptX = ptX,
@@ -1204,7 +1453,7 @@ internal fun ReactiveCoverAura(
                 accent = accent,
                 round = round,
                 cornerPx = cornerPx,
-                safeReach = safeReach,
+                safeReach = safeBassReach,
                 vis = vis,
                 crestPath = wavePath,
                 fillPath = fillPath,
@@ -1212,6 +1461,64 @@ internal fun ReactiveCoverAura(
                 ptX = ptX,
                 ptY = ptY,
             )
+            VisualizerStyle.AUTO -> {
+                val b = state.smoothSceneBlend()
+                val mVis = vis * (1f - b)
+                val bVis = vis * b
+                if (mVis > 0.008f) {
+                    drawMelodyCoverAura(
+                        state = state,
+                        accent = accent,
+                        albumTint = albumTint,
+                        round = round,
+                        cornerPx = cornerPx,
+                        safeReach = safeMelodyReach,
+                        vis = mVis,
+                        silkPath = wavePath,
+                        ptX = ptX,
+                        ptY = ptY,
+                        sampleOut = sampleOut,
+                    )
+                }
+                if (bVis > 0.008f) {
+                    drawBassSolidSpectrum(
+                        state = state,
+                        accent = accent,
+                        round = round,
+                        cornerPx = cornerPx,
+                        safeReach = safeBassReach,
+                        vis = bVis,
+                        crestPath = wavePath,
+                        fillPath = fillPath,
+                        echoPath = echoPath,
+                        ptX = ptX,
+                        ptY = ptY,
+                    )
+                }
+                // 오토 씬 전환 시 표지 둘레에서 은은하게 퍼지는 프리즘 광채 링 (눈부심 방지 저휘도)
+                val shimmer = state.transitionShimmer
+                if (shimmer > 0.01f) {
+                    val progress = 1f - shimmer
+                    val ease = 1f - (1f - progress) * (1f - progress)
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.5f
+                    val rBase = min(size.width, size.height) * 0.52f
+                    val ringR = rBase + ease * (safeBassReach * 1.65f + 16.dp.toPx())
+                    val ringAlpha = (shimmer * (1f - progress * 0.5f) * 0.36f * vis).coerceIn(0f, 0.38f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            0.68f to Color.Transparent,
+                            0.88f to lerp(accent, Color.White, 0.35f).copy(alpha = ringAlpha),
+                            1.00f to Color.Transparent,
+                            center = Offset(cx, cy),
+                            radius = ringR,
+                        ),
+                        radius = ringR,
+                        center = Offset(cx, cy),
+                        blendMode = BlendMode.Screen,
+                    )
+                }
+            }
             VisualizerStyle.OFF -> {}
         }
     }

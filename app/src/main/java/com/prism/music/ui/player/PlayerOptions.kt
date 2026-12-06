@@ -387,11 +387,16 @@ fun PlayerOptionsSheet(
         val bassStarSpeedLevel = com.prism.music.custom.CustomSettings.rememberBassStarSpeedLevel()
         val bassSpectrumOffsetDp = com.prism.music.custom.CustomSettings.rememberBassSpectrumOffsetDp()
         val melodyVariant = com.prism.music.custom.CustomSettings.rememberMelodyVariant()
+        val bassHapticLevel = com.prism.music.custom.CustomSettings.rememberBassHapticLevel()
+        val commentPulseOn = com.prism.music.custom.CustomSettings.rememberCommentPulseEnabled()
+        val hapticPreview = remember(context) { BassHapticEngine(context.applicationContext) }
         VisualizerModeQuickCard(
             selected = storedViz,
             bassStarSpeedLevel = bassStarSpeedLevel,
             bassSpectrumOffsetDp = bassSpectrumOffsetDp,
             melodyVariant = melodyVariant,
+            bassHapticLevel = bassHapticLevel,
+            commentPulseEnabled = commentPulseOn,
             pausedNotice = when {
                 storedViz != VisualizerStyle.OFF && settings.performancePauses(PerformancePart.VISUALIZER) ->
                     "성능 모드에서 비주얼라이저가 일시 중지되어 있습니다"
@@ -403,6 +408,11 @@ fun PlayerOptionsSheet(
             onSelectBassStarSpeed = { com.prism.music.custom.CustomSettings.setBassStarSpeedLevel(context, it) },
             onChangeBassSpectrumOffsetDp = { com.prism.music.custom.CustomSettings.setBassSpectrumOffsetDp(context, it) },
             onSelectMelodyVariant = { com.prism.music.custom.CustomSettings.setMelodyVariant(context, it) },
+            onSelectBassHapticLevel = { lvl ->
+                com.prism.music.custom.CustomSettings.setBassHapticLevel(context, lvl)
+                if (lvl > 0) hapticPreview.preview(lvl)
+            },
+            onToggleCommentPulse = { com.prism.music.custom.CustomSettings.setCommentPulseEnabled(context, !commentPulseOn) },
         )
         layout.groups.forEach { (group, actions) -> ActionGroup(group.label, actions.flatMap { items[it].orEmpty() }) { runAction(it, close) } }
         // Hidden with Edit this menu: folded here, a tap away.
@@ -483,18 +493,22 @@ fun PlayerOptionsSheet(
     }
 }
 
-/** 재생 화면 옵션(⋯) 내 3단계 실시간 비주얼라이저 즉시 전환 카드 (끄기 / 멜로디 스타일 / 베이스 속도·높이 슬라이더). */
+/** 재생 화면 옵션(⋯) 내 4단계 실시간 비주얼라이저 전환 카드 (끄기 / 오토 / 멜로디 / 베이스 + 햅틱 + 명댓글 펄스). */
 @Composable
 private fun VisualizerModeQuickCard(
     selected: VisualizerStyle,
     bassStarSpeedLevel: Int,
     bassSpectrumOffsetDp: Float,
     melodyVariant: Int,
+    bassHapticLevel: Int,
+    commentPulseEnabled: Boolean,
     pausedNotice: String?,
     onSelect: (VisualizerStyle) -> Unit,
     onSelectBassStarSpeed: (Int) -> Unit,
     onChangeBassSpectrumOffsetDp: (Float) -> Unit,
     onSelectMelodyVariant: (Int) -> Unit,
+    onSelectBassHapticLevel: (Int) -> Unit,
+    onToggleCommentPulse: () -> Unit,
 ) {
     val ui = LocalUi.current
     val scheme = MaterialTheme.colorScheme
@@ -506,11 +520,13 @@ private fun VisualizerModeQuickCard(
     val options = remember {
         listOf(
             Triple(VisualizerStyle.OFF, "끄기", "Off"),
+            Triple(VisualizerStyle.AUTO, "오토", "Auto"),
             Triple(VisualizerStyle.MELODY, "멜로디", "Bloom"),
             Triple(VisualizerStyle.BASS, "베이스", "Pulse"),
         )
     }
     val speedLabels = com.prism.music.custom.CustomSettings.BASS_STAR_SPEED_LABELS
+    val hapticLabels = com.prism.music.custom.CustomSettings.BASS_HAPTIC_LABELS
     val melodyOptions = remember {
         listOf(
             com.prism.music.custom.CustomSettings.MELODY_VARIANT_CURRENT to "와이드 오로라",
@@ -522,7 +538,7 @@ private fun VisualizerModeQuickCard(
         Column(Modifier.fillMaxWidth().padding(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 options.forEach { (mode, title, sub) ->
                     val isSelected = selected == mode
@@ -546,13 +562,14 @@ private fun VisualizerModeQuickCard(
                                     onSelect(mode)
                                 }
                             }
-                            .padding(vertical = 10.dp, horizontal = 6.dp),
+                            .padding(vertical = 10.dp, horizontal = 4.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 text = title,
                                 style = MaterialTheme.typography.labelLarge,
+                                fontSize = 12.5.sp,
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                 color = if (isSelected) scheme.onSurface else scheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -560,7 +577,7 @@ private fun VisualizerModeQuickCard(
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = sub,
-                                fontSize = 11.sp,
+                                fontSize = 10.5.sp,
                                 color = if (isSelected) accent else scheme.onSurfaceVariant.copy(alpha = 0.72f),
                                 maxLines = 1,
                             )
@@ -568,7 +585,7 @@ private fun VisualizerModeQuickCard(
                     }
                 }
             }
-            if (selected == VisualizerStyle.MELODY) {
+            if (selected == VisualizerStyle.MELODY || selected == VisualizerStyle.AUTO) {
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
@@ -632,7 +649,7 @@ private fun VisualizerModeQuickCard(
                     }
                 }
             }
-            if (selected == VisualizerStyle.BASS) {
+            if (selected == VisualizerStyle.BASS || selected == VisualizerStyle.AUTO) {
                 var offsetSlider by remember { mutableStateOf(bassSpectrumOffsetDp) }
                 androidx.compose.runtime.LaunchedEffect(bassSpectrumOffsetDp) {
                     if (kotlin.math.abs(offsetSlider - bassSpectrumOffsetDp) > 0.6f) offsetSlider = bassSpectrumOffsetDp
@@ -734,6 +751,100 @@ private fun VisualizerModeQuickCard(
                         }
                     }
                 }
+            }
+            // 저음 킥 연동 촉각 햅틱 강도 (끄기 / 미세 / 보통 / 강함)
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "저음 킥 촉각 햅틱",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+                Text(
+                    text = hapticLabels[bassHapticLevel.coerceIn(0, hapticLabels.lastIndex)],
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (bassHapticLevel > 0) accent else scheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                hapticLabels.forEachIndexed { idx, label ->
+                    val active = bassHapticLevel == idx
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(speedPillShape)
+                            .background(
+                                if (active) accent.copy(alpha = 0.24f)
+                                else scheme.onSurface.copy(alpha = 0.05f),
+                            )
+                            .border(
+                                width = if (active) 1.dp else 0.75.dp,
+                                color = if (active) accent.copy(alpha = 0.78f)
+                                else scheme.onSurface.copy(alpha = 0.10f),
+                                shape = speedPillShape,
+                            )
+                            .clickable {
+                                if (!active) {
+                                    onSelectBassHapticLevel(idx)
+                                }
+                            }
+                            .padding(vertical = 7.dp, horizontal = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 11.5.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (active) scheme.onSurface else scheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            // 타임스탬프 명댓글 펄스 퀵 토글
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(speedPillShape)
+                    .background(if (commentPulseEnabled) accent.copy(alpha = 0.14f) else scheme.onSurface.copy(alpha = 0.04f))
+                    .border(
+                        width = 0.75.dp,
+                        color = if (commentPulseEnabled) accent.copy(alpha = 0.45f) else scheme.onSurface.copy(alpha = 0.10f),
+                        shape = speedPillShape,
+                    )
+                    .clickable {
+                        haptics.click()
+                        onToggleCommentPulse()
+                    }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "타임스탬프 명댓글 펄스 (한국어 번역)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (commentPulseEnabled) scheme.onSurface else scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (commentPulseEnabled) "켜짐" else "꺼짐",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (commentPulseEnabled) accent else scheme.onSurfaceVariant,
+                )
             }
             if (pausedNotice != null) {
                 Spacer(Modifier.height(8.dp))

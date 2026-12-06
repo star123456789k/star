@@ -32,6 +32,7 @@ data class FloatingLyricsConfig(
     val hideWhenPaused: Boolean = true,
     val showMediaButton: Boolean = true,
     val showNotificationControl: Boolean = false,
+    val audioReactiveBorder: Boolean = true,
 ) {
     companion object {
         const val DEFAULT_OPACITY = 0.88f
@@ -71,6 +72,7 @@ object FloatingLyricsSettings {
     private const val KEY_HIDE_WHEN_PAUSED = "hide_when_paused"
     private const val KEY_SHOW_MEDIA_BUTTON = "show_media_button"
     private const val KEY_SHOW_NOTIFICATION_CONTROL = "show_notification_control"
+    private const val KEY_AUDIO_REACTIVE_BORDER = "audio_reactive_border"
 
     @Volatile
     private var stateFlow: MutableStateFlow<FloatingLyricsConfig>? = null
@@ -114,6 +116,7 @@ object FloatingLyricsSettings {
             hideWhenPaused = prefs.getBoolean(KEY_HIDE_WHEN_PAUSED, true),
             showMediaButton = prefs.getBoolean(KEY_SHOW_MEDIA_BUTTON, true),
             showNotificationControl = prefs.getBoolean(KEY_SHOW_NOTIFICATION_CONTROL, false),
+            audioReactiveBorder = prefs.getBoolean(KEY_AUDIO_REACTIVE_BORDER, true),
         )
     }
 
@@ -158,6 +161,7 @@ object FloatingLyricsSettings {
             .putBoolean(KEY_HIDE_WHEN_PAUSED, normalized.hideWhenPaused)
             .putBoolean(KEY_SHOW_MEDIA_BUTTON, normalized.showMediaButton)
             .putBoolean(KEY_SHOW_NOTIFICATION_CONTROL, normalized.showNotificationControl)
+            .putBoolean(KEY_AUDIO_REACTIVE_BORDER, normalized.audioReactiveBorder)
             .apply()
         getMutableFlow(context).value = normalized
         FloatingLyricsTileService.update(context.applicationContext)

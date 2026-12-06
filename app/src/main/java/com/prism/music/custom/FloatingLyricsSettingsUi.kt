@@ -265,6 +265,15 @@ object FloatingLyricsSettingsUi {
                 )
 
                 SwitchRow(
+                    title = "실시간 오디오 호흡 테두리",
+                    checked = config.audioReactiveBorder,
+                    info = "음악 재생 중 앨범 강조색으로 아일랜드 테두리가 박자에 맞춰 은은하게 호흡하고 우측 파형이 실제 오디오에 반응합니다",
+                    onChange = { on ->
+                        FloatingLyricsSettings.update(context) { it.copy(audioReactiveBorder = on) }
+                    }
+                )
+
+                SwitchRow(
                     title = "터치 통과 모드 (위치 잠금)",
                     checked = config.touchThrough,
                     info = "켜면 아일랜드 영역을 눌러도 아래 앱이 그대로 터치됩니다 (끄면 탭해서 재생 컨트롤 열기 / 위로 쓸어 숨기기 가능)",

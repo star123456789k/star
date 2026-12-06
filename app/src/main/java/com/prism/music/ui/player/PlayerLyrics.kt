@@ -511,7 +511,13 @@ internal fun List<LyricLine>.activeAt(ms: Long): List<Int> {
  * deck, so it sits in the middle of its room rather than down against what follows it (#361).
  */
 @Composable
-fun CurrentLyricStrip(state: LyricsState, isPlaying: Boolean, overScrubber: Boolean = true, onClick: () -> Unit) {
+fun CurrentLyricStrip(
+    state: LyricsState,
+    isPlaying: Boolean,
+    overScrubber: Boolean = true,
+    vocalEnergy: (() -> Float)? = null,
+    onClick: () -> Unit,
+) {
     val stripTranslationEnabled = com.prism.music.custom.CustomSettings.rememberStripTranslationEnabled()
     val customTranslation = com.prism.music.custom.CustomLyricsTranslation.rememberStripTranslation(state, stripTranslationEnabled)
     // Romanized "instead": the strip sings the Latin spelling too (same timings).
@@ -594,8 +600,42 @@ fun CurrentLyricStrip(state: LyricsState, isPlaying: Boolean, overScrubber: Bool
                             minFontSp = 9.5f,
                             measureWeight = if (line != null && !line.isGap) measureWeight else stripStyle.fontWeight,
                         )
+                        val stripAccent = onDark(MaterialTheme.colorScheme.primary)
                         Column(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .drawBehind {
+                                    if (!instrumental && vocalEnergy != null) {
+                                        val v = vocalEnergy().coerceIn(0f, 1f)
+                                        if (v > 0.04f) {
+                                            val glowAlpha = (v * v * 0.22f).coerceIn(0f, 0.22f)
+                                            val cx = if (centered) size.width * 0.5f else size.width * 0.28f
+                                            val cy = size.height * 0.5f
+                                            val rad = maxOf(size.width * 0.52f, size.height * 1.8f)
+                                            drawCircle(
+                                                brush = Brush.radialGradient(
+                                                    0.0f to stripAccent.copy(alpha = glowAlpha),
+                                                    0.65f to stripAccent.copy(alpha = glowAlpha * 0.35f),
+                                                    1.0f to Color.Transparent,
+                                                    center = Offset(cx, cy),
+                                                    radius = rad,
+                                                ),
+                                                radius = rad,
+                                                center = Offset(cx, cy),
+                                                blendMode = BlendMode.Screen,
+                                            )
+                                        }
+                                    }
+                                }
+                                .graphicsLayer {
+                                    if (!instrumental && vocalEnergy != null) {
+                                        val v = vocalEnergy().coerceIn(0f, 1f)
+                                        val breathe = 1f + v * 0.022f
+                                        scaleX = breathe
+                                        scaleY = breathe
+                                        transformOrigin = TransformOrigin(if (centered) 0.5f else 0f, 0.5f)
+                                    }
+                                },
                             horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
                         ) {
                             if (line != null && !line.isGap && (line.isWordSynced || !look.plainWhenLineTimed)) {
@@ -1450,6 +1490,8 @@ fun LyricsPanel(
     lyricsGround: Boolean = true,
     /** The line at the end of the lyrics opens the lyrics source sheet (1.7.8, V). */
     onChangeSource: (() -> Unit)? = null,
+    /** 보컬 성량 연동 에너지 리더 (Draw Phase 전용, 0f..1f). */
+    vocalEnergy: (() -> Float)? = null,
 ) {
     val c = LocalContainer.current
     val settings by c.settings.flow.collectAsState()
@@ -1628,11 +1670,41 @@ fun LyricsPanel(
                 if (isActive || !synced || look.motion == com.prism.music.data.prefs.LyricsMotion.NONE) 1f else 0.98f, tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING), label = "scale",
             )
             val press = remember { MutableInteractionSource() }
+            val lyricAccent = onDark(MaterialTheme.colorScheme.primary)
             Box(
                 Modifier
                     .fillMaxWidth()
+                    .drawBehind {
+                        if (isActive && vocalEnergy != null) {
+                            val v = vocalEnergy().coerceIn(0f, 1f)
+                            if (v > 0.04f) {
+                                val glowAlpha = (v * v * 0.22f).coerceIn(0f, 0.22f)
+                                val cx = when {
+                                    centred && !line.alignEnd -> size.width * 0.5f
+                                    line.alignEnd != rtl -> size.width * 0.72f
+                                    else -> size.width * 0.28f
+                                }
+                                val cy = size.height * 0.5f
+                                val rad = maxOf(size.width * 0.55f, size.height * 1.4f)
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        0.0f to lyricAccent.copy(alpha = glowAlpha),
+                                        0.62f to lyricAccent.copy(alpha = glowAlpha * 0.35f),
+                                        1.0f to Color.Transparent,
+                                        center = Offset(cx, cy),
+                                        radius = rad,
+                                    ),
+                                    radius = rad,
+                                    center = Offset(cx, cy),
+                                    blendMode = BlendMode.Screen,
+                                )
+                            }
+                        }
+                    }
                     .graphicsLayer {
-                        scaleX = lineScale; scaleY = lineScale
+                        val vocalBoost = if (isActive && vocalEnergy != null) 1f + vocalEnergy().coerceIn(0f, 1f) * 0.026f else 1f
+                        val s = lineScale * vocalBoost
+                        scaleX = s; scaleY = s
                         transformOrigin = TransformOrigin(
                             when { centred && !line.alignEnd -> 0.5f; line.alignEnd != rtl -> 1f; else -> 0f }, 0.5f,
                         )

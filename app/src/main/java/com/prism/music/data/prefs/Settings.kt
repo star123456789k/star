@@ -1280,11 +1280,12 @@ enum class PlayerLayout(val label: String, val note: String) {
 /** The knob at the progress bar's playhead ([AUTO]: a dot with the Thumb style, none with the others). */
 enum class ScrubberThumb(val label: String) { AUTO(tr(R.string.with_the_style)), NONE(tr(R.string.none)), DOT(tr(R.string.dot)), LINE(tr(R.string.line)), RING(tr(R.string.ring)) }
 
-/** 실시간 오디오 반응형 비주얼라이저 모드 (끄기 / 멜로디 / 베이스). */
+/** 실시간 오디오 반응형 비주얼라이저 모드 (끄기 / 오토 / 멜로디 / 베이스). */
 enum class VisualizerStyle(val label: String, val note: String) {
     OFF("끄기", "오디오 반응형 비주얼라이저를 사용하지 않습니다."),
+    AUTO("오토", "곡의 분위기와 저음 킥 강도에 맞춰 멜로디 ↔ 베이스를 자연스럽게 자동 전환합니다."),
     MELODY("멜로디", "J-Pop·J-Rock용: 절제된 표지 호흡, 실크 웨이브와 오로라 블룸"),
-    BASS("베이스", "Phonk·EDM용: 탄력 있는 킥 바운스, 대칭 캡슐 바와 쇼크웨이브 펄스"),
+    BASS("베이스", "Phonk·EDM용: 탄력 있는 킥 바운스, 통짜 밀착 스펙트럼과 우주 워프 파티클"),
 }
 
 /** The parts under the player's title, in the order the listener arranged them. */

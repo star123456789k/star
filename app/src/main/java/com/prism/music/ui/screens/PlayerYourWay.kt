@@ -468,6 +468,43 @@ internal fun VisualizerSample(style: com.prism.music.data.prefs.VisualizerStyle)
             val radius = 4.5.dp.toPx()
 
             when (style) {
+                com.prism.music.data.prefs.VisualizerStyle.AUTO -> {
+                    // 오토 씬 미리보기: 좌측 멜로디 오로라·실크 웨이브 + 우측 베이스 통짜 스펙트럼·별빛 파티클
+                    drawRect(
+                        Brush.horizontalGradient(listOf(Color(0xFF7B61FF).copy(alpha = 0.24f), accent.copy(alpha = 0.14f), accent.copy(alpha = 0.28f))),
+                    )
+                    drawCircle(
+                        Brush.radialGradient(listOf(Color(0xFF7B61FF).copy(alpha = 0.28f), Color.Transparent), androidx.compose.ui.geometry.Offset(size.width * 0.22f, size.height * 0.34f), size.height * 0.62f),
+                        size.height * 0.62f, androidx.compose.ui.geometry.Offset(size.width * 0.22f, size.height * 0.34f),
+                    )
+                    val g = 4.dp.toPx()
+                    drawRoundRect(
+                        accent.copy(alpha = 0.44f),
+                        androidx.compose.ui.geometry.Offset(cx - cover / 2f - g, coverTop - g),
+                        androidx.compose.ui.geometry.Size(cover + g * 2f, cover + g * 2f),
+                        androidx.compose.ui.geometry.CornerRadius(radius + g),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx()),
+                    )
+                    val rightX = cx + cover / 2f
+                    val bottomY = coverTop + cover
+                    val maxLen = 9.dp.toPx()
+                    val rightPath = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(rightX, coverTop)
+                        for (i in 0..14) {
+                            val t = i.toFloat() / 14
+                            val env = kotlin.math.sin(t * Math.PI).toFloat()
+                            val hVal = (env * env) * (0.45f + 0.55f * kotlin.math.abs(kotlin.math.sin(t * 7.5f))) * maxLen
+                            lineTo(rightX + hVal, coverTop + t * cover)
+                        }
+                        lineTo(rightX, bottomY); close()
+                    }
+                    drawPath(rightPath, accent.copy(alpha = 0.85f))
+                    for (s in 0 until 5) {
+                        val sx = size.width * (0.68f + (s % 3) * 0.10f)
+                        val sy = size.height * (0.18f + s * 0.14f)
+                        drawCircle(Color.White.copy(alpha = 0.78f), 1.1.dp.toPx(), androidx.compose.ui.geometry.Offset(sx, sy))
+                    }
+                }
                 com.prism.music.data.prefs.VisualizerStyle.MELODY -> {
                     // 화면 전체·가장자리 은은한 오로라 + 보케 + 실크 웨이브 미리보기
                     drawRect(

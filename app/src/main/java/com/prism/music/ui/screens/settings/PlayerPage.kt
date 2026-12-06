@@ -562,8 +562,8 @@ internal fun PlayerVisualizerRows() {
         ),
         changed = ch("visualizer"), onPick = { prefs.setVisualizer(it) },
     ) { VisualizerSample(it) }
-    if (s.visualizer == VisualizerStyle.MELODY) {
-        val context = LocalContext.current
+    val context = LocalContext.current
+    if (s.visualizer == VisualizerStyle.MELODY || s.visualizer == VisualizerStyle.AUTO) {
         val melodyVariant = com.prism.music.custom.CustomSettings.rememberMelodyVariant()
         ChoiceRow(
             "멜로디 스타일",
@@ -577,8 +577,7 @@ internal fun PlayerVisualizerRows() {
             changed = melodyVariant != com.prism.music.custom.CustomSettings.DEFAULT_MELODY_VARIANT,
         ) { com.prism.music.custom.CustomSettings.setMelodyVariant(context, it) }
     }
-    if (s.visualizer == VisualizerStyle.BASS) {
-        val context = LocalContext.current
+    if (s.visualizer == VisualizerStyle.BASS || s.visualizer == VisualizerStyle.AUTO) {
         val offsetDp = com.prism.music.custom.CustomSettings.rememberBassSpectrumOffsetDp()
         SliderRow(
             "스펙트럼 기준선",
@@ -608,6 +607,33 @@ internal fun PlayerVisualizerRows() {
             changed = speedLevel != com.prism.music.custom.CustomSettings.DEFAULT_BASS_STAR_SPEED_LEVEL,
         ) { com.prism.music.custom.CustomSettings.setBassStarSpeedLevel(context, it) }
     }
+    val hapticLevel = com.prism.music.custom.CustomSettings.rememberBassHapticLevel()
+    val hapticPreview = remember(context) { com.prism.music.ui.player.BassHapticEngine(context.applicationContext) }
+    ChoiceRow(
+        "저음 킥 촉각 햅틱",
+        listOf(0, 1, 2, 3),
+        hapticLevel,
+        { com.prism.music.custom.CustomSettings.BASS_HAPTIC_LABELS[it] },
+        info = "강한 저음 킥이 울릴 때 리니어 진동 모터로 미세한 박자 햅틱을 전달합니다(화면 켜짐·재생 중에만 동작).",
+        changed = hapticLevel != com.prism.music.custom.CustomSettings.DEFAULT_BASS_HAPTIC_LEVEL,
+    ) { lvl ->
+        com.prism.music.custom.CustomSettings.setBassHapticLevel(context, lvl)
+        if (lvl > 0) hapticPreview.preview(lvl)
+    }
+    val vocalLyrics = com.prism.music.custom.CustomSettings.rememberVocalReactiveLyricsEnabled()
+    SwitchRow(
+        "보컬 성량 연동 가사 타이포",
+        vocalLyrics,
+        info = "보컬이 고조되는 구간에서 재생 화면 및 가사 화면의 현재 줄에 은은한 광채와 미세 호흡을 더합니다.",
+        changed = !vocalLyrics,
+    ) { com.prism.music.custom.CustomSettings.setVocalReactiveLyricsEnabled(context, it) }
+    val commentPulse = com.prism.music.custom.CustomSettings.rememberCommentPulseEnabled()
+    SwitchRow(
+        "타임스탬프 명댓글 펄스",
+        commentPulse,
+        info = "유튜브 댓글 속 타임스탬프 명댓글을 한국어로 자동 번역해 시크바 마커와 앨범 커버 하단에 띄워줍니다.",
+        changed = !commentPulse,
+    ) { com.prism.music.custom.CustomSettings.setCommentPulseEnabled(context, it) }
 }
 
 /** Prism's own lock screen (1.8.2): the permission steps a phone still needs, then its layout and what it shows. */
