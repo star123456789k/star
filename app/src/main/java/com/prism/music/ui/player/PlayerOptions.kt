@@ -388,7 +388,6 @@ fun PlayerOptionsSheet(
         val bassSpectrumOffsetDp = com.prism.music.custom.CustomSettings.rememberBassSpectrumOffsetDp()
         val melodyVariant = com.prism.music.custom.CustomSettings.rememberMelodyVariant()
         val bassHapticLevel = com.prism.music.custom.CustomSettings.rememberBassHapticLevel()
-        val commentPulseOn = com.prism.music.custom.CustomSettings.rememberCommentPulseEnabled()
         val hapticPreview = remember(context) { BassHapticEngine(context.applicationContext) }
         VisualizerModeQuickCard(
             selected = storedViz,
@@ -396,7 +395,6 @@ fun PlayerOptionsSheet(
             bassSpectrumOffsetDp = bassSpectrumOffsetDp,
             melodyVariant = melodyVariant,
             bassHapticLevel = bassHapticLevel,
-            commentPulseEnabled = commentPulseOn,
             pausedNotice = when {
                 storedViz != VisualizerStyle.OFF && settings.performancePauses(PerformancePart.VISUALIZER) ->
                     "성능 모드에서 비주얼라이저가 일시 중지되어 있습니다"
@@ -412,7 +410,6 @@ fun PlayerOptionsSheet(
                 com.prism.music.custom.CustomSettings.setBassHapticLevel(context, lvl)
                 if (lvl > 0) hapticPreview.preview(lvl)
             },
-            onToggleCommentPulse = { com.prism.music.custom.CustomSettings.setCommentPulseEnabled(context, !commentPulseOn) },
         )
         layout.groups.forEach { (group, actions) -> ActionGroup(group.label, actions.flatMap { items[it].orEmpty() }) { runAction(it, close) } }
         // Hidden with Edit this menu: folded here, a tap away.
@@ -493,7 +490,7 @@ fun PlayerOptionsSheet(
     }
 }
 
-/** 재생 화면 옵션(⋯) 내 4단계 실시간 비주얼라이저 전환 카드 (끄기 / 오토 / 멜로디 / 베이스 + 햅틱 + 명댓글 펄스). */
+/** 재생 화면 옵션(⋯) 내 4단계 실시간 비주얼라이저 전환 카드 (끄기 / 오토 / 멜로디 / 베이스 + 전역 햅틱). */
 @Composable
 private fun VisualizerModeQuickCard(
     selected: VisualizerStyle,
@@ -501,14 +498,12 @@ private fun VisualizerModeQuickCard(
     bassSpectrumOffsetDp: Float,
     melodyVariant: Int,
     bassHapticLevel: Int,
-    commentPulseEnabled: Boolean,
     pausedNotice: String?,
     onSelect: (VisualizerStyle) -> Unit,
     onSelectBassStarSpeed: (Int) -> Unit,
     onChangeBassSpectrumOffsetDp: (Float) -> Unit,
     onSelectMelodyVariant: (Int) -> Unit,
     onSelectBassHapticLevel: (Int) -> Unit,
-    onToggleCommentPulse: () -> Unit,
 ) {
     val ui = LocalUi.current
     val scheme = MaterialTheme.colorScheme
@@ -760,7 +755,7 @@ private fun VisualizerModeQuickCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "저음 킥 촉각 햅틱",
+                    text = "저음 킥 촉각 햅틱 (전역)",
                     style = MaterialTheme.typography.labelMedium,
                     color = scheme.onSurfaceVariant,
                 )
@@ -809,42 +804,6 @@ private fun VisualizerModeQuickCard(
                         )
                     }
                 }
-            }
-            // 타임스탬프 명댓글 펄스 퀵 토글
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(speedPillShape)
-                    .background(if (commentPulseEnabled) accent.copy(alpha = 0.14f) else scheme.onSurface.copy(alpha = 0.04f))
-                    .border(
-                        width = 0.75.dp,
-                        color = if (commentPulseEnabled) accent.copy(alpha = 0.45f) else scheme.onSurface.copy(alpha = 0.10f),
-                        shape = speedPillShape,
-                    )
-                    .clickable {
-                        haptics.click()
-                        onToggleCommentPulse()
-                    }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "타임스탬프 명댓글 펄스 (한국어 번역)",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (commentPulseEnabled) scheme.onSurface else scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = if (commentPulseEnabled) "켜짐" else "꺼짐",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (commentPulseEnabled) accent else scheme.onSurfaceVariant,
-                )
             }
             if (pausedNotice != null) {
                 Spacer(Modifier.height(8.dp))

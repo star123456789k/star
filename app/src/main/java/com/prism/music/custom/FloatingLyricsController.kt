@@ -555,9 +555,6 @@ class FloatingLyricsController(
         }
         if (audioJob?.isActive == true) return
         audioJob = scope.launch(Dispatchers.Main) {
-            var smoothRms = 0f
-            var smoothBass = 0f
-            var smoothMid = 0f
             while (isActive) {
                 val view = overlayView
                 val songId = currentSongId
@@ -565,19 +562,10 @@ class FloatingLyricsController(
                     break
                 }
                 val matched = ReactiveAudioEngine.sampleAt(player.currentPosition, songId.hashCode(), audioFrame)
-                if (!matched) audioFrame.decay(0.033f)
+                if (!matched) audioFrame.decay(0.022f)
 
-                smoothRms += (audioFrame.rmsEnergy - smoothRms) * 0.25f
-                smoothBass += (audioFrame.bassImpact - smoothBass) * 0.42f
-                smoothMid += (audioFrame.midHighEnergy - smoothMid) * 0.30f
-
-                val bands = audioFrame.bands
-                val lowB = ((bands.getOrNull(2) ?: 0f) + (bands.getOrNull(5) ?: 0f)) * 0.5f
-                val midB = ((bands.getOrNull(14) ?: 0f) + (bands.getOrNull(18) ?: 0f)) * 0.5f
-                val highB = ((bands.getOrNull(26) ?: 0f) + (bands.getOrNull(31) ?: 0f)) * 0.5f
-
-                view.updateAudioPulse(smoothRms, smoothBass, smoothMid, lowB, midB, highB)
-                delay(33L)
+                view.updateAudioSpectrum(audioFrame.bands, audioFrame.rmsEnergy, audioFrame.bassImpact)
+                delay(22L)
             }
             stopAudioReactiveLoop()
         }
@@ -591,7 +579,7 @@ class FloatingLyricsController(
             ReactiveAudioEngine.release()
         }
         audioFrame.clear()
-        overlayView?.clearAudioPulse()
+        overlayView?.clearAudioSpectrum()
     }
 
     private fun extractAccentColor(bmp: Bitmap?): Int {

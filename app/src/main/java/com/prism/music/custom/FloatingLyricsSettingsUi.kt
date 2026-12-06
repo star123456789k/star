@@ -265,9 +265,9 @@ object FloatingLyricsSettingsUi {
                 )
 
                 SwitchRow(
-                    title = "실시간 오디오 호흡 테두리",
+                    title = "실시간 오디오 파형 (20Hz–20kHz)",
                     checked = config.audioReactiveBorder,
-                    info = "음악 재생 중 앨범 강조색으로 아일랜드 테두리가 박자에 맞춰 은은하게 호흡하고 우측 파형이 실제 오디오에 반응합니다",
+                    info = "아일랜드 하단에 20Hz 저음부터 20kHz 고음까지 노래에 맞춰 실시간으로 움직이는 32밴드 오디오 파형을 표시합니다",
                     onChange = { on ->
                         FloatingLyricsSettings.update(context) { it.copy(audioReactiveBorder = on) }
                     }
@@ -375,72 +375,119 @@ object FloatingLyricsSettingsUi {
                 }
 
                 // 미리보기 다이나믹 아일랜드 캡슐
-                Row(
+                Column(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = topPreviewPad)
                         .fillMaxWidth(config.widthPercent.coerceIn(0.58f, 0.96f))
                         .clip(islandShape)
                         .background(Color(0xFF0A0B10).copy(alpha = config.opacity))
-                        .border(1.dp, Color.White.copy(alpha = (0.18f * config.opacity).coerceIn(0.08f, 0.22f)), islandShape)
+                        .border(
+                            1.dp,
+                            if (config.audioReactiveBorder) {
+                                Color(0xFFB298FF).copy(alpha = (0.34f * config.opacity).coerceIn(0.14f, 0.36f))
+                            } else {
+                                Color.White.copy(alpha = (0.18f * config.opacity).coerceIn(0.08f, 0.22f))
+                            },
+                            islandShape
+                        )
                         .padding(
                             start = (11 * s).dp,
                             end = (11 * s).dp,
                             top = if (connected) 16.dp else (8 * s).dp,
-                            bottom = (8 * s).dp
+                            bottom = if (config.audioReactiveBorder) (6 * s).dp else (8 * s).dp
                         ),
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    if (config.showAlbumArt) {
-                        Box(
-                            modifier = Modifier
-                                .size((24 * s).dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(listOf(Color(0xFF7C4DFF), Color(0xFF00B8D4)))
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("♪", color = Color.White, fontSize = (11 * s).sp, fontWeight = FontWeight.Bold)
-                        }
-                        Spacer(Modifier.width((8 * s).dp))
-                    }
-
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Shine bright like a diamond",
-                            color = Color.White,
-                            fontSize = (12.5f * origS).sp,
-                            lineHeight = (15.5f * origS).sp,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (config.showTranslation) {
+                        if (config.showAlbumArt) {
+                            Box(
+                                modifier = Modifier
+                                    .size((24 * s).dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(listOf(Color(0xFF7C4DFF), Color(0xFF00B8D4)))
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("♪", color = Color.White, fontSize = (11 * s).sp, fontWeight = FontWeight.Bold)
+                            }
+                            Spacer(Modifier.width((8 * s).dp))
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
                             Text(
-                                text = "다이아몬드처럼 환하게 빛나",
-                                color = Color(0xFFCEE0FF).copy(alpha = 0.88f),
-                                fontSize = (12.5f * transS).sp,
-                                lineHeight = (15.5f * transS).sp,
+                                text = "Shine bright like a diamond",
+                                color = Color.White,
+                                fontSize = (12.5f * origS).sp,
+                                lineHeight = (15.5f * origS).sp,
+                                fontWeight = FontWeight.SemiBold,
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            if (config.showTranslation) {
+                                Text(
+                                    text = "다이아몬드처럼 환하게 빛나",
+                                    color = Color(0xFFCEE0FF).copy(alpha = 0.88f),
+                                    fontSize = (12.5f * transS).sp,
+                                    lineHeight = (15.5f * transS).sp,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        if (!config.audioReactiveBorder) {
+                            Spacer(Modifier.width((7 * s).dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(Modifier.width(2.dp).height((6 * s).dp).clip(CircleShape).background(Color(0xFFB298FF)))
+                                Box(Modifier.width(2.dp).height((11 * s).dp).clip(CircleShape).background(Color(0xFFB298FF)))
+                                Box(Modifier.width(2.dp).height((8 * s).dp).clip(CircleShape).background(Color(0xFFB298FF)))
+                            }
                         }
                     }
 
-                    Spacer(Modifier.width((7 * s).dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(Modifier.width(2.dp).height((6 * s).dp).clip(CircleShape).background(Color(0xFFB298FF)))
-                        Box(Modifier.width(2.dp).height((11 * s).dp).clip(CircleShape).background(Color(0xFFB298FF)))
-                        Box(Modifier.width(2.dp).height((8 * s).dp).clip(CircleShape).background(Color(0xFFB298FF)))
+                    if (config.audioReactiveBorder) {
+                        Spacer(Modifier.height((5 * s).dp))
+                        val previewBars = remember {
+                            listOf(
+                                0.62f, 0.88f, 0.74f, 0.55f, 0.42f, 0.50f, 0.72f, 0.94f,
+                                0.82f, 0.64f, 0.58f, 0.78f, 0.96f, 0.85f, 0.66f, 0.48f,
+                                0.60f, 0.75f, 0.52f, 0.38f, 0.46f, 0.34f, 0.28f, 0.22f
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height((16 * s).dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            previewBars.forEach { frac ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(((2.5f + frac * 13.5f) * s).dp)
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(Color(0xFFE9DDFF), Color(0xFFA78BFA), Color(0x887C4DFF))
+                                            )
+                                        )
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -799,7 +799,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
     }
     val roomyCover = settings.coverSize != com.prism.music.data.prefs.CoverSize.STANDARD
 
-    // ---------------------------------------------------------------- Reactive Visualizer (Off / 오토 / 멜로디 / 베이스) + 햅틱 + 보컬 연동
+    // ---------------------------------------------------------------- Reactive Visualizer (Off / 오토 / 멜로디 / 베이스) + 보컬 연동
     val vizStyle = settings.visualizer
     val reactiveAccent = onDark(MaterialTheme.colorScheme.primary)
     val reactiveVisible = !covered && !videoMode && (wide || (!lyricsOpen && !queueOpen && !statsOpen))
@@ -807,9 +807,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
     val bassSpectrumOffsetDp = com.prism.music.custom.CustomSettings.rememberBassSpectrumOffsetDp()
     val melodyVariant = com.prism.music.custom.CustomSettings.rememberMelodyVariant()
     val melodyClassicBuild42 = melodyVariant == com.prism.music.custom.CustomSettings.MELODY_VARIANT_BUILD42
-    val bassHapticLevel = com.prism.music.custom.CustomSettings.rememberBassHapticLevel()
     val vocalReactiveLyricsOn = com.prism.music.custom.CustomSettings.rememberVocalReactiveLyricsEnabled()
-    val commentPulseOn = com.prism.music.custom.CustomSettings.rememberCommentPulseEnabled()
     val reactiveState = rememberReactiveVisualizer(
         style = vizStyle,
         songId = song.id,
@@ -819,16 +817,14 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         bassStarSpeedMultiplier = com.prism.music.custom.CustomSettings.bassStarSpeedMultiplier(bassStarSpeedLevel),
         bassSpectrumOffsetDp = bassSpectrumOffsetDp,
         melodyClassicBuild42 = melodyClassicBuild42,
-        bassHapticLevel = bassHapticLevel,
     )
-    // 비주얼라이저가 꺼져 있거나 가사 화면이 열려 있을 때도 보컬 연동 가사 및 저음 킥 햅틱을 끊김 없이 유지
+    // 비주얼라이저가 꺼져 있거나 가사 화면이 열려 있을 때도 보컬 연동 가사를 끊김 없이 유지 (햅틱은 PlaybackService 전역 컨트롤러가 전담)
     val mainHandlesAudio = reactiveState != null && reactiveVisible
-    val auxVocalState = rememberReactiveVocalAndHapticState(
+    val auxVocalState = rememberReactiveVocalState(
         songId = song.id,
         isPlaying = isPlaying,
         active = !covered && !videoMode && !mainHandlesAudio,
         enableVocal = vocalReactiveLyricsOn,
-        bassHapticLevel = if (mainHandlesAudio) 0 else bassHapticLevel,
         reduceMotion = settings.reduceMotion,
     )
     val vocalEnergyReader: (() -> Float)? = remember(vocalReactiveLyricsOn, settings.reduceMotion, reactiveState, auxVocalState, mainHandlesAudio) {
@@ -847,23 +843,6 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         rememberAlbumThreeColors(songArt, reactiveAccent)
     } else {
         remember(reactiveAccent) { AlbumThreeColors(reactiveAccent, reactiveAccent, reactiveAccent) }
-    }
-    // 유튜브 타임스탬프 명댓글 펄스 (한국어 자동 번역)
-    val pulseMoments = com.prism.music.custom.CustomCommentPulse.rememberPulseMoments(
-        song = song,
-        durationMs = pc.shownDuration,
-        enabled = commentPulseOn,
-    )
-    val pulseMarks = remember(pulseMoments, pc.shownDuration) {
-        val dur = pc.shownDuration
-        if (dur <= 0L || pulseMoments.isEmpty()) emptyList()
-        else pulseMoments.mapNotNull { m -> (m.timeMs.toFloat() / dur).takeIf { it in 0.01f..0.99f } }
-    }
-    val activeCommentPulse by remember(pulseMoments) {
-        derivedStateOf {
-            if (pulseMoments.isEmpty()) null
-            else com.prism.music.custom.CustomCommentPulse.activeMomentAt(pulseMoments, position.value)
-        }
     }
 
     // Only ever the song's album (tapping it opens the album); nothing for songs without one.
@@ -1216,7 +1195,6 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
             reactiveAccent = reactiveAccent,
             reactiveAlbumTint = reactiveAlbumColors.c0,
             vocalEnergy = vocalEnergyReader,
-            pulseMarks = pulseMarks,
         ) else
         Column(Modifier.fillMaxSize().windowInsetsPadding(statusBarRoom()).navigationBarsPadding().then(skipGesture), horizontalAlignment = Alignment.CenterHorizontally) {
             // ------------------------------------------------ Handle + caption
@@ -1453,17 +1431,6 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                         playFlash?.let { flash ->
                             LaunchedEffect(flash) { delay(700); playFlash = null }
                             PlayFlashSign(flash, artShape, Modifier.matchParentSize())
-                        }
-                        // 앨범 커버 하단 모서리(제목·아티스트명 바로 위)에 뜨는 타임스탬프 명댓글 펄스 칩
-                        if (commentPulseOn && !collapsePastHalf && !heroMode && !coverAway && !videoMode && !lyricsOpen && !queueOpen && !statsOpen) {
-                            com.prism.music.custom.CommentPulseOverlayChip(
-                                moment = activeCommentPulse,
-                                accent = reactiveAccent,
-                                onClick = { showComments = true },
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(horizontal = 10.dp, vertical = 10.dp),
-                            )
                         }
                     }
 
@@ -1776,7 +1743,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                             spacing.parts.forEachIndexed { i, part ->
                                 when (part) {
                                     com.prism.music.data.prefs.DeckPart.STRIP -> CurrentLyricStrip(lyricsState, isPlaying && !covered && !controlsGone, overScrubber = stripOverScrubber(spacing.parts, i), vocalEnergy = vocalEnergyReader, onClick = openLyrics)
-                                    com.prism.music.data.prefs.DeckPart.SCRUBBER -> PlayheadScrubber(position, pc.shownDuration, pulseMarks = pulseMarks) {
+                                    com.prism.music.data.prefs.DeckPart.SCRUBBER -> PlayheadScrubber(position, pc.shownDuration) {
                                         // Settings → Player → "Stream quality" hides it (the full stats stay in the ⋯ menu).
                                         // In a song's opening seconds the middle offers its best part instead, while it's still ahead.
                                         // Q0 (1.8.8.5): nothing during a skip-blend; until the hand-over the stream is still the old song's.

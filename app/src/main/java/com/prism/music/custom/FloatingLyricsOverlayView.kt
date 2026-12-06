@@ -6,12 +6,11 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Matrix
+import android.graphics.LinearGradient
 import android.graphics.Outline
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.SweepGradient
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import androidx.core.graphics.ColorUtils
@@ -32,6 +31,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -62,6 +62,7 @@ class FloatingLyricsOverlayView(
     private val primaryText: TextView
     private val secondaryText: TextView
     private val waveView: IslandWaveView
+    private val spectrumView: IslandSpectrumView
 
     private val controlsDivider: View
     private val controlsRow: LinearLayout
@@ -71,22 +72,7 @@ class FloatingLyricsOverlayView(
     private val islandBg = GradientDrawable()
     private val artBg = GradientDrawable()
 
-    // 실시간 오디오 호흡 테두리 렌더링 리소스 (사전 할당, GC 0)
-    private val rimPath = Path()
-    private val rimRect = RectF()
-    private val rimRadii = FloatArray(8)
-    private val rimMatrix = Matrix()
-    private val rimGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val rimStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private var rimShader: SweepGradient? = null
-    private var rimShaderW = -1f
-    private var rimShaderH = -1f
-    private var rimShaderAccent = 0
     private var accentColorInt: Int = Color.rgb(167, 139, 250)
-    private var audioRms: Float = 0f
-    private var audioBass: Float = 0f
-    private var audioMidHigh: Float = 0f
-    private var rimAngleDeg: Float = 0f
 
     private var currentConfig = FloatingLyricsConfig()
     private var topCutoutClearancePx = 0
@@ -215,8 +201,11 @@ class FloatingLyricsOverlayView(
         textColumn.addView(primaryText)
         textColumn.addView(secondaryText)
 
-        // 우측 미니 라이브 파형 인디케이터
+        // 우측 미니 3막대 파형 (실시간 20Hz-20kHz 파형 OFF 시 폴백)
         waveView = IslandWaveView(context)
+
+        // 하단 풀-위드스 실시간 20Hz–20kHz 32밴드 오디오 파형 스펙트럼 뷰
+        spectrumView = IslandSpectrumView(context)
 
         mainRow.addView(artFrame)
         mainRow.addView(textColumn)
@@ -302,12 +291,14 @@ class FloatingLyricsOverlayView(
         controlsRow.addView(hideBtn)
 
         islandContainer.addView(mainRow)
+        islandContainer.addView(spectrumView)
         islandContainer.addView(controlsDivider)
         islandContainer.addView(songCaption)
         islandContainer.addView(controlsRow)
         addView(islandContainer)
 
         mainRow.setOnTouchListener { _, event -> handleMainTouch(event) }
+        spectrumView.setOnTouchListener { _, event -> handleMainTouch(event) }
 
         applyConfig(currentConfig, 0)
     }
@@ -346,10 +337,8 @@ class FloatingLyricsOverlayView(
 
         val s = config.scale.coerceIn(FloatingLyricsConfig.SCALE_RANGE)
         val alphaInt = (config.opacity * 255f).roundToInt().coerceIn(85, 255)
-        val strokeAlpha = (config.opacity * 46f).roundToInt().coerceIn(18, 56)
-
         islandBg.setColor(Color.argb(alphaInt, 10, 11, 16))
-        islandBg.setStroke(dp(1f), Color.argb(strokeAlpha, 255, 255, 255))
+        applyBorderTint(config)
 
         val bottomR = dp(22f * s).toFloat()
         val topR = if (config.style == FloatingIslandStyle.NOTCH_CONNECTED) 0f else dp(24f * s).toFloat()
@@ -364,7 +353,7 @@ class FloatingLyricsOverlayView(
             dp(8f * s)
         }
         val sidePad = dp(13f * s)
-        val bottomPad = dp(9f * s)
+        val bottomPad = if (config.audioReactiveBorder) dp(7f * s) else dp(9f * s)
         islandContainer.setPadding(sidePad, extraTopForNotch, sidePad, bottomPad)
 
         // 앨범 아트 크기 & 표시 여부
@@ -382,11 +371,23 @@ class FloatingLyricsOverlayView(
         secondaryText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f * transS)
         (secondaryText.layoutParams as? LinearLayout.LayoutParams)?.topMargin = dp(2f * s)
 
-        // 우측 파형 인디케이터 크기
+        // 실시간 20Hz-20kHz 파형 ON: 하단 풀-위드스 스펙트럼 표시 + 우측 3막대 숨김 (가사 가로 여유 확보)
+        // OFF: 클래식 우측 3막대 파형만 표시
+        val showSpectrum = config.audioReactiveBorder
         val waveW = dp(16f * s)
         val waveH = dp(14f * s)
+        waveView.visibility = if (showSpectrum) View.GONE else View.VISIBLE
+        waveView.setAnimating(playingState && !showSpectrum)
         waveView.layoutParams = LinearLayout.LayoutParams(waveW, waveH).apply {
             marginStart = dp(8f * s)
+        }
+        spectrumView.visibility = if (showSpectrum) View.VISIBLE else View.GONE
+        spectrumView.setPlaying(playingState)
+        spectrumView.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(20f * s)
+        ).apply {
+            topMargin = dp(5f * s)
         }
 
         if (!config.showTranslation) {
@@ -420,12 +421,26 @@ class FloatingLyricsOverlayView(
         }
     }
 
+    private fun applyBorderTint(config: FloatingLyricsConfig) {
+        val strokeAlpha = (config.opacity * 46f).roundToInt().coerceIn(18, 56)
+        val borderColor = if (config.audioReactiveBorder) {
+            ColorUtils.setAlphaComponent(
+                ColorUtils.blendARGB(accentColorInt, Color.WHITE, 0.35f),
+                (config.opacity * 64f).roundToInt().coerceIn(26, 74)
+            )
+        } else {
+            Color.argb(strokeAlpha, 255, 255, 255)
+        }
+        islandBg.setStroke(dp(1f), borderColor)
+    }
+
     fun setPlaying(isPlaying: Boolean) {
         playingState = isPlaying
         playPauseBtn.text = if (isPlaying) "⏸" else "▶"
-        waveView.setAnimating(isPlaying)
+        waveView.setAnimating(isPlaying && !currentConfig.audioReactiveBorder)
+        spectrumView.setPlaying(isPlaying)
         if (!isPlaying) {
-            clearAudioPulse()
+            clearAudioSpectrum()
         }
         islandContainer.animate()
             .alpha(if (isPlaying) 1f else 0.78f)
@@ -435,86 +450,19 @@ class FloatingLyricsOverlayView(
 
     fun setAccentColor(colorInt: Int) {
         accentColorInt = colorInt
-        rimShaderAccent = 0
+        applyBorderTint(currentConfig)
         waveView.setAccentColor(colorInt)
+        spectrumView.setAccentColor(colorInt)
         invalidate()
     }
 
-    fun updateAudioPulse(rms: Float, bass: Float, midHigh: Float, lowBand: Float, midBand: Float, highBand: Float) {
+    fun updateAudioSpectrum(bands: FloatArray, rms: Float, bass: Float) {
         if (!currentConfig.audioReactiveBorder) return
-        audioRms = rms.coerceIn(0f, 1f)
-        audioBass = bass.coerceIn(0f, 1f)
-        audioMidHigh = midHigh.coerceIn(0f, 1f)
-        rimAngleDeg = (rimAngleDeg + 2.0f + audioRms * 3.2f + audioBass * 4.6f) % 360f
-        waveView.updateLiveBands(lowBand, midBand, highBand)
-        invalidate()
+        spectrumView.updateSpectrum(bands, rms, bass)
     }
 
-    fun clearAudioPulse() {
-        audioRms = 0f
-        audioBass = 0f
-        audioMidHigh = 0f
-        waveView.clearLiveBands()
-        invalidate()
-    }
-
-    override fun dispatchDraw(canvas: Canvas) {
-        super.dispatchDraw(canvas)
-        if (!currentConfig.audioReactiveBorder) return
-        val energy = (audioRms * 0.55f + audioBass * 0.75f + audioMidHigh * 0.25f).coerceIn(0f, 1f)
-        if (!playingState && energy <= 0.01f) return
-
-        val cw = islandContainer.width.toFloat()
-        val ch = islandContainer.height.toFloat()
-        if (cw <= 4f || ch <= 4f) return
-
-        val left = islandContainer.left.toFloat() + islandContainer.translationX
-        val top = islandContainer.top.toFloat() + islandContainer.translationY
-        val inset = 0.85f * density
-        rimRect.set(left + inset, top + inset, left + cw - inset, top + ch - inset)
-
-        val s = currentConfig.scale.coerceIn(FloatingLyricsConfig.SCALE_RANGE)
-        val bottomR = (22f * s * density - inset).coerceAtLeast(0f)
-        val topR = if (currentConfig.style == FloatingIslandStyle.NOTCH_CONNECTED) 0f else (24f * s * density - inset).coerceAtLeast(0f)
-        rimRadii[0] = topR; rimRadii[1] = topR; rimRadii[2] = topR; rimRadii[3] = topR
-        rimRadii[4] = bottomR; rimRadii[5] = bottomR; rimRadii[6] = bottomR; rimRadii[7] = bottomR
-
-        rimPath.rewind()
-        rimPath.addRoundRect(rimRect, rimRadii, Path.Direction.CW)
-
-        val cx = rimRect.centerX()
-        val cy = rimRect.centerY()
-        if (rimShader == null || rimShaderW != cw || rimShaderH != ch || rimShaderAccent != accentColorInt) {
-            rimShaderW = cw
-            rimShaderH = ch
-            rimShaderAccent = accentColorInt
-            val bright = ColorUtils.blendARGB(accentColorInt, Color.WHITE, 0.45f)
-            val soft = ColorUtils.setAlphaComponent(accentColorInt, 110)
-            val dim = ColorUtils.setAlphaComponent(accentColorInt, 38)
-            rimShader = SweepGradient(
-                cx,
-                cy,
-                intArrayOf(dim, soft, bright, accentColorInt, soft, dim),
-                floatArrayOf(0f, 0.18f, 0.42f, 0.58f, 0.82f, 1f),
-            )
-        }
-
-        rimMatrix.reset()
-        rimMatrix.setRotate(rimAngleDeg, cx, cy)
-        rimShader?.setLocalMatrix(rimMatrix)
-
-        val glowAlpha = ((0.16f + audioRms * 0.22f + audioBass * 0.26f) * 255f).roundToInt().coerceIn(28, 175)
-        val strokeAlpha = ((0.40f + audioRms * 0.26f + audioBass * 0.30f) * 255f).roundToInt().coerceIn(85, 245)
-
-        rimGlowPaint.shader = rimShader
-        rimGlowPaint.alpha = glowAlpha
-        rimGlowPaint.strokeWidth = (2.3f + audioBass * 2.1f) * density
-        canvas.drawPath(rimPath, rimGlowPaint)
-
-        rimStrokePaint.shader = rimShader
-        rimStrokePaint.alpha = strokeAlpha
-        rimStrokePaint.strokeWidth = (1.0f + audioBass * 0.65f) * density
-        canvas.drawPath(rimPath, rimStrokePaint)
+    fun clearAudioSpectrum() {
+        spectrumView.decayToIdle()
     }
 
     fun updateLyric(primary: String, secondary: String?, isFallbackTitle: Boolean = false) {
@@ -585,8 +533,203 @@ class FloatingLyricsOverlayView(
     fun onDetached() {
         handler.removeCallbacksAndMessages(null)
         waveView.setAnimating(false)
+        spectrumView.clearImmediate()
         textColumn.animate().cancel()
         islandContainer.animate().cancel()
+    }
+
+    /**
+     * 다이나믹 아일랜드 하단 실시간 20Hz–20kHz 32밴드 오디오 파형 스펙트럼 뷰.
+     * - 좌측(20Hz 서브 베이스)부터 중앙(보컬/중역) · 우측(20kHz 고역)까지 로그 스케일 실시간 반응
+     * - 빠른 어택 / 부드러운 디케이 + 플로팅 피크 홀드 캡 + 앨범 강조색 그라데이션 (GC 0)
+     */
+    private class IslandSpectrumView(context: Context) : View(context) {
+        private val density = context.resources.displayMetrics.density
+        private val bars = FloatArray(BAR_COUNT)
+        private val peaks = FloatArray(BAR_COUNT)
+        private val peakHold = IntArray(BAR_COUNT)
+
+        private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val peakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val floorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.argb(38, 255, 255, 255)
+        }
+        private val rect = RectF()
+
+        private var accentColor = Color.rgb(167, 139, 250)
+        private var barShader: LinearGradient? = null
+        private var shaderH = -1f
+        private var shaderAccent = 0
+        private var playing = false
+        private var decayingToIdle = false
+
+        fun setAccentColor(colorInt: Int) {
+            accentColor = colorInt
+            shaderAccent = 0
+            invalidate()
+        }
+
+        fun setPlaying(active: Boolean) {
+            playing = active
+            if (!active) {
+                decayToIdle()
+            } else {
+                invalidate()
+            }
+        }
+
+        fun updateSpectrum(bands: FloatArray, rms: Float, bass: Float) {
+            if (bands.isEmpty()) return
+            decayingToIdle = false
+            val srcLast = (bands.size - 1).coerceAtLeast(1)
+            val safeRms = rms.coerceIn(0f, 1f)
+            val safeBass = bass.coerceIn(0f, 1f)
+
+            for (i in 0 until BAR_COUNT) {
+                val frac = i.toFloat() / (BAR_COUNT - 1)
+                val srcPos = frac * srcLast
+                val i0 = srcPos.toInt().coerceIn(0, srcLast)
+                val i1 = (i0 + 1).coerceAtMost(srcLast)
+                val t = srcPos - i0
+                var v = bands[i0] + (bands[i1] - bands[i0]) * t
+
+                if (i <= 5) {
+                    val bassW = 1f - i / 6f
+                    v = (v * 0.72f + safeBass * 0.62f * bassW + safeRms * 0.10f).coerceIn(0f, 1f)
+                } else {
+                    val highLift = 1f + frac * 0.24f
+                    v = (v * highLift).coerceIn(0f, 1f)
+                }
+
+                val shaped = v.pow(0.84f).coerceIn(0f, 1f)
+                val prev = bars[i]
+                val next = if (shaped > prev) {
+                    prev + (shaped - prev) * 0.62f
+                } else {
+                    prev + (shaped - prev) * 0.24f
+                }
+                bars[i] = if (next < 0.004f) 0f else next
+
+                if (bars[i] >= peaks[i]) {
+                    peaks[i] = bars[i]
+                    peakHold[i] = 6
+                } else if (peakHold[i] > 0) {
+                    peakHold[i]--
+                } else {
+                    peaks[i] = (peaks[i] - 0.026f).coerceAtLeast(bars[i])
+                }
+            }
+            invalidate()
+        }
+
+        fun decayToIdle() {
+            decayingToIdle = true
+            postInvalidateOnAnimation()
+        }
+
+        fun clearImmediate() {
+            decayingToIdle = false
+            bars.fill(0f)
+            peaks.fill(0f)
+            peakHold.fill(0)
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 4f || h <= 4f) return
+
+            if (decayingToIdle) {
+                var anyActive = false
+                for (i in 0 until BAR_COUNT) {
+                    val nb = bars[i] * 0.80f
+                    val np = peaks[i] * 0.80f
+                    bars[i] = if (nb < 0.005f) 0f else nb
+                    peaks[i] = if (np < 0.005f) 0f else np
+                    if (bars[i] > 0f || peaks[i] > 0f) anyActive = true
+                }
+                if (anyActive) {
+                    postInvalidateOnAnimation()
+                } else {
+                    decayingToIdle = false
+                }
+            }
+
+            val floorH = (0.85f * density).coerceAtLeast(1f)
+            val topPad = 1.0f * density
+            val baseY = h - floorH
+            val usableH = (baseY - topPad).coerceAtLeast(4f)
+
+            // 하단 기준선
+            rect.set(0f, baseY, w, h)
+            canvas.drawRoundRect(rect, floorH * 0.5f, floorH * 0.5f, floorPaint)
+
+            if (barShader == null || shaderH != usableH || shaderAccent != accentColor) {
+                shaderH = usableH
+                shaderAccent = accentColor
+                val crest = ColorUtils.blendARGB(accentColor, Color.WHITE, 0.62f)
+                val mid = ColorUtils.setAlphaComponent(accentColor, 245)
+                val base = ColorUtils.setAlphaComponent(accentColor, 150)
+                barShader = LinearGradient(
+                    0f,
+                    topPad,
+                    0f,
+                    baseY,
+                    intArrayOf(crest, mid, base),
+                    floatArrayOf(0f, 0.48f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+
+            val gap = (w * 0.011f).coerceIn(1.2f * density, 2.4f * density)
+            val barW = ((w - gap * (BAR_COUNT - 1)) / BAR_COUNT).coerceAtLeast(1.5f * density)
+            val radius = barW * 0.5f
+            val minH = (2.1f * density).coerceAtMost(usableH * 0.24f)
+            val peakCapH = (1.5f * density).coerceAtLeast(1.5f)
+            val peakTint = ColorUtils.blendARGB(accentColor, Color.WHITE, 0.74f)
+
+            barPaint.shader = barShader
+
+            for (i in 0 until BAR_COUNT) {
+                val x = i * (barW + gap)
+                val v = bars[i]
+                val barH = (minH + v * (usableH - minH)).coerceIn(minH, usableH)
+                val topY = baseY - barH
+
+                if (v > 0.12f) {
+                    glowPaint.color = ColorUtils.setAlphaComponent(
+                        accentColor,
+                        (v * 56f).roundToInt().coerceIn(0, 60)
+                    )
+                    val gPad = 0.75f * density
+                    rect.set(x - gPad, (topY - gPad).coerceAtLeast(0f), x + barW + gPad, baseY)
+                    canvas.drawRoundRect(rect, radius + gPad, radius + gPad, glowPaint)
+                }
+
+                barPaint.alpha = if (playing || v > 0.01f) 255 else 110
+                rect.set(x, topY, x + barW, baseY)
+                canvas.drawRoundRect(rect, radius, radius, barPaint)
+
+                val pk = peaks[i]
+                if (pk > 0.08f && pk > v + 0.035f) {
+                    val peakY = (baseY - (minH + pk * (usableH - minH))).coerceAtLeast(0f)
+                    peakPaint.color = ColorUtils.setAlphaComponent(
+                        peakTint,
+                        (pk * 225f).roundToInt().coerceIn(72, 235)
+                    )
+                    rect.set(x, peakY, x + barW, (peakY + peakCapH).coerceAtMost(baseY))
+                    canvas.drawRoundRect(rect, peakCapH * 0.5f, peakCapH * 0.5f, peakPaint)
+                }
+            }
+        }
+
+        companion object {
+            private const val BAR_COUNT = 32
+        }
     }
 
     /**

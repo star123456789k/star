@@ -41,7 +41,6 @@ object CustomBackupHelper {
         runCatching { CustomTitleTranslator.flushToDisk(appCtx) }
         runCatching { CustomSongStats.flushToDisk(appCtx) }
         runCatching { CustomTranslationManager.flushToDisk(appCtx) }
-        runCatching { CustomCommentPulse.flushToDisk(appCtx) }
         CUSTOM_PREFS.forEach { prefName ->
             runCatching {
                 appCtx.getSharedPreferences(prefName, Context.MODE_PRIVATE).edit().commit()
@@ -56,7 +55,6 @@ object CustomBackupHelper {
         runCatching { AiLyricsTranslator.clearMemoryCache() }
         runCatching { AiSongAnalyzer.clearMemoryCache() }
         runCatching { CustomTranslationManager.reloadFromDisk(context) }
-        runCatching { CustomCommentPulse.reloadFromDisk(context) }
         runCatching { CustomTitleTranslator.reloadFromDisk(context) }
         runCatching { CustomSongStats.reloadFromDisk(context) }
         runCatching { CustomSettings.reload(context) }

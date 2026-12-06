@@ -72,8 +72,7 @@ import com.prism.music.ui.theme.PrismIcons
 import kotlinx.coroutines.launch
 
 /**
- * 가사 화면의 '해석' 버튼으로 열리는 심층 AI 노래 · 가사 해석 바텀 시트.
- * - 3가지 관점 전환(종합 해석 / 문학적 심층 / 표현·언어)
+ * 가사 화면의 '해석' 버튼으로 열리는 심층 AI 노래 · 가사 종합 해석 바텀 시트.
  * - 화자·시점·제목의 의미 카드 + 베지어 감정 곡선 그래프 + 구간별 접기/펼치기 + 후리가나·은유 표현 카드 + 음악적 포인트
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -89,14 +88,13 @@ fun AiSongAnalysisSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val configKey = CustomTranslationManager.rememberConfigKey()
 
-    var focus by remember(song.id) { mutableStateOf(SongAnalysisFocus.COMPREHENSIVE) }
-    var loading by remember(song.id, configKey, focus) { mutableStateOf(true) }
-    var result by remember(song.id, configKey, focus) { mutableStateOf<SongAnalysisResult?>(null) }
-    var error by remember(song.id, configKey, focus) { mutableStateOf<String?>(null) }
+    var loading by remember(song.id, configKey) { mutableStateOf(true) }
+    var result by remember(song.id, configKey) { mutableStateOf<SongAnalysisResult?>(null) }
+    var error by remember(song.id, configKey) { mutableStateOf<String?>(null) }
     var requestSeq by remember(song.id, configKey) { mutableIntStateOf(0) }
-    val collapsedSections = remember(song.id, focus) { mutableStateMapOf<Int, Boolean>() }
+    val collapsedSections = remember(song.id) { mutableStateMapOf<Int, Boolean>() }
 
-    fun runAnalysis(targetFocus: SongAnalysisFocus, forceRefresh: Boolean) {
+    fun runAnalysis(forceRefresh: Boolean) {
         val seq = ++requestSeq
         loading = true
         error = null
@@ -106,7 +104,6 @@ fun AiSongAnalysisSheet(
                 http = http,
                 song = song,
                 lyricsLines = lyricsLines,
-                focus = targetFocus,
                 forceRefresh = forceRefresh,
             )
             if (requestSeq != seq) return@launch
@@ -120,14 +117,14 @@ fun AiSongAnalysisSheet(
         }
     }
 
-    LaunchedEffect(song.id, configKey, focus) {
-        val cached = AiSongAnalyzer.getCached(context, song.id, lyricsLines, focus)
+    LaunchedEffect(song.id, configKey) {
+        val cached = AiSongAnalyzer.getCached(context, song.id, lyricsLines)
         if (cached != null) {
             result = cached
             error = null
             loading = false
         } else {
-            runAnalysis(focus, forceRefresh = false)
+            runAnalysis(forceRefresh = false)
         }
     }
 
@@ -214,7 +211,7 @@ fun AiSongAnalysisSheet(
                 }
 
                 if (!loading) {
-                    IconButton(onClick = { runAnalysis(focus, forceRefresh = true) }) {
+                    IconButton(onClick = { runAnalysis(forceRefresh = true) }) {
                         Icon(PrismIcons.Refresh, contentDescription = "다시 해석", modifier = Modifier.size(20.dp))
                     }
                 }
@@ -228,55 +225,6 @@ fun AiSongAnalysisSheet(
                     }
                 ) {
                     Icon(PrismIcons.Close, contentDescription = "닫기", modifier = Modifier.size(21.dp))
-                }
-            }
-
-            // 3가지 해석 관점 전환 칩 (종합 해석 / 문학적 심층 / 표현·언어)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                val primary = MaterialTheme.colorScheme.primary
-                val pillShape = RoundedCornerShape(12.dp)
-                SongAnalysisFocus.entries.forEach { mode ->
-                    val selected = focus == mode
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(pillShape)
-                            .background(
-                                if (selected) primary.copy(alpha = 0.18f)
-                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f)
-                            )
-                            .border(
-                                width = if (selected) 1.15.dp else 0.75.dp,
-                                color = if (selected) primary.copy(alpha = 0.72f)
-                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                                shape = pillShape,
-                            )
-                            .clickable {
-                                if (!selected) focus = mode
-                            }
-                            .padding(vertical = 7.dp, horizontal = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = mode.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) primary else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = mode.subtitle,
-                            fontSize = 9.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (selected) 0.9f else 0.7f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
             }
 
@@ -299,7 +247,7 @@ fun AiSongAnalysisSheet(
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = "AI가 '${focus.label}' 관점으로 가사를 깊이 분석하고 있습니다...",
+                                text = "AI가 전체 가사와 곡의 흐름을 깊이 분석하고 있습니다...",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
@@ -334,7 +282,7 @@ fun AiSongAnalysisSheet(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.error
                             )
-                            Button(onClick = { runAnalysis(focus, forceRefresh = true) }) {
+                            Button(onClick = { runAnalysis(forceRefresh = true) }) {
                                 Text("다시 시도")
                             }
                         }
@@ -488,7 +436,7 @@ fun AiSongAnalysisSheet(
 
                                 itemsIndexed(
                                     items = data.sections,
-                                    key = { idx, sec -> "sec_${focus.key}_${idx}_${sec.sectionTitle}" }
+                                    key = { idx, sec -> "sec_${idx}_${sec.sectionTitle}" }
                                 ) { idx, sec ->
                                     val collapsed = collapsedSections[idx] == true
                                     Column(
@@ -743,8 +691,8 @@ fun AiSongAnalysisSheet(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                                 )
-                                TextButton(onClick = { runAnalysis(focus, forceRefresh = true) }) {
-                                    Text("이 관점으로 다시 해석", fontSize = 12.sp)
+                                TextButton(onClick = { runAnalysis(forceRefresh = true) }) {
+                                    Text("다시 해석하기", fontSize = 12.sp)
                                 }
                             }
                         }

@@ -125,7 +125,6 @@ internal fun WidePlayerContent(
     reactiveAccent: Color = Color.White,
     reactiveAlbumTint: Color = reactiveAccent,
     vocalEnergy: (() -> Float)? = null,
-    pulseMarks: List<Float> = emptyList(),
 ) {
     val c = LocalContainer.current
     val pc = c.player
@@ -138,7 +137,7 @@ internal fun WidePlayerContent(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             // What's on the player (1.8.0) hides parts here too.
             if (settings.shows(PlayerPart.PROGRESS)) {
-                PlayheadScrubber(position, pc.shownDuration, pulseMarks = pulseMarks) {
+                PlayheadScrubber(position, pc.shownDuration) {
                     if (!BestPartChip() && settings.showQuality) QualityLabel(Modifier.align(Alignment.Center), selected = pane == PlayerPane.STATS) {
                         onPane(if (pane == PlayerPane.STATS) PlayerPane.LYRICS else PlayerPane.STATS)
                     }
@@ -261,7 +260,6 @@ private fun WideCover(
     reactiveAccent: Color = Color.White,
     reactiveAlbumTint: Color = reactiveAccent,
     vocalEnergy: (() -> Float)? = null,
-    pulseMarks: List<Float> = emptyList(),
 ) {
     val c = LocalContainer.current
     val pc = c.player

@@ -15,12 +15,6 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
-enum class SongAnalysisFocus(val key: String, val label: String, val subtitle: String) {
-    COMPREHENSIVE("comprehensive", "종합 해석", "서사 · 감정선 · 구간별"),
-    LITERARY("literary", "문학적 심층", "상징 · 비유 · 오마주"),
-    LANGUAGE("language", "표현 · 언어", "후리가나 · 뉘앙스"),
-}
-
 data class NarrativeFrame(
     val speaker: String = "",
     val listener: String = "",
@@ -62,14 +56,12 @@ data class SongAnalysisResult(
     val expressionCards: List<ExpressionNoteCard> = emptyList(),
     val notableExpressions: List<String> = emptyList(),
     val musicalHighlights: List<String> = emptyList(),
-    val focus: SongAnalysisFocus = SongAnalysisFocus.COMPREHENSIVE,
     val rawFallback: String? = null,
     val modelLabel: String = "",
     val analyzedAt: Long = 0L,
 ) {
     fun toShareableText(songTitle: String, artist: String): String = buildString {
         appendLine("🎵 $songTitle" + if (artist.isNotBlank()) " - $artist" else "")
-        appendLine("[${focus.label}]")
         appendLine()
         if (!rawFallback.isNullOrBlank()) {
             appendLine(rawFallback.trim())
@@ -170,16 +162,15 @@ object AiSongAnalyzer {
         songId: String,
         cleanedLines: List<String>,
         config: AiConfig,
-        focus: SongAnalysisFocus,
     ): String {
         val lyricsHash = md5(cleanedLines.joinToString("\n"))
-        val modelHash = md5("${CACHE_VERSION}_${focus.key}_${config.provider.name}_${config.model}_${config.endpoint}")
-        return "${CACHE_VERSION}_${focus.key}_${md5(songId)}_${lyricsHash.take(12)}_${modelHash.take(12)}"
+        val modelHash = md5("${CACHE_VERSION}_comprehensive_${config.provider.name}_${config.model}_${config.endpoint}")
+        return "${CACHE_VERSION}_comprehensive_${md5(songId)}_${lyricsHash.take(12)}_${modelHash.take(12)}"
     }
 
     private fun getCacheFile(context: Context, key: String): File = File(cacheDir(context), "$key.json")
 
-    private fun loadFromCache(context: Context, key: String, fallbackFocus: SongAnalysisFocus): SongAnalysisResult? {
+    private fun loadFromCache(context: Context, key: String): SongAnalysisResult? {
         synchronized(memCache) { memCache[key]?.let { return it } }
         val file = getCacheFile(context, key)
         if (!file.exists()) return null
@@ -189,7 +180,6 @@ object AiSongAnalyzer {
             val parsed = parseStructuredJson(
                 obj = json,
                 modelLabel = json.optString("modelLabel", ""),
-                focus = SongAnalysisFocus.entries.firstOrNull { it.key == json.optString("focus") } ?: fallbackFocus,
                 analyzedAt = json.optLong("analyzedAt", 0L),
                 rawFallback = json.optString("rawFallback", "").takeIf { it.isNotBlank() },
             ) ?: return@runCatching null
@@ -245,7 +235,6 @@ object AiSongAnalyzer {
                 })
                 put("notableExpressions", JSONArray(result.notableExpressions))
                 put("musicalHighlights", JSONArray(result.musicalHighlights))
-                put("focus", result.focus.key)
                 put("rawFallback", result.rawFallback ?: "")
                 put("modelLabel", result.modelLabel)
                 put("analyzedAt", result.analyzedAt)
@@ -258,13 +247,12 @@ object AiSongAnalyzer {
         context: Context,
         songId: String,
         lyricsLines: List<LyricLine>,
-        focus: SongAnalysisFocus = SongAnalysisFocus.COMPREHENSIVE,
     ): SongAnalysisResult? {
         val cleaned = cleanLyricLines(lyricsLines)
         if (cleaned.isEmpty()) return null
         val config = AiTranslationConfigStore.getConfig(context)
-        val key = cacheKey(songId, cleaned, config, focus)
-        return loadFromCache(context, key, focus)
+        val key = cacheKey(songId, cleaned, config)
+        return loadFromCache(context, key)
     }
 
     suspend fun analyze(
@@ -272,7 +260,6 @@ object AiSongAnalyzer {
         http: OkHttpClient,
         song: Song,
         lyricsLines: List<LyricLine>,
-        focus: SongAnalysisFocus = SongAnalysisFocus.COMPREHENSIVE,
         forceRefresh: Boolean = false,
     ): Result<SongAnalysisResult> = withContext(Dispatchers.IO) {
         val config = AiTranslationConfigStore.getConfig(context)
@@ -287,15 +274,15 @@ object AiSongAnalyzer {
             return@withContext Result.failure(IllegalStateException("해석할 가사가 없습니다."))
         }
 
-        val key = cacheKey(song.id, cleaned, config, focus)
+        val key = cacheKey(song.id, cleaned, config)
         if (!forceRefresh) {
-            loadFromCache(context, key, focus)?.let { return@withContext Result.success(it) }
+            loadFromCache(context, key)?.let { return@withContext Result.success(it) }
         }
 
         val mutex = inFlightLocks.computeIfAbsent(key) { Mutex() }
         mutex.withLock {
             if (!forceRefresh) {
-                loadFromCache(context, key, focus)?.let { return@withLock Result.success(it) }
+                loadFromCache(context, key)?.let { return@withLock Result.success(it) }
             }
 
             val lyricsBody = buildString {
@@ -311,25 +298,13 @@ object AiSongAnalyzer {
                 appendLine("곡 제목: ${song.title}")
                 if (song.artistText.isNotBlank()) appendLine("아티스트: ${song.artistText}")
                 song.album?.title?.takeIf { it.isNotBlank() }?.let { appendLine("앨범: $it") }
-                appendLine("요청 분석 관점: ${focus.label} (${focus.subtitle})")
                 appendLine()
                 appendLine("[전체 가사]")
                 append(lyricsBody)
             }
 
-            val focusGuidance = when (focus) {
-                SongAnalysisFocus.COMPREHENSIVE ->
-                    "노래의 스토리, 화자의 심리 변화, 구간별 감정선과 핵심 은유, 음악적 포인트를 균형 있고 깊이 있게 해석하세요."
-                SongAnalysisFocus.LITERARY ->
-                    "문학 비평가의 시선으로 시적 상징, 은유·환유, 반복되는 모티프, 고전/문학 오마주, 화자의 내면 심리 전개를 집중적으로 파고드세요."
-                SongAnalysisFocus.LANGUAGE ->
-                    "다국어 가사 번역·언어 전문가로서 일본어 한자 후리가나(히라가나/발음), 중의적 언어유희(카케코토바·말장난), 직역과 의역의 어감 차이, 원어민만 느끼는 미묘한 뉘앙스를 집중 해설하세요."
-            }
-
             val systemPrompt = """당신은 음악 평론가이자 문학·다국어 가사 해석 전문가입니다.
-주어진 노래 정보와 전체 가사를 깊이 분석하여 한국어로 통찰력 있고 품격 있게 해석해 주세요.
-[이번 해석 관점 지침]
-$focusGuidance
+주어진 노래 정보와 전체 가사를 깊이 분석하여 노래의 스토리, 화자의 심리 변화, 감정선, 구간별 해석, 시적 은유 및 핵심 원문 표현(후리가나/발음·어감 차이), 음악적 포인트를 한국어로 통찰력 있고 품격 있게 종합 해석해 주세요.
 
 반드시 아래 JSON 객체 형식만 반환하세요 (코드블록 없이 순수 JSON):
 {
@@ -394,7 +369,6 @@ $focusGuidance
                 val parsed = parseAnalysis(
                     raw = raw,
                     modelLabel = "${config.provider.label} · $modelName",
-                    focus = focus,
                 )
                 saveToCache(context, key, parsed)
                 Result.success(parsed)
@@ -406,7 +380,7 @@ $focusGuidance
         }
     }
 
-    private fun parseAnalysis(raw: String, modelLabel: String, focus: SongAnalysisFocus): SongAnalysisResult {
+    private fun parseAnalysis(raw: String, modelLabel: String): SongAnalysisResult {
         val now = System.currentTimeMillis()
         var text = raw.trim()
         if (text.startsWith("```json")) text = text.removePrefix("```json").trim()
@@ -419,7 +393,7 @@ $focusGuidance
 
         val obj = runCatching { JSONObject(jsonStr) }.getOrNull()
         if (obj != null) {
-            parseStructuredJson(obj, modelLabel, focus, now, rawFallback = null)?.let { return it }
+            parseStructuredJson(obj, modelLabel, now, rawFallback = null)?.let { return it }
         }
 
         return SongAnalysisResult(
@@ -427,7 +401,6 @@ $focusGuidance
             moodKeywords = emptyList(),
             backgroundAndTheme = "",
             sections = emptyList(),
-            focus = focus,
             rawFallback = text.ifBlank { "AI 해석 응답이 비어 있습니다." },
             modelLabel = modelLabel,
             analyzedAt = now,
@@ -437,7 +410,6 @@ $focusGuidance
     private fun parseStructuredJson(
         obj: JSONObject,
         modelLabel: String,
-        focus: SongAnalysisFocus,
         analyzedAt: Long,
         rawFallback: String?,
     ): SongAnalysisResult? {
@@ -538,7 +510,6 @@ $focusGuidance
             expressionCards = exprCards,
             notableExpressions = notes,
             musicalHighlights = musical,
-            focus = focus,
             rawFallback = rawFallback,
             modelLabel = modelLabel,
             analyzedAt = analyzedAt,

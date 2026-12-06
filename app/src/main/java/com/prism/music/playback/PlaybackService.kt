@@ -182,6 +182,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
 
     private lateinit var lockScreen: com.prism.music.ui.lockscreen.LockScreenGate
     private lateinit var floatingLyrics: com.prism.music.custom.FloatingLyricsController
+    private lateinit var globalBassHaptics: com.prism.music.custom.GlobalBassHapticController
 
     /**
      * #569: another of the per-icon services ([PlaybackServices]) was already running in this process when this one was
@@ -307,6 +308,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
         applySkipSilence()
         lockScreen = com.prism.music.ui.lockscreen.LockScreenGate(this, c.settings.flow, player, scope).also { it.start() }
         floatingLyrics = com.prism.music.custom.FloatingLyricsController(this, c, player, scope, onStateChanged = { updateButtons() }).also { it.start() }
+        globalBassHaptics = com.prism.music.custom.GlobalBassHapticController(this, player, scope).also { it.start() }
 
         sessionPlayer = LyricsOverlayPlayer(player)
         carLyrics = CarLyrics(this, c, player, sessionPlayer, scope)
@@ -842,6 +844,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
         if (PlaybackServices.running == this::class.java) PlaybackServices.running = null
         lockScreen.stop()
         if (::floatingLyrics.isInitialized) floatingLyrics.stop()
+        if (::globalBassHaptics.isInitialized) globalBassHaptics.stop()
         PlaybackServices.failForTest = null
         PlaybackServices.taskRemovedForTest = null
         if (PlaybackServices.playerForTest === player) PlaybackServices.playerForTest = null
@@ -997,6 +1000,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
         PlayTileService.update(this)
         carLyrics.refresh()
         if (::floatingLyrics.isInitialized) floatingLyrics.onSongChanged()
+        if (::globalBassHaptics.isInitialized) globalBassHaptics.onSongChanged()
         scheduleSave()
     }
 
@@ -1150,6 +1154,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         if (::floatingLyrics.isInitialized) floatingLyrics.onPlaybackChanged()
+        if (::globalBassHaptics.isInitialized) globalBassHaptics.onPlaybackChanged()
         if (isPlaying) setNotificationClosed(false)
         PlayTileService.update(this)
         val now = SystemClock.elapsedRealtime()
@@ -1222,6 +1227,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
 
     override fun onPlaybackStateChanged(playbackState: Int) {
         if (::floatingLyrics.isInitialized) floatingLyrics.onPlaybackChanged()
+        if (::globalBassHaptics.isInitialized) globalBassHaptics.onPlaybackChanged()
         val now = SystemClock.elapsedRealtime()
         // The sitting's counts (1.8.7): a wait for data while playing, till it plays again or stops.
         if (playbackState == Player.STATE_BUFFERING && player.playWhenReady && startedLoading == null) AudioDiagnostics.session.bufferingStarted()

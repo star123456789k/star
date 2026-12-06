@@ -1,8 +1,10 @@
 package com.prism.music.ui.player
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.os.Build
 import android.os.SystemClock
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -10,7 +12,8 @@ import android.os.VibratorManager
 /**
  * 실시간 저음 킥(`bassImpact`) 연동 촉각 햅틱 엔진.
  * - API 30+(Android 11+): 리니어 진동 모터용 `PRIMITIVE_THUD` / `PRIMITIVE_LOW_TICK`으로 묵직하고 깔끔한 킥 타격감 구현.
- * - API 26~29: 짧은 `VibrationEffect.createOneShot` 폴백.
+ * - API 33+(Android 13+): `VibrationAttributes.USAGE_MEDIA` 지정으로 홈 화면·다른 앱 사용 중(전역 백그라운드 재생)에도 차단 없이 작동.
+ * - API 26~29: 짧은 `VibrationEffect.createOneShot` + `AudioAttributes.USAGE_MEDIA` 폴백.
  * - 쿨다운 및 강도 스케일링으로 웅웅거림과 배터리 소모를 방지합니다.
  */
 internal class BassHapticEngine(context: Context) {
@@ -22,6 +25,18 @@ internal class BassHapticEngine(context: Context) {
             context.getSystemService(Vibrator::class.java)
         }
     }.getOrNull()
+
+    private val mediaVibrationAttributes: VibrationAttributes? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching {
+                VibrationAttributes.createForUsage(VibrationAttributes.USAGE_MEDIA)
+            }.getOrNull()
+        } else null
+
+    private val legacyMediaAudioAttributes: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+        .build()
 
     private val hasVibrator: Boolean = runCatching { vibrator?.hasVibrator() == true }.getOrDefault(false)
 
@@ -88,7 +103,7 @@ internal class BassHapticEngine(context: Context) {
     private fun fireKick(level: Int, intensity: Float) {
         val vib = vibrator ?: return
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && (supportsThud || supportsLowTick || supportsTick)) {
+                val effect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && (supportsThud || supportsLowTick || supportsTick)) {
                 val scale = when (level) {
                     1 -> 0.24f + intensity * 0.22f
                     2 -> 0.44f + intensity * 0.30f
@@ -106,7 +121,7 @@ internal class BassHapticEngine(context: Context) {
                     supportsLowTick -> comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, scale)
                     else -> comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, scale)
                 }
-                vib.vibrate(comp.compose())
+                comp.compose()
             } else {
                 val durMs = when (level) {
                     1 -> 11L
@@ -118,7 +133,13 @@ internal class BassHapticEngine(context: Context) {
                     2 -> (92 + intensity * 65).toInt()
                     else -> (148 + intensity * 90).toInt()
                 }.coerceIn(24, 255)
-                vib.vibrate(VibrationEffect.createOneShot(durMs, amp))
+                VibrationEffect.createOneShot(durMs, amp)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && mediaVibrationAttributes != null) {
+                vib.vibrate(effect, mediaVibrationAttributes)
+            } else {
+                @Suppress("DEPRECATION")
+                vib.vibrate(effect, legacyMediaAudioAttributes)
             }
         }
     }

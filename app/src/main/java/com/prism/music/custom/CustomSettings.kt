@@ -27,7 +27,6 @@ object CustomSettings {
     private const val KEY_BASS_STAR_SPEED_LEVEL = "bass_star_speed_level"
     private const val KEY_BASS_SPECTRUM_OFFSET_DP = "bass_spectrum_offset_dp"
     private const val KEY_MELODY_VARIANT = "melody_visualizer_variant"
-    private const val KEY_COMMENT_PULSE_ENABLED = "comment_pulse_enabled"
     private const val KEY_BASS_HAPTIC_LEVEL = "bass_haptic_level"
     private const val KEY_VOCAL_REACTIVE_LYRICS = "vocal_reactive_lyrics"
 
@@ -71,7 +70,6 @@ object CustomSettings {
     private var _bassStarSpeedLevelFlow: MutableStateFlow<Int>? = null
     private var _bassSpectrumOffsetDpFlow: MutableStateFlow<Float>? = null
     private var _melodyVariantFlow: MutableStateFlow<Int>? = null
-    private var _commentPulseEnabledFlow: MutableStateFlow<Boolean>? = null
     private var _bassHapticLevelFlow: MutableStateFlow<Int>? = null
     private var _vocalReactiveLyricsFlow: MutableStateFlow<Boolean>? = null
 
@@ -350,25 +348,6 @@ object CustomSettings {
         getMelodyVariantFlow(context).value = clamped
     }
 
-    private fun getCommentPulseEnabledFlow(context: Context): MutableStateFlow<Boolean> {
-        return _commentPulseEnabledFlow ?: synchronized(this) {
-            _commentPulseEnabledFlow ?: MutableStateFlow(isCommentPulseEnabled(context)).also {
-                _commentPulseEnabledFlow = it
-            }
-        }
-    }
-
-    fun isCommentPulseEnabled(context: Context): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getBoolean(KEY_COMMENT_PULSE_ENABLED, true)
-    }
-
-    fun setCommentPulseEnabled(context: Context, enabled: Boolean) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(KEY_COMMENT_PULSE_ENABLED, enabled).commit()
-        getCommentPulseEnabledFlow(context).value = enabled
-    }
-
     private fun getBassHapticLevelFlow(context: Context): MutableStateFlow<Int> {
         return _bassHapticLevelFlow ?: synchronized(this) {
             _bassHapticLevelFlow ?: MutableStateFlow(getBassHapticLevel(context)).also {
@@ -376,6 +355,9 @@ object CustomSettings {
             }
         }
     }
+
+    fun observeBassHapticLevel(context: Context): kotlinx.coroutines.flow.StateFlow<Int> =
+        getBassHapticLevelFlow(context.applicationContext)
 
     fun getBassHapticLevel(context: Context): Int {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -424,7 +406,6 @@ object CustomSettings {
         _bassStarSpeedLevelFlow?.value = getBassStarSpeedLevel(context)
         _bassSpectrumOffsetDpFlow?.value = getBassSpectrumOffsetDp(context)
         _melodyVariantFlow?.value = getMelodyVariant(context)
-        _commentPulseEnabledFlow?.value = isCommentPulseEnabled(context)
         _bassHapticLevelFlow?.value = getBassHapticLevel(context)
         _vocalReactiveLyricsFlow?.value = isVocalReactiveLyricsEnabled(context)
     }
@@ -537,14 +518,6 @@ object CustomSettings {
     fun rememberMelodyVariant(): Int {
         val context = LocalContext.current
         val flow = remember(context) { getMelodyVariantFlow(context) }
-        val state by flow.collectAsState()
-        return state
-    }
-
-    @Composable
-    fun rememberCommentPulseEnabled(): Boolean {
-        val context = LocalContext.current
-        val flow = remember(context) { getCommentPulseEnabledFlow(context) }
         val state by flow.collectAsState()
         return state
     }

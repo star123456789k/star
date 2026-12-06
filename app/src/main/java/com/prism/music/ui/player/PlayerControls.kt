@@ -403,21 +403,12 @@ fun onDark(c: Color): Color {
  * recompose, not the player around them (1.7.4; the whole player was redone four times a second).
  */
 @Composable
-fun PlayheadScrubber(
-    position: androidx.compose.runtime.State<Long>,
-    durationMs: Long,
-    pulseMarks: List<Float> = emptyList(),
-    centerLabel: @Composable BoxScope.() -> Unit = {},
-) = PlayerScrubber(position.value, durationMs, pulseMarks, centerLabel)
+fun PlayheadScrubber(position: androidx.compose.runtime.State<Long>, durationMs: Long, centerLabel: @Composable BoxScope.() -> Unit = {}) =
+    PlayerScrubber(position.value, durationMs, centerLabel)
 
 /** Seek bar with elapsed / remaining under it and a centre label between them. */
 @Composable
-fun PlayerScrubber(
-    positionMs: Long,
-    durationMs: Long,
-    pulseMarks: List<Float> = emptyList(),
-    centerLabel: @Composable BoxScope.() -> Unit = {},
-) {
+fun PlayerScrubber(positionMs: Long, durationMs: Long, centerLabel: @Composable BoxScope.() -> Unit = {}) {
     val pc = LocalContainer.current.player
     val current by pc.currentSong.collectAsState()
     // A live stream has no start or end: a full bar marked LIVE, not a clock of its rolling window.
@@ -507,13 +498,7 @@ fun PlayerScrubber(
             thumb = knob != com.prism.music.data.prefs.ScrubberThumb.NONE,
             thumbShape = knob,
             spectrum = true,
-            marks = remember(bestMark, blendMark, pulseMarks) {
-                buildList {
-                    bestMark?.let(::add)
-                    blendMark?.let(::add)
-                    pulseMarks.forEach { f -> if (f in 0.01f..0.99f) add(f) }
-                }
-            },
+            marks = listOfNotNull(bestMark, blendMark),
             fill = fill,
             wave = wave,
             pulse = pulse?.let { level -> { level.floatValue } },
