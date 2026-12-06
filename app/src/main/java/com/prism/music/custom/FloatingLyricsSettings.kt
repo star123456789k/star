@@ -35,6 +35,7 @@ data class FloatingLyricsConfig(
     val audioReactiveBorder: Boolean = true,
     val edgeVisualizer: Boolean = true,
     val edgeVisualizerIntensity: Float = DEFAULT_EDGE_INTENSITY,
+    val effectOnlyMode: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_OPACITY = 0.88f
@@ -79,6 +80,7 @@ object FloatingLyricsSettings {
     private const val KEY_AUDIO_REACTIVE_BORDER = "audio_reactive_border"
     private const val KEY_EDGE_VISUALIZER = "edge_visualizer"
     private const val KEY_EDGE_VISUALIZER_INTENSITY = "edge_visualizer_intensity"
+    private const val KEY_EFFECT_ONLY_MODE = "effect_only_mode"
 
     @Volatile
     private var stateFlow: MutableStateFlow<FloatingLyricsConfig>? = null
@@ -126,6 +128,7 @@ object FloatingLyricsSettings {
             edgeVisualizer = prefs.getBoolean(KEY_EDGE_VISUALIZER, true),
             edgeVisualizerIntensity = prefs.getFloat(KEY_EDGE_VISUALIZER_INTENSITY, FloatingLyricsConfig.DEFAULT_EDGE_INTENSITY)
                 .coerceIn(FloatingLyricsConfig.EDGE_INTENSITY_RANGE),
+            effectOnlyMode = prefs.getBoolean(KEY_EFFECT_ONLY_MODE, false),
         )
     }
 
@@ -174,6 +177,7 @@ object FloatingLyricsSettings {
             .putBoolean(KEY_AUDIO_REACTIVE_BORDER, normalized.audioReactiveBorder)
             .putBoolean(KEY_EDGE_VISUALIZER, normalized.edgeVisualizer)
             .putFloat(KEY_EDGE_VISUALIZER_INTENSITY, normalized.edgeVisualizerIntensity)
+            .putBoolean(KEY_EFFECT_ONLY_MODE, normalized.effectOnlyMode)
             .apply()
         getMutableFlow(context).value = normalized
         FloatingLyricsTileService.update(context.applicationContext)

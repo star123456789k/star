@@ -77,6 +77,7 @@ class FloatingLyricsController(
     private var permissionJob: Job? = null
     private var translateSettingJob: Job? = null
     private var visualizerJob: Job? = null
+    private var moodJob: Job? = null
     private var loadJob: Job? = null
     private var translateJob: Job? = null
     private var tickJob: Job? = null
@@ -94,7 +95,9 @@ class FloatingLyricsController(
     private var melodyClassicVariant: Boolean = false
     private var reduceMotion: Boolean = false
     private var visualizerPaused: Boolean = false
-    private var activeMoodTheme: MoodEffectTheme? = null
+    private var moodEffectEnabled: Boolean = CustomSettings.isMoodEffectEnabled(context)
+    private var moodEffectOverride: String = CustomSettings.getMoodEffectOverride(context)
+    private var activeMoodTheme: MoodEffectTheme? = CustomMoodEffects.activeMoodFlow.value?.theme
     private var edgeFadePending: Boolean = false
 
     private var config = FloatingLyricsSettings.get(context)
@@ -187,27 +190,41 @@ class FloatingLyricsController(
                 c.settings.flow.map { Triple(it.visualizer, it.reduceMotion, it.performancePauses(PerformancePart.VISUALIZER)) }.distinctUntilChanged(),
                 CustomSettings.observeMelodyVariant(context),
                 CustomMoodEffects.activeMoodFlow,
-            ) { (style, reduce, paused), melVariant, moodMatch ->
+                CustomSettings.observeMoodEffectEnabled(context),
+                CustomSettings.observeMoodEffectOverride(context),
+            ) { (style, reduce, paused), melVariant, moodMatch, mEnabled, mOverride ->
                 VisualStateSnapshot(
                     style = style,
                     reduceMotion = reduce,
                     visualizerPaused = paused,
                     melodyClassic = melVariant == CustomSettings.MELODY_VARIANT_BUILD42,
-                    moodTheme = moodMatch?.theme,
+                    moodTheme = if (mEnabled) (MoodEffectTheme.fromKey(mOverride) ?: moodMatch?.theme) else null,
+                    moodEnabled = mEnabled,
+                    moodOverride = mOverride,
                 )
             }.distinctUntilChanged().collect { snap ->
-                val styleChanged = activeVisualizerStyle != snap.style ||
+                val moodPrefChanged = moodEffectEnabled != snap.moodEnabled || moodEffectOverride != snap.moodOverride
+                val visibilityChanged = activeVisualizerStyle != snap.style ||
                     reduceMotion != snap.reduceMotion ||
-                    visualizerPaused != snap.visualizerPaused
+                    visualizerPaused != snap.visualizerPaused ||
+                    activeMoodTheme != snap.moodTheme
                 activeVisualizerStyle = snap.style
                 reduceMotion = snap.reduceMotion
                 visualizerPaused = snap.visualizerPaused
                 melodyClassicVariant = snap.melodyClassic
+                moodEffectEnabled = snap.moodEnabled
+                moodEffectOverride = snap.moodOverride
                 activeMoodTheme = snap.moodTheme
 
-                edgeOverlayView?.setVisualizerStyle(snap.style, snap.melodyClassic)
-                edgeOverlayView?.setMoodTint(snap.moodTheme?.primaryColorInt, snap.moodTheme?.secondaryColorInt)
-                if (styleChanged) {
+                val effStyle = effectiveEdgeStyle()
+                edgeOverlayView?.setVisualizerStyle(effStyle, snap.melodyClassic)
+                edgeOverlayView?.setMoodTheme(snap.moodTheme)
+                overlayView?.setMoodTheme(snap.moodTheme)
+
+                if (moodPrefChanged) {
+                    currentSong?.let { s -> resolveSongMood(s, currentLyrics) }
+                }
+                if (visibilityChanged) {
                     updateVisibility(forceRelayout = false)
                 }
             }
@@ -223,6 +240,7 @@ class FloatingLyricsController(
         permissionJob?.cancel()
         translateSettingJob?.cancel()
         visualizerJob?.cancel()
+        moodJob?.cancel()
         loadJob?.cancel()
         translateJob?.cancel()
         tickJob?.cancel()
@@ -249,6 +267,7 @@ class FloatingLyricsController(
             currentTranslation = null
             currentArtwork = null
             loadJob?.cancel()
+            moodJob?.cancel()
             translateJob?.cancel()
             syncNotification()
             updateVisibility()
@@ -274,12 +293,13 @@ class FloatingLyricsController(
 
         overlayView?.setSongMeta(song.title, song.artistText)
         overlayView?.setArtwork(null)
-        overlayView?.setAccentColor(currentPalette.accent)
+        overlayView?.setPalette(currentPalette.accent, currentPalette.c0, currentPalette.c1, currentPalette.c2)
         edgeOverlayView?.setPalette(currentPalette.accent, currentPalette.c0, currentPalette.c1, currentPalette.c2)
         edgeOverlayView?.clearImmediate()
         overlayView?.updateLyric("♪ ${song.title}", song.artistText, isFallbackTitle = true)
 
         loadJob?.cancel()
+        moodJob?.cancel()
         translateJob?.cancel()
         if (config.enabled) {
             loadSongResources(song)
@@ -338,12 +358,15 @@ class FloatingLyricsController(
                     currentArtwork = bmp
                     currentPalette = palette
                     overlayView?.setArtwork(bmp)
-                    overlayView?.setAccentColor(palette.accent)
+                    overlayView?.setPalette(palette.accent, palette.c0, palette.c1, palette.c2)
                     edgeOverlayView?.setPalette(palette.accent, palette.c0, palette.c1, palette.c2)
                 }
             }
 
-            // 2. 싱크 가사 로드 (에피소드 제외)
+            // 1.5 백그라운드/타앱 사용 중에도 제목/캐시로 먼저 곡 분위기 즉시 매칭
+            resolveSongMood(song, null)
+
+            // 2. 싱크 가사 로드 (에피소드 제외; 이펙트 전용 모드여도 가사 기반 분위기 매칭을 위해 로드)
             if (song.isEpisode) return@launch
             val fetched = withContext(Dispatchers.IO) {
                 runCatching { c.lyrics.auto(song) }.getOrNull()
@@ -351,12 +374,66 @@ class FloatingLyricsController(
             if (currentSongId != song.id) return@launch
             val synced = fetched?.takeIf { it.synced && it.lines.any { line -> line.timeMs >= 0 } }
             currentLyrics = synced
-            if (synced != null) {
+            resolveSongMood(song, synced ?: fetched)
+            if (synced != null && !config.effectOnlyMode) {
                 tickOnce()
                 if (config.showTranslation) {
                     startTranslation(song, synced)
                 }
             }
+        }
+    }
+
+    private fun resolveSongMood(song: Song, lyrics: Lyrics?) {
+        moodJob?.cancel()
+        if (!moodEffectEnabled) {
+            applyResolvedMood(null)
+            return
+        }
+        val manual = MoodEffectTheme.fromKey(moodEffectOverride)
+        if (manual != null) {
+            val res = MoodMatchResult(manual, manual.label, "직접 고정 선택")
+            CustomMoodEffects.updateActiveMood(res)
+            applyResolvedMood(manual)
+            return
+        }
+        val lines = lyrics?.lines.orEmpty()
+        moodJob = scope.launch(Dispatchers.Main) {
+            val targetLang = c.settings.current.lyrics.translateTo
+            val quick = withContext(Dispatchers.IO) {
+                val transTitle = runCatching { CustomTitleTranslator.getBestCached(context, song, targetLang) }.getOrNull()
+                CustomMoodEffects.getCachedAiMatch(context, song.id)
+                    ?: CustomMoodEffects.matchByKeywords(context, song, lines, transTitle)
+            }
+            if (currentSongId != song.id) return@launch
+            if (quick != null) {
+                CustomMoodEffects.updateActiveMood(quick)
+                applyResolvedMood(quick.theme)
+            }
+            if (lines.isNotEmpty()) {
+                val ai = CustomMoodEffects.classifyWithAiIfAvailable(context, c.http, song, lines)
+                if (currentSongId != song.id) return@launch
+                if (ai != null) {
+                    CustomMoodEffects.updateActiveMood(ai)
+                    applyResolvedMood(ai.theme)
+                } else if (quick == null) {
+                    CustomMoodEffects.updateActiveMood(null)
+                    applyResolvedMood(null)
+                }
+            } else if (quick == null) {
+                CustomMoodEffects.updateActiveMood(null)
+                applyResolvedMood(null)
+            }
+        }
+    }
+
+    private fun applyResolvedMood(theme: MoodEffectTheme?) {
+        val changed = activeMoodTheme != theme
+        activeMoodTheme = theme
+        edgeOverlayView?.setMoodTheme(theme)
+        overlayView?.setMoodTheme(theme)
+        if (changed) {
+            updateVisibility(forceRelayout = false)
         }
     }
 
@@ -425,12 +502,22 @@ class FloatingLyricsController(
         return player.mediaItemCount > 0
     }
 
+    private fun effectiveEdgeStyle(): VisualizerStyle =
+        if (config.effectOnlyMode && activeVisualizerStyle == VisualizerStyle.OFF) {
+            VisualizerStyle.MELODY
+        } else {
+            activeVisualizerStyle
+        }
+
+    private fun shouldShowIslandCapsule(): Boolean =
+        shouldShowOverlay() && !config.effectOnlyMode
+
     private fun shouldShowEdgeVisualizer(): Boolean {
         if (!shouldShowOverlay()) return false
-        if (!config.edgeVisualizer) return false
-        if (activeVisualizerStyle == VisualizerStyle.OFF) return false
         if (reduceMotion || visualizerPaused) return false
-        return true
+        if (config.effectOnlyMode) return true
+        if (!config.edgeVisualizer) return false
+        return activeVisualizerStyle != VisualizerStyle.OFF || activeMoodTheme != null
     }
 
     private fun updateVisibility(forceRelayout: Boolean = false) {
@@ -450,6 +537,7 @@ class FloatingLyricsController(
             loadSongResources(song)
         }
 
+        val showIsland = shouldShowIslandCapsule()
         val showEdge = shouldShowEdgeVisualizer()
         var needBringIslandToFront = false
         if (!showEdge) {
@@ -457,28 +545,33 @@ class FloatingLyricsController(
             detachEdgeOverlay()
         } else if (edgeOverlayView == null) {
             attachEdgeOverlay()
-            needBringIslandToFront = overlayView != null
+            needBringIslandToFront = showIsland && overlayView != null
         } else if (forceRelayout) {
             edgeOverlayView?.setIntensity(config.edgeVisualizerIntensity)
-            edgeOverlayView?.setVisualizerStyle(activeVisualizerStyle, melodyClassicVariant)
-            edgeOverlayView?.setMoodTint(activeMoodTheme?.primaryColorInt, activeMoodTheme?.secondaryColorInt)
+            edgeOverlayView?.setVisualizerStyle(effectiveEdgeStyle(), melodyClassicVariant)
+            edgeOverlayView?.setMoodTheme(activeMoodTheme)
             runCatching { wm?.updateViewLayout(edgeOverlayView, buildEdgeLayoutParams()) }
         }
 
-        if (needBringIslandToFront) {
-            // 전역 가장자리 뷰를 새로 붙였으면 다이나믹 아일랜드 캡슐을 다시 최상단 Z-오더로 올림
+        if (!showIsland) {
+            tickJob?.cancel()
+            tickJob = null
             detachOverlay()
+        } else {
+            if (needBringIslandToFront) {
+                // 전역 가장자리 뷰를 새로 붙였으면 다이나믹 아일랜드 캡슐을 다시 최상단 Z-오더로 올림
+                detachOverlay()
+            }
+            if (overlayView == null) {
+                attachOverlay()
+            } else if (forceRelayout) {
+                applyLayoutUpdate()
+            }
+            startTickerIfNeeded()
+            tickOnce()
         }
 
-        if (overlayView == null) {
-            attachOverlay()
-        } else if (forceRelayout) {
-            applyLayoutUpdate()
-        }
-
-        startTickerIfNeeded()
         syncAudioReactiveLoop()
-        tickOnce()
     }
 
     private fun attachOverlay() {
@@ -522,7 +615,8 @@ class FloatingLyricsController(
             view.updateLyric("♪ ${s.title}", s.artistText, isFallbackTitle = true)
         }
         view.setArtwork(currentArtwork)
-        view.setAccentColor(currentPalette.accent)
+        view.setPalette(currentPalette.accent, currentPalette.c0, currentPalette.c1, currentPalette.c2)
+        view.setMoodTheme(activeMoodTheme)
         view.setPlaying(player.isPlaying)
 
         try {
@@ -562,9 +656,9 @@ class FloatingLyricsController(
         if (!FloatingLyricsSettings.canDrawOverlays(context)) return
 
         val view = GlobalEdgeVisualizerOverlayView(context).apply {
-            setVisualizerStyle(activeVisualizerStyle, melodyClassicVariant)
+            setVisualizerStyle(effectiveEdgeStyle(), melodyClassicVariant)
             setPalette(currentPalette.accent, currentPalette.c0, currentPalette.c1, currentPalette.c2)
-            setMoodTint(activeMoodTheme?.primaryColorInt, activeMoodTheme?.secondaryColorInt)
+            setMoodTheme(activeMoodTheme)
             setIntensity(config.edgeVisualizerIntensity)
         }
         val params = buildEdgeLayoutParams()
@@ -680,9 +774,9 @@ class FloatingLyricsController(
 
     private fun syncAudioReactiveLoop() {
         val hasEdge = edgeOverlayView != null
-        val wantSpectrum = config.audioReactiveBorder && overlayView != null
+        val hasIsland = overlayView != null
         val playing = player.isPlaying
-        val needAudio = (wantSpectrum || hasEdge) &&
+        val needAudio = (hasIsland || hasEdge) &&
             screenInteractive &&
             currentSongId != null &&
             (playing || (hasEdge && edgeFadePending))
@@ -703,8 +797,8 @@ class FloatingLyricsController(
                 val songId = currentSongId
                 val isNowPlaying = player.isPlaying
                 val activeEdge = edge != null
-                val activeSpectrum = view != null && config.audioReactiveBorder
-                if ((!activeSpectrum && !activeEdge) || songId == null || (!isNowPlaying && !(activeEdge && edgeFadePending))) {
+                val activeIsland = view != null
+                if ((!activeIsland && !activeEdge) || songId == null || (!isNowPlaying && !(activeEdge && edgeFadePending))) {
                     break
                 }
                 val nowNs = System.nanoTime()
@@ -718,14 +812,17 @@ class FloatingLyricsController(
                 }
                 if (!matched) audioFrame.decay(dtSec)
 
-                if (activeSpectrum && isNowPlaying) {
-                    view!!.updateAudioSpectrum(audioFrame.bands, audioFrame.rmsEnergy, audioFrame.bassImpact)
+                if (activeIsland) {
+                    view!!.stepAmbientMood(audioFrame.rmsEnergy, audioFrame.bassImpact, audioFrame.midHighEnergy, isNowPlaying, dtSec)
+                    if (config.audioReactiveBorder && isNowPlaying) {
+                        view.updateAudioSpectrum(audioFrame.bands, audioFrame.rmsEnergy, audioFrame.bassImpact)
+                    }
                 }
                 if (activeEdge) {
                     val stillVisible = edge!!.stepAudio(audioFrame, isNowPlaying, dtSec)
                     if (!isNowPlaying && !stillVisible) {
                         edgeFadePending = false
-                        if (!activeSpectrum) break
+                        if (!activeIsland) break
                     }
                 }
                 delay(if (activeEdge) 16L else 22L)
@@ -788,6 +885,8 @@ class FloatingLyricsController(
         val visualizerPaused: Boolean,
         val melodyClassic: Boolean,
         val moodTheme: MoodEffectTheme?,
+        val moodEnabled: Boolean,
+        val moodOverride: String,
     )
 
     private fun tickOnce() {

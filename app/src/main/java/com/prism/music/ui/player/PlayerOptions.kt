@@ -814,7 +814,7 @@ private fun VisualizerModeQuickCard(
             Spacer(Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 hapticLabels.forEachIndexed { idx, label ->
                     val active = bassHapticLevel == idx
@@ -837,12 +837,12 @@ private fun VisualizerModeQuickCard(
                                     onSelectBassHapticLevel(idx)
                                 }
                             }
-                            .padding(vertical = 7.dp, horizontal = 4.dp),
+                            .padding(vertical = 7.dp, horizontal = 2.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = label,
-                            fontSize = 11.5.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (active) scheme.onSurface else scheme.onSurfaceVariant,
                             maxLines = 1,

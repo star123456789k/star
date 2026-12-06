@@ -64,10 +64,11 @@ object FloatingLyricsSettingsUi {
             value = when {
                 !config.enabled -> null
                 !hasPermission -> "다른 앱 위 표시 권한 필요"
+                config.effectOnlyMode -> "이펙트 전용 모드"
                 config.touchThrough -> "잠금(터치 통과) · ${config.style.label}"
                 else -> config.style.label
             },
-            info = "다른 앱을 사용할 때 화면 최상단 상태바에 연결된 다이나믹 아일랜드 형태로 실시간 가사와 번역 가사를 표시합니다",
+            info = "다른 앱을 사용할 때 화면 최상단 상태바에 연결된 다이나믹 아일랜드 가사 창 또는 전역 화면 가장자리 분위기 링 이펙트를 표시합니다",
             onChange = { enabled ->
                 FloatingLyricsSettings.update(context) { it.copy(enabled = enabled) }
                 if (enabled && !FloatingLyricsSettings.canDrawOverlays(context) && !LockScreenGate.mayBeRestricted) {
@@ -162,7 +163,23 @@ object FloatingLyricsSettingsUi {
 
                 Spacer(Modifier.height(10.dp))
 
-                ChoiceRow(
+                SwitchRow(
+                    title = "가사 숨기고 이펙트만 표시",
+                    checked = config.effectOnlyMode,
+                    info = "켜면 상단 다이나믹 아일랜드 가사 창은 띄우지 않고 화면 전체 가장자리 라운드 링 이펙트만 전역으로 표시합니다",
+                    onChange = { only ->
+                        FloatingLyricsSettings.update(context) { cur ->
+                            cur.copy(
+                                effectOnlyMode = only,
+                                edgeVisualizer = if (only) true else cur.edgeVisualizer,
+                            )
+                        }
+                    }
+                )
+
+                val appSettings = LocalAppSettings.current
+                if (!config.effectOnlyMode) {
+                    ChoiceRow(
                     title = "아일랜드 스타일",
                     options = FloatingIslandStyle.entries,
                     selected = config.style,
@@ -275,39 +292,6 @@ object FloatingLyricsSettingsUi {
                     }
                 )
 
-                val appSettings = LocalAppSettings.current
-                val edgeStatusInfo = when {
-                    appSettings.visualizer == VisualizerStyle.OFF ->
-                        "현재 재생 화면 비주얼라이저가 '끄기'로 되어 있습니다. (오토 · 멜로디 · 베이스 선택 시 자동 연동)"
-                    else ->
-                        "아일랜드가 켜져 있을 때 화면 전체 4면 가장자리에 '${appSettings.visualizer.label}' 비주얼라이저 이펙트를 전역으로 표시합니다"
-                }
-
-                SwitchRow(
-                    title = "전역 화면 가장자리 비주얼라이저",
-                    checked = config.edgeVisualizer,
-                    value = if (config.edgeVisualizer) {
-                        if (appSettings.visualizer == VisualizerStyle.OFF) "대기(끄기)" else "${appSettings.visualizer.label} 연동"
-                    } else null,
-                    info = edgeStatusInfo,
-                    onChange = { on ->
-                        FloatingLyricsSettings.update(context) { it.copy(edgeVisualizer = on) }
-                    }
-                )
-
-                if (config.edgeVisualizer) {
-                    SliderRow(
-                        title = "가장자리 비주얼라이저 강도",
-                        value = config.edgeVisualizerIntensity,
-                        range = FloatingLyricsConfig.EDGE_INTENSITY_RANGE,
-                        valueText = { "${(it * 100).roundToInt()}%" },
-                        info = "화면 테두리에 흐르는 오로라/베이스 웨이브의 밝기와 높이를 조절합니다",
-                        onSave = { v ->
-                            FloatingLyricsSettings.update(context) { it.copy(edgeVisualizerIntensity = v) }
-                        }
-                    )
-                }
-
                 SwitchRow(
                     title = "터치 통과 모드 (위치 잠금)",
                     checked = config.touchThrough,
@@ -316,6 +300,46 @@ object FloatingLyricsSettingsUi {
                         FloatingLyricsSettings.update(context) { it.copy(touchThrough = on) }
                     }
                 )
+                } // end if (!config.effectOnlyMode)
+
+                val edgeStatusInfo = when {
+                    config.effectOnlyMode ->
+                        "이펙트 전용 모드 활성화됨 · 화면 가장자리 라운드 전체를 감싸는 슬림한 링 이펙트(곡 분위기 자동 연동)만 표시합니다"
+                    appSettings.visualizer == VisualizerStyle.OFF ->
+                        "현재 재생 화면 비주얼라이저가 '끄기'로 되어 있습니다. (곡 분위기 이펙트가 켜져 있거나 오토 · 멜로디 · 베이스 선택 시 자동 연동)"
+                    else ->
+                        "아일랜드가 켜져 있을 때 화면 가장자리 라운드까지 둘러싸는 슬림한 링(${appSettings.visualizer.label} · 곡 분위기 연동)을 전역으로 표시합니다"
+                }
+
+                SwitchRow(
+                    title = "전역 화면 가장자리 분위기 링",
+                    checked = config.edgeVisualizer || config.effectOnlyMode,
+                    value = if (config.edgeVisualizer || config.effectOnlyMode) {
+                        if (appSettings.visualizer == VisualizerStyle.OFF) "분위기 연동" else "${appSettings.visualizer.label} · 분위기 연동"
+                    } else null,
+                    info = edgeStatusInfo,
+                    onChange = { on ->
+                        FloatingLyricsSettings.update(context) { cur ->
+                            cur.copy(
+                                edgeVisualizer = on,
+                                effectOnlyMode = if (!on) false else cur.effectOnlyMode,
+                            )
+                        }
+                    }
+                )
+
+                if (config.edgeVisualizer || config.effectOnlyMode) {
+                    SliderRow(
+                        title = "가장자리 링 밝기 · 두께",
+                        value = config.edgeVisualizerIntensity,
+                        range = FloatingLyricsConfig.EDGE_INTENSITY_RANGE,
+                        valueText = { "${(it * 100).roundToInt()}%" },
+                        info = "다른 작업에 방해되지 않는 슬림한 링의 밝기와 두께를 조절합니다",
+                        onSave = { v ->
+                            FloatingLyricsSettings.update(context) { it.copy(edgeVisualizerIntensity = v) }
+                        }
+                    )
+                }
 
                 SwitchRow(
                     title = "YT Music 앱 안에서도 표시",
@@ -387,14 +411,14 @@ object FloatingLyricsSettingsUi {
                     )
                 )
                 .border(
-                    width = if (config.edgeVisualizer) 2.2.dp else 1.dp,
-                    brush = if (config.edgeVisualizer) {
+                    width = if (config.edgeVisualizer || config.effectOnlyMode) 2.2.dp else 1.dp,
+                    brush = if (config.edgeVisualizer || config.effectOnlyMode) {
                         Brush.sweepGradient(
                             listOf(
-                                Color(0xFFA78BFA).copy(alpha = 0.72f),
-                                Color(0xFF38BDF8).copy(alpha = 0.72f),
-                                Color(0xFFF472B6).copy(alpha = 0.72f),
-                                Color(0xFFA78BFA).copy(alpha = 0.72f),
+                                Color(0xFFA78BFA).copy(alpha = 0.78f),
+                                Color(0xFF38BDF8).copy(alpha = 0.78f),
+                                Color(0xFFF472B6).copy(alpha = 0.78f),
+                                Color(0xFFA78BFA).copy(alpha = 0.78f),
                             )
                         )
                     } else {
@@ -424,21 +448,44 @@ object FloatingLyricsSettingsUi {
                     Text("5G 100%", color = Color.White.copy(alpha = 0.55f), fontSize = 10.sp, fontWeight = FontWeight.Medium)
                 }
 
-                // 미리보기 다이나믹 아일랜드 캡슐
+                if (config.effectOnlyMode) {
+                    Text(
+                        text = "✨ 이펙트 전용 모드\n화면 라운드 가장자리 분위기 링만 표시",
+                        color = Color(0xFFD8D0FF).copy(alpha = 0.85f),
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(top = 26.dp, bottom = 10.dp),
+                    )
+                } else {
+                // 미리보기 다이나믹 아일랜드 캡슐 (분위기 그라데이션 & 회전 테두리 림 반영)
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = topPreviewPad)
                         .fillMaxWidth(config.widthPercent.coerceIn(0.58f, 0.96f))
                         .clip(islandShape)
-                        .background(Color(0xFF0A0B10).copy(alpha = config.opacity))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    Color(0xFF19152E).copy(alpha = config.opacity),
+                                    Color(0xFF0A0B10).copy(alpha = config.opacity),
+                                    Color(0xFF121C2E).copy(alpha = config.opacity),
+                                )
+                            )
+                        )
                         .border(
-                            1.dp,
-                            if (config.audioReactiveBorder) {
-                                Color(0xFFB298FF).copy(alpha = (0.34f * config.opacity).coerceIn(0.14f, 0.36f))
-                            } else {
-                                Color.White.copy(alpha = (0.18f * config.opacity).coerceIn(0.08f, 0.22f))
-                            },
+                            1.3.dp,
+                            Brush.sweepGradient(
+                                listOf(
+                                    Color(0xFFA78BFA).copy(alpha = (0.65f * config.opacity).coerceIn(0.24f, 0.72f)),
+                                    Color(0xFF38BDF8).copy(alpha = (0.65f * config.opacity).coerceIn(0.24f, 0.72f)),
+                                    Color(0xFFF472B6).copy(alpha = (0.65f * config.opacity).coerceIn(0.24f, 0.72f)),
+                                    Color(0xFFA78BFA).copy(alpha = (0.65f * config.opacity).coerceIn(0.24f, 0.72f)),
+                                )
+                            ),
                             islandShape
                         )
                         .padding(
@@ -540,11 +587,16 @@ object FloatingLyricsSettingsUi {
                         }
                     }
                 }
+                }
             }
 
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "미리보기 · 탭: 미니 컨트롤 / 위로 쓸기: 잠시 숨김",
+                text = if (config.effectOnlyMode) {
+                    "미리보기 · 가사 없이 화면 가장자리 라운드 분위기 링만 전역 표시"
+                } else {
+                    "미리보기 · 탭: 미니 컨트롤 / 위로 쓸기: 잠시 숨김"
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White.copy(alpha = 0.5f),
                 fontSize = 10.sp

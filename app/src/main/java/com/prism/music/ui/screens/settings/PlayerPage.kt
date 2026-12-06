@@ -626,7 +626,7 @@ internal fun PlayerVisualizerRows() {
     val hapticPreview = remember(context) { com.prism.music.ui.player.BassHapticEngine(context.applicationContext) }
     ChoiceRow(
         "서브우퍼 저음 햅틱 (전역)",
-        listOf(0, 1, 2, 3),
+        listOf(0, 1, 2, 3, 4),
         hapticLevel,
         { com.prism.music.custom.CustomSettings.BASS_HAPTIC_LABELS[it] },
         info = "20~155Hz 극저음 지속 럼블과 킥 드럼 타격에 맞춰 홈 화면이나 다른 앱을 쓰는 중에도 실제 서브우퍼처럼 진동을 전달합니다(오디오 버퍼 타임스탬프 자동 동기화).",

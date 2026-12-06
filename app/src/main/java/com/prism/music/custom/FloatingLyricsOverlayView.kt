@@ -7,10 +7,13 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import androidx.core.graphics.ColorUtils
@@ -30,7 +33,9 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -53,7 +58,7 @@ class FloatingLyricsOverlayView(
     private val density = context.resources.displayMetrics.density
     private val handler = Handler(Looper.getMainLooper())
 
-    private val islandContainer: LinearLayout
+    private val islandContainer: IslandMoodContainer
     private val mainRow: LinearLayout
     private val artFrame: FrameLayout
     private val artImage: ImageView
@@ -111,7 +116,7 @@ class FloatingLyricsOverlayView(
         clipChildren = false
         clipToPadding = false
 
-        islandContainer = LinearLayout(context).apply {
+        islandContainer = IslandMoodContainer(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             background = islandBg
@@ -343,6 +348,8 @@ class FloatingLyricsOverlayView(
         val bottomR = dp(22f * s).toFloat()
         val topR = if (config.style == FloatingIslandStyle.NOTCH_CONNECTED) 0f else dp(24f * s).toFloat()
         islandBg.cornerRadii = floatArrayOf(topR, topR, topR, topR, bottomR, bottomR, bottomR, bottomR)
+        islandContainer.updateCornerRadii(topR, bottomR)
+        islandContainer.setReactiveBorderEnabled(config.audioReactiveBorder, config.opacity)
         islandContainer.background = islandBg
 
         // 상단바 연결형일 때 펀치홀 카메라/상태바 아래로 가사 텍스트가 자연스럽게 떨어지도록 상단 내부 여백 계산
@@ -422,16 +429,8 @@ class FloatingLyricsOverlayView(
     }
 
     private fun applyBorderTint(config: FloatingLyricsConfig) {
-        val strokeAlpha = (config.opacity * 46f).roundToInt().coerceIn(18, 56)
-        val borderColor = if (config.audioReactiveBorder) {
-            ColorUtils.setAlphaComponent(
-                ColorUtils.blendARGB(accentColorInt, Color.WHITE, 0.35f),
-                (config.opacity * 64f).roundToInt().coerceIn(26, 74)
-            )
-        } else {
-            Color.argb(strokeAlpha, 255, 255, 255)
-        }
-        islandBg.setStroke(dp(1f), borderColor)
+        // 외곽 발광 테두리는 IslandMoodContainer.dispatchDraw에서 분위기/팔레트 SweepGradient로 정밀 렌더링
+        islandBg.setStroke(0, Color.TRANSPARENT)
     }
 
     fun setPlaying(isPlaying: Boolean) {
@@ -453,7 +452,24 @@ class FloatingLyricsOverlayView(
         applyBorderTint(currentConfig)
         waveView.setAccentColor(colorInt)
         spectrumView.setAccentColor(colorInt)
+        islandContainer.setPalette(colorInt, colorInt, colorInt, colorInt)
         invalidate()
+    }
+
+    fun setPalette(accent: Int, c0: Int, c1: Int, c2: Int) {
+        accentColorInt = accent
+        applyBorderTint(currentConfig)
+        waveView.setAccentColor(accent)
+        spectrumView.setAccentColor(accent)
+        islandContainer.setPalette(accent, c0, c1, c2)
+    }
+
+    fun setMoodTheme(theme: MoodEffectTheme?) {
+        islandContainer.setMoodTheme(theme)
+    }
+
+    fun stepAmbientMood(rms: Float, bass: Float, midHigh: Float, playing: Boolean, dtSec: Float) {
+        islandContainer.stepMood(rms, bass, midHigh, playing, dtSec)
     }
 
     fun updateAudioSpectrum(bands: FloatArray, rms: Float, bass: Float) {
@@ -828,6 +844,335 @@ class FloatingLyricsOverlayView(
                 rect.set(left, top, left + barW, top + barH)
                 canvas.drawRoundRect(rect, radius, radius, paint)
             }
+        }
+    }
+
+    /**
+     * 다이나믹 아일랜드 캡슐 내부 분위기 배경 워시 + 미니 파티클 + 외곽 발광 테두리 림 컨테이너 (GC 0).
+     * 가사 텍스트 가독성을 해치지 않는 범위 내에서 곡 분위기 테마(28종)에 맞는 애니메이션을 입힙니다.
+     */
+    private class IslandMoodContainer(context: Context) : LinearLayout(context) {
+        private val density = context.resources.displayMetrics.density
+
+        private class MiniParticle(
+            var x: Float,
+            var y: Float,
+            var depth: Float,
+            var size: Float,
+            var phase: Float,
+            var rotDeg: Float,
+            var rotSpeed: Float,
+        )
+
+        private val particles = Array(16) { i ->
+            MiniParticle(
+                x = (i * 0.618034f + 0.11f) % 1f,
+                y = (i * 0.381966f + 0.09f) % 1f,
+                depth = 0.45f + (i % 5) * 0.13f,
+                size = 0.75f + (i % 4) * 0.22f,
+                phase = i * 1.43f,
+                rotDeg = (i * 39f) % 360f,
+                rotSpeed = ((i % 5) - 2) * 32f,
+            )
+        }
+
+        private var moodTheme: MoodEffectTheme? = null
+        private var accentColor: Int = Color.rgb(167, 139, 250)
+        private var color0: Int = Color.rgb(167, 139, 250)
+        private var color1: Int = Color.rgb(96, 165, 250)
+        private var color2: Int = Color.rgb(244, 114, 182)
+        private var reactiveBorder: Boolean = true
+        private var opacitySetting: Float = 0.88f
+
+        private var topR: Float = 0f
+        private var bottomR: Float = 22f * density
+        private val cornerRadii = FloatArray(8)
+        private val rectF = RectF()
+        private val clipPath = Path()
+        private val shapePath = Path()
+        private val sweepMatrix = Matrix()
+        private var rimShader: SweepGradient? = null
+        private var shaderDirty = true
+
+        private var rmsSmooth = 0f
+        private var bassSmooth = 0f
+        private var midHighSmooth = 0f
+        private var timeSec = 0f
+
+        private val washPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val particlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        init {
+            setWillNotDraw(false)
+        }
+
+        fun updateCornerRadii(topRadius: Float, bottomRadius: Float) {
+            topR = topRadius
+            bottomR = bottomRadius
+            cornerRadii[0] = topR; cornerRadii[1] = topR
+            cornerRadii[2] = topR; cornerRadii[3] = topR
+            cornerRadii[4] = bottomR; cornerRadii[5] = bottomR
+            cornerRadii[6] = bottomR; cornerRadii[7] = bottomR
+            invalidate()
+        }
+
+        fun setReactiveBorderEnabled(reactive: Boolean, opacity: Float) {
+            reactiveBorder = reactive
+            opacitySetting = opacity
+            invalidate()
+        }
+
+        fun setMoodTheme(theme: MoodEffectTheme?) {
+            if (moodTheme != theme) {
+                moodTheme = theme
+                shaderDirty = true
+                invalidate()
+            }
+        }
+
+        fun setPalette(accent: Int, c0: Int, c1: Int, c2: Int) {
+            accentColor = accent
+            color0 = c0
+            color1 = c1
+            color2 = c2
+            shaderDirty = true
+            invalidate()
+        }
+
+        fun stepMood(rms: Float, bass: Float, midHigh: Float, playing: Boolean, dtSec: Float) {
+            val dt = dtSec.coerceIn(0.004f, 0.05f)
+            val targetMul = if (playing) 1f else 0.2f
+            rmsSmooth += ((rms * targetMul) - rmsSmooth) * 0.25f
+            bassSmooth += ((bass * targetMul) - bassSmooth) * 0.28f
+            midHighSmooth += ((midHigh * targetMul) - midHighSmooth) * 0.25f
+            timeSec += dt * (0.85f + rmsSmooth * 0.55f + bassSmooth * 0.35f)
+
+            val theme = moodTheme
+            val upward = when (theme) {
+                MoodEffectTheme.FIRE,
+                MoodEffectTheme.LOVE,
+                MoodEffectTheme.FIREFLY,
+                MoodEffectTheme.DREAM,
+                MoodEffectTheme.DAWN,
+                MoodEffectTheme.OCEAN,
+                MoodEffectTheme.SPRING,
+                MoodEffectTheme.SUMMER -> true
+                else -> false
+            }
+            val fastFall = theme == MoodEffectTheme.RAIN || theme == MoodEffectTheme.STORM || theme == MoodEffectTheme.CYBER
+            val speedScale = when {
+                fastFall -> 1.15f
+                theme == MoodEffectTheme.CHERRY_BLOSSOM || theme == MoodEffectTheme.SNOW || theme == MoodEffectTheme.AUTUMN -> 0.24f
+                upward -> 0.22f
+                else -> 0.14f
+            }
+
+            for (p in particles) {
+                if (theme == MoodEffectTheme.DESERT) {
+                    p.x += (0.36f * p.depth) * dt
+                    if (p.x > 1.06f) p.x -= 1.12f
+                } else {
+                    val driftX = when {
+                        fastFall -> -0.10f
+                        theme == MoodEffectTheme.CHERRY_BLOSSOM || theme == MoodEffectTheme.AUTUMN || theme == MoodEffectTheme.ROSE ->
+                            sin(timeSec * 2.1f + p.phase) * 0.08f + 0.04f
+                        else -> sin(timeSec * 1.4f + p.phase) * 0.045f
+                    }
+                    p.x += driftX * p.depth * dt
+                    p.y += (if (upward) -1f else 1f) * speedScale * p.depth * dt
+                    if (p.y > 1.08f) p.y = -0.08f else if (p.y < -0.08f) p.y = 1.08f
+                    if (p.x > 1.08f) p.x -= 1.16f else if (p.x < -0.08f) p.x += 1.16f
+                }
+                p.rotDeg = (p.rotDeg + p.rotSpeed * dt) % 360f
+            }
+            invalidate()
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            shaderDirty = true
+        }
+
+        private fun ensureRimShader(w: Float, h: Float) {
+            if (!shaderDirty && rimShader != null) return
+            shaderDirty = false
+            val theme = moodTheme
+            val cA = theme?.primaryColorInt ?: color0
+            val cB = theme?.secondaryColorInt ?: color1
+            val cC = if (theme != null) ColorUtils.blendARGB(cA, cB, 0.5f) else accentColor
+            rimShader = SweepGradient(
+                w * 0.5f,
+                h * 0.5f,
+                intArrayOf(cA, cB, cC, color2, cA),
+                null,
+            )
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 2f || h <= 2f) return
+
+            val theme = moodTheme
+            val cPrimary = theme?.primaryColorInt ?: accentColor
+            val cSecondary = theme?.secondaryColorInt ?: color1
+
+            rectF.set(0f, 0f, w, h)
+            clipPath.rewind()
+            clipPath.addRoundRect(rectF, cornerRadii, Path.Direction.CW)
+
+            canvas.save()
+            canvas.clipPath(clipPath)
+
+            // 1. 캡슐 내부 은은한 분위기 그라데이션 워시 (텍스트 가독성 보존을 위해 알파 18~42로 절제)
+            val topTint = ColorUtils.setAlphaComponent(cPrimary, (22f + rmsSmooth * 18f).roundToInt().coerceIn(14, 46))
+            val botTint = ColorUtils.setAlphaComponent(cSecondary, (16f + bassSmooth * 20f).roundToInt().coerceIn(10, 42))
+            washPaint.shader = LinearGradient(0f, 0f, w, h, topTint, botTint, Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, w, h, washPaint)
+            washPaint.shader = null
+
+            // 2. 캡슐 내부 분위기별 미니 이펙트 입자
+            val pAlpha = (76f + rmsSmooth * 46f + midHighSmooth * 42f).roundToInt().coerceIn(58, 165)
+            when (theme) {
+                MoodEffectTheme.RAIN, MoodEffectTheme.STORM, MoodEffectTheme.BREAKUP -> {
+                    particlePaint.style = Paint.Style.STROKE
+                    particlePaint.strokeWidth = 1.0f * density
+                    particlePaint.color = ColorUtils.setAlphaComponent(cSecondary, pAlpha)
+                    for (p in particles) {
+                        val px = p.x * w
+                        val py = p.y * h
+                        val len = (5f + 5f * p.depth) * density
+                        canvas.drawLine(px, py, px - 1.2f * density, py + len, particlePaint)
+                    }
+                }
+                MoodEffectTheme.SNOW, MoodEffectTheme.WINTER -> {
+                    particlePaint.style = Paint.Style.FILL
+                    particlePaint.color = ColorUtils.setAlphaComponent(Color.WHITE, pAlpha)
+                    for (p in particles) {
+                        canvas.drawCircle(p.x * w, p.y * h, (1.2f + p.size * 0.9f) * density, particlePaint)
+                    }
+                }
+                MoodEffectTheme.CHERRY_BLOSSOM, MoodEffectTheme.ROSE, MoodEffectTheme.AUTUMN, MoodEffectTheme.FOREST -> {
+                    particlePaint.style = Paint.Style.FILL
+                    for (i in particles.indices) {
+                        val p = particles[i]
+                        val px = p.x * w
+                        val py = p.y * h
+                        particlePaint.color = ColorUtils.setAlphaComponent(if (i % 2 == 0) cPrimary else cSecondary, pAlpha)
+                        canvas.save()
+                        canvas.rotate(p.rotDeg, px, py)
+                        val r = 2.6f * p.size * density
+                        shapePath.rewind()
+                        shapePath.moveTo(px, py - r)
+                        shapePath.cubicTo(px + r * 0.7f, py - r * 0.4f, px + r * 0.7f, py + r * 0.4f, px, py + r)
+                        shapePath.cubicTo(px - r * 0.7f, py + r * 0.4f, px - r * 0.7f, py - r * 0.4f, px, py - r)
+                        shapePath.close()
+                        canvas.drawPath(shapePath, particlePaint)
+                        canvas.restore()
+                    }
+                }
+                MoodEffectTheme.AURORA, MoodEffectTheme.OCEAN -> {
+                    // 하단/배경을 스치며 흐르는 오로라/파도 빛 물결
+                    shapePath.rewind()
+                    shapePath.moveTo(0f, h)
+                    var x = 0f
+                    val step = (w / 14f).coerceAtLeast(10f)
+                    while (x <= w + step) {
+                        val u = x / w.coerceAtLeast(1f)
+                        val wy = h * 0.62f + sin(u * 4.5f + timeSec * 1.8f) * 6f * density
+                        shapePath.lineTo(x, wy)
+                        x += step
+                    }
+                    shapePath.lineTo(w, h)
+                    shapePath.close()
+                    particlePaint.style = Paint.Style.FILL
+                    particlePaint.color = ColorUtils.setAlphaComponent(cPrimary, (32f + rmsSmooth * 28f).roundToInt().coerceIn(22, 68))
+                    canvas.drawPath(shapePath, particlePaint)
+                }
+                MoodEffectTheme.LOVE -> {
+                    particlePaint.style = Paint.Style.FILL
+                    for (i in 0 until 8) {
+                        val p = particles[i]
+                        val px = p.x * w
+                        val py = p.y * h
+                        val sz = 2.5f * p.size * density
+                        particlePaint.color = ColorUtils.setAlphaComponent(if (i % 2 == 0) cPrimary else cSecondary, pAlpha)
+                        shapePath.rewind()
+                        shapePath.moveTo(px, py + sz * 0.4f)
+                        shapePath.cubicTo(px - sz, py - sz * 0.2f, px - sz * 0.5f, py - sz * 0.9f, px, py - sz * 0.3f)
+                        shapePath.cubicTo(px + sz * 0.5f, py - sz * 0.9f, px + sz, py - sz * 0.2f, px, py + sz * 0.4f)
+                        shapePath.close()
+                        canvas.drawPath(shapePath, particlePaint)
+                    }
+                }
+                MoodEffectTheme.FIRE, MoodEffectTheme.SUNSET, MoodEffectTheme.FIREWORKS, MoodEffectTheme.CLUB, MoodEffectTheme.NEON_CITY, MoodEffectTheme.CYBER -> {
+                    particlePaint.style = Paint.Style.FILL
+                    for (i in particles.indices) {
+                        val p = particles[i]
+                        val tw = 0.45f + 0.55f * ((sin(timeSec * 4.5f + p.phase) + 1f) * 0.5f)
+                        particlePaint.color = ColorUtils.setAlphaComponent(if (i % 2 == 0) cPrimary else cSecondary, (pAlpha * tw).roundToInt().coerceIn(24, 165))
+                        canvas.drawCircle(p.x * w, p.y * h, (1.1f + p.size * 0.9f) * density, particlePaint)
+                    }
+                }
+                else -> {
+                    // 밤하늘/우주/달빛/반딧불/몽환 또는 기본 보케 반짝임
+                    particlePaint.style = Paint.Style.FILL
+                    for (i in particles.indices) {
+                        val p = particles[i]
+                        val tw = 0.40f + 0.60f * ((sin(timeSec * 2.5f + p.phase) + 1f) * 0.5f)
+                        val col = if (i % 2 == 0) cPrimary else cSecondary
+                        particlePaint.color = ColorUtils.setAlphaComponent(col, (pAlpha * tw).roundToInt().coerceIn(24, 155))
+                        canvas.drawCircle(p.x * w, p.y * h, (1.1f + p.size * 0.95f) * density, particlePaint)
+                    }
+                }
+            }
+            particlePaint.style = Paint.Style.FILL
+            canvas.restore()
+        }
+
+        override fun dispatchDraw(canvas: Canvas) {
+            super.dispatchDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 4f || h <= 4f) return
+
+            ensureRimShader(w, h)
+            val rimStroke = (1.35f + bassSmooth * 0.55f) * density
+            val inset = rimStroke * 0.5f
+            rectF.set(inset, inset, w - inset, h - inset)
+            val rT = (topR - inset).coerceAtLeast(0f)
+            val rB = (bottomR - inset).coerceAtLeast(0f)
+            cornerRadii[0] = rT; cornerRadii[1] = rT
+            cornerRadii[2] = rT; cornerRadii[3] = rT
+            cornerRadii[4] = rB; cornerRadii[5] = rB
+            cornerRadii[6] = rB; cornerRadii[7] = rB
+
+            clipPath.rewind()
+            clipPath.addRoundRect(rectF, cornerRadii, Path.Direction.CW)
+
+            sweepMatrix.setRotate((timeSec * 36f) % 360f, w * 0.5f, h * 0.5f)
+            rimShader?.setLocalMatrix(sweepMatrix)
+
+            rimPaint.shader = rimShader
+            rimPaint.strokeWidth = rimStroke
+            val baseA = if (reactiveBorder) {
+                (opacitySetting * (86f + rmsSmooth * 70f + bassSmooth * 54f)).roundToInt()
+            } else {
+                (opacitySetting * 72f).roundToInt()
+            }
+            rimPaint.alpha = baseA.coerceIn(48, 215)
+            canvas.drawPath(clipPath, rimPaint)
+            rimPaint.shader = null
         }
     }
 }

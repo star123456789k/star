@@ -52,8 +52,8 @@ object CustomSettings {
     const val DEFAULT_MELODY_VARIANT = MELODY_VARIANT_CURRENT
     val MELODY_VARIANT_LABELS = listOf("와이드 오로라", "간결한 클래식")
 
-    const val DEFAULT_BASS_HAPTIC_LEVEL = 0 // 0: 끄기, 1: 미세, 2: 보통, 3: 강함
-    val BASS_HAPTIC_LABELS = listOf("끄기", "미세", "보통", "강함")
+    const val DEFAULT_BASS_HAPTIC_LEVEL = 0 // 0: 끄기, 1: 초미세, 2: 미세, 3: 보통, 4: 강함
+    val BASS_HAPTIC_LABELS = listOf("끄기", "초미세", "미세", "보통", "강함")
 
     const val MIN_BASS_HAPTIC_SYNC_MS = -200
     const val MAX_BASS_HAPTIC_SYNC_MS = 250
@@ -483,6 +483,9 @@ object CustomSettings {
         }
     }
 
+    fun observeMoodEffectEnabled(context: Context): kotlinx.coroutines.flow.StateFlow<Boolean> =
+        getMoodEffectEnabledFlow(context.applicationContext)
+
     fun isMoodEffectEnabled(context: Context): Boolean {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return prefs.getBoolean(KEY_MOOD_EFFECT_ENABLED, true)
@@ -522,6 +525,9 @@ object CustomSettings {
             }
         }
     }
+
+    fun observeMoodEffectOverride(context: Context): kotlinx.coroutines.flow.StateFlow<String> =
+        getMoodEffectOverrideFlow(context.applicationContext)
 
     fun getMoodEffectOverride(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
