@@ -32,7 +32,7 @@ class ReactiveAudioFrame(
     /** 20~120Hz Spectral Flux + 0.4s 이동 평균 대비 급상승량 (Instant Attack / Exponential Decay, 0f..1f). */
     var bassImpact: Float = 0f
 
-    /** 20~150Hz 극저음·저음 절대 지속 에너지 (서브우퍼 연속 햅틱용, 0f..1f). */
+    /** 20~95Hz 강한 극저음 드랍 지속 에너지 (서브우퍼 드랍 햅틱용, 0f..1f). */
     var subBassEnergy: Float = 0f
 
     /** 중·고음(300Hz~10kHz, 보컬·기타·피아노·심벌) 대역 스무딩 에너지 (0f..1f). */
@@ -262,40 +262,41 @@ class ReactiveSpectralAnalyzer(
         val alphaMh = 1f - exp((-hopSec / mhTau).toDouble()).toFloat()
         smoothMidHigh += (mhNorm - smoothMidHigh) * alphaMh
 
-        // 6b. 극저음·저음 절대 지속 에너지 (20~95Hz 서브베이스 + 95~155Hz 로우베이스 바디)
-        // 킥의 순간 급상승(bassImpact)과 달리, 808 베이스·드롭 등 계속 깔리는 극저음을 유지해 서브우퍼 연속 햅틱을 구동합니다.
+        // 6b. 강한 극저음 드랍 지속 에너지 (20~72Hz 진성 서브베이스 주력 + 72~95Hz 보조 롤오프)
+        // 일반 보컬·기타·평범한 베이스라인(95~155Hz)은 완전히 배제하고, 크고 묵직한 극저음 드랍 구간에서만 서서히 상승합니다.
         var subSq = 0f
         var subW = 0f
-        var bodySq = 0f
-        var bodyW = 0f
-        val maxLowBin = min(HALF_FFT, ((160f / binHz) + 1.5f).toInt())
+        var lowSq = 0f
+        var lowW = 0f
+        val maxLowBin = min(HALF_FFT, ((100f / binHz) + 1.5f).toInt())
         for (k in 1..maxLowBin) {
             val binLo = (k - 0.5f) * binHz
             val binHi = (k + 0.5f) * binHz
             val m = mag[k]
             val m2 = m * m
-            val subOv = (min(binHi, 95f) - max(binLo, 20f)) / binHz
+            val subOv = (min(binHi, 72f) - max(binLo, 20f)) / binHz
             if (subOv > 0f) {
                 subSq += m2 * subOv
                 subW += subOv
             }
-            val bodyOv = (min(binHi, 155f) - max(binLo, 95f)) / binHz
-            if (bodyOv > 0f) {
-                bodySq += m2 * bodyOv
-                bodyW += bodyOv
+            val lowOv = (min(binHi, 95f) - max(binLo, 72f)) / binHz
+            if (lowOv > 0f) {
+                lowSq += m2 * lowOv
+                lowW += lowOv
             }
         }
         val subRms = if (subW > 0.01f) sqrt(subSq / subW) else 0f
-        val bodyRms = if (bodyW > 0.01f) sqrt(bodySq / bodyW) else 0f
+        val lowRms = if (lowW > 0.01f) sqrt(lowSq / lowW) else 0f
         val subDb = 20f * log10(subRms + 1e-6f)
-        val bodyDb = 20f * log10(bodyRms + 1e-6f)
-        val subNorm = ((subDb + 34f) / 24f).coerceIn(0f, 1f)
-        val bodyNorm = ((bodyDb + 34f) / 24f).coerceIn(0f, 1f)
-        val lowLevel = subRms * 0.78f + bodyRms * 0.22f
-        val subGate = ((lowLevel - 0.028f) / 0.088f).coerceIn(0f, 1f)
-        val lowDominance = ((lowLevel / (mhRms * 0.85f + 0.024f)) - 0.30f).coerceIn(0f, 1f)
-        val rawSub = ((subNorm * 0.78f + bodyNorm * 0.22f) * subGate * (0.42f + 0.58f * lowDominance)).coerceIn(0f, 1f)
-        val subTau = if (rawSub > smoothSubBass) 0.020f else 0.085f
+        val lowDb = 20f * log10(lowRms + 1e-6f)
+        val subNorm = ((subDb + 23f) / 17f).coerceIn(0f, 1f)
+        val lowNorm = ((lowDb + 23f) / 17f).coerceIn(0f, 1f)
+        val lowLevel = subRms * 0.88f + lowRms * 0.12f
+        val subGate = ((lowLevel - 0.085f) / 0.145f).coerceIn(0f, 1f)
+        val subDominance = ((subRms / (mhRms * 1.15f + 0.035f)) - 0.65f).coerceIn(0f, 1f)
+        val loudnessGate = ((smoothRms - 0.24f) / 0.30f).coerceIn(0f, 1f)
+        val rawSub = ((subNorm * 0.88f + lowNorm * 0.12f) * subGate * (0.10f + 0.90f * subDominance) * (0.25f + 0.75f * loudnessGate)).coerceIn(0f, 1f)
+        val subTau = if (rawSub > smoothSubBass) 0.095f else 0.055f
         val alphaSub = 1f - exp((-hopSec / subTau).toDouble()).toFloat()
         smoothSubBass += (rawSub - smoothSubBass) * alphaSub
         if (smoothSubBass < 0.002f) smoothSubBass = 0f

@@ -15,7 +15,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
@@ -118,6 +120,13 @@ object CustomMoodEffects {
 
     private val _activeMoodFlow = MutableStateFlow<MoodMatchResult?>(null)
     val activeMoodFlow: StateFlow<MoodMatchResult?> = _activeMoodFlow
+
+    private val _noLyricsAccentFlow = MutableStateFlow(false)
+    val noLyricsAccentFlow: StateFlow<Boolean> = _noLyricsAccentFlow
+
+    fun setNoLyricsAccentMode(active: Boolean) {
+        _noLyricsAccentFlow.value = active
+    }
 
     private val memCache = object : LinkedHashMap<String, MoodMatchResult>(32, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, MoodMatchResult>?) = size > 96
@@ -367,6 +376,8 @@ object CustomMoodEffects {
         if (t.isBlank() || (t.startsWith("[") && t.endsWith("]"))) null else t
     }
 
+    fun hasActualLyrics(lines: List<LyricLine>): Boolean = cleanLyricTexts(lines).isNotEmpty()
+
     fun getCachedAiMatch(context: Context, songId: String): MoodMatchResult? {
         val config = AiTranslationConfigStore.getConfig(context)
         val key = cacheKey(songId, config)
@@ -575,7 +586,7 @@ Return pure JSON only:
 }
 
 /**
- * 재생 화면 배경 위로 42종 곡 분위기 이펙트를 출력하고,
+ * 재생 화면 배경 위로 42종 곡 분위기 이펙트(가사 없는 곡은 앱 강조 색상 이펙트)를 출력하고,
  * 베이스 모드 활성 시 흰색 다가오는 빛을 대체해 테마별 전용 3D 워프 이펙트를 그리는 컴포저블.
  */
 @Composable
@@ -588,6 +599,9 @@ fun MoodEffectOverlayLayer(
     reduceMotion: Boolean,
     visibility: () -> Float,
     modifier: Modifier = Modifier,
+    lyricsLoading: Boolean = false,
+    accentColor: Color = Color(0xFFA78BFA),
+    albumColors: List<Color> = emptyList(),
     coverCenterYFraction: Float = 0.35f,
     bassSpeedMultiplier: Float = 1.0f,
     bassWeightProvider: () -> Float = { 0f },
@@ -605,6 +619,7 @@ fun MoodEffectOverlayLayer(
     if (!enabled || inkLight || reduceMotion) {
         LaunchedEffect(enabled, inkLight, reduceMotion) {
             CustomMoodEffects.activeVisualPresence = 0f
+            CustomMoodEffects.setNoLyricsAccentMode(false)
             if (!enabled) CustomMoodEffects.updateActiveMood(null)
         }
         return
@@ -612,32 +627,49 @@ fun MoodEffectOverlayLayer(
 
     val lyricsKey = lyricsLines.size
     var resolvedMatch by remember(song.id, overrideName) { mutableStateOf<MoodMatchResult?>(null) }
+    var resolvedAccentMode by remember(song.id, overrideName) { mutableStateOf(false) }
 
-    LaunchedEffect(song.id, lyricsKey, overrideName) {
+    LaunchedEffect(song.id, lyricsKey, lyricsLoading, overrideName) {
         val manual = MoodEffectTheme.fromKey(overrideName)
         if (manual != null) {
             val res = MoodMatchResult(manual, manual.label, "직접 고정 선택")
             resolvedMatch = res
+            resolvedAccentMode = false
+            CustomMoodEffects.setNoLyricsAccentMode(false)
             CustomMoodEffects.updateActiveMood(res)
             return@LaunchedEffect
         }
 
-        val targetLang = c.settings.current.lyrics.translateTo
-        val transTitle = runCatching { CustomTitleTranslator.getBestCached(context, song, targetLang) }.getOrNull()
-        val quick = CustomMoodEffects.getCachedAiMatch(context, song.id)
-            ?: CustomMoodEffects.matchByKeywords(context, song, lyricsLines, transTitle)
-        if (quick != null) {
-            resolvedMatch = quick
-            CustomMoodEffects.updateActiveMood(quick)
-        }
+        if (CustomMoodEffects.hasActualLyrics(lyricsLines)) {
+            resolvedAccentMode = false
+            CustomMoodEffects.setNoLyricsAccentMode(false)
+            val targetLang = c.settings.current.lyrics.translateTo
+            val transTitle = runCatching { CustomTitleTranslator.getBestCached(context, song, targetLang) }.getOrNull()
+            val quick = CustomMoodEffects.getCachedAiMatch(context, song.id)
+                ?: CustomMoodEffects.matchByKeywords(context, song, lyricsLines, transTitle)
+            if (quick != null) {
+                resolvedMatch = quick
+                CustomMoodEffects.updateActiveMood(quick)
+            }
 
-        val ai = CustomMoodEffects.classifyWithAiIfAvailable(context, c.http, song, lyricsLines)
-        if (ai != null) {
-            resolvedMatch = ai
-            CustomMoodEffects.updateActiveMood(ai)
-        } else if (quick == null) {
+            val ai = CustomMoodEffects.classifyWithAiIfAvailable(context, c.http, song, lyricsLines)
+            if (ai != null) {
+                resolvedMatch = ai
+                CustomMoodEffects.updateActiveMood(ai)
+            } else if (quick == null) {
+                resolvedMatch = null
+                CustomMoodEffects.updateActiveMood(null)
+            }
+        } else if (!lyricsLoading) {
+            // 가사 조회 완료 후 가사가 없는 곡(연주곡 등)은 제목 키워드 추측 없이 강조 색상 이펙트 적용
             resolvedMatch = null
+            resolvedAccentMode = true
             CustomMoodEffects.updateActiveMood(null)
+            CustomMoodEffects.setNoLyricsAccentMode(true)
+        } else {
+            // 가사 로딩 중에는 잘못된 제목 키워드가 깜빡이지 않도록 잠시 대기
+            resolvedMatch = null
+            resolvedAccentMode = false
         }
     }
 
@@ -708,7 +740,8 @@ fun MoodEffectOverlayLayer(
         }
     }
 
-    val activeAnim = visible && lifecycleStarted && (isPlaying || presence > 0.005f) && (currentTheme != null || prevTheme != null)
+    val hasEffect = currentTheme != null || prevTheme != null || resolvedAccentMode
+    val activeAnim = visible && lifecycleStarted && (isPlaying || presence > 0.005f) && hasEffect
     val view = LocalView.current
     DisposableEffect(activeAnim && isPlaying) {
         if (activeAnim && isPlaying && Build.VERSION.SDK_INT >= 35) {
@@ -720,7 +753,7 @@ fun MoodEffectOverlayLayer(
         }
     }
 
-    LaunchedEffect(activeAnim, isPlaying, currentTheme, bassSpeedMultiplier) {
+    LaunchedEffect(activeAnim, isPlaying, currentTheme, resolvedAccentMode, bassSpeedMultiplier) {
         if (!activeAnim) {
             CustomMoodEffects.activeVisualPresence = 0f
             return@LaunchedEffect
@@ -732,7 +765,7 @@ fun MoodEffectOverlayLayer(
                 val dt = if (lastNanos < 0L) 0.016f else ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 lastNanos = nowNanos
 
-                val wantOn = isPlaying && currentTheme != null && visible
+                val wantOn = isPlaying && (currentTheme != null || resolvedAccentMode) && visible
                 presence = if (wantOn) {
                     (presence + dt / 0.65f).coerceAtMost(1f)
                 } else {
@@ -745,7 +778,7 @@ fun MoodEffectOverlayLayer(
                 }
 
                 val pEase = presence * presence * (3f - 2f * presence)
-                CustomMoodEffects.activeVisualPresence = if (currentTheme != null) pEase else 0f
+                CustomMoodEffects.activeVisualPresence = if (currentTheme != null || resolvedAccentMode) pEase else 0f
 
                 if (presence <= 0.002f && !wantOn) {
                     CustomMoodEffects.activeVisualPresence = 0f
@@ -808,6 +841,14 @@ fun MoodEffectOverlayLayer(
             drawMoodAmbientTheme(newT, particles, shapePath, auxPath, t, nv * ambientFactor, bb, rms, mh)
             if (bw > 0.01f) {
                 drawMoodBassWarpTheme(newT, warpParticles, shapePath, t, nv, bw, bb, ki, bassSpeedMultiplier, ox, oy)
+            }
+        } else if (resolvedAccentMode) {
+            val cA = accentColor
+            val cB = albumColors.getOrNull(1) ?: lerp(accentColor, Color.White, 0.25f)
+            val cC = albumColors.getOrNull(2) ?: lerp(accentColor, Color.White, 0.12f)
+            drawAccentAmbientEffect(particles, shapePath, t, vis * ambientFactor, bb, rms, mh, cA, cB, cC)
+            if (bw > 0.01f) {
+                drawAccentBassWarpEffect(warpParticles, shapePath, t, vis, bw, bb, ki, bassSpeedMultiplier, ox, oy, cA, cB, cC)
             }
         }
     }

@@ -629,7 +629,7 @@ internal fun PlayerVisualizerRows() {
         listOf(0, 1, 2, 3, 4),
         hapticLevel,
         { com.prism.music.custom.CustomSettings.BASS_HAPTIC_LABELS[it] },
-        info = "20~155Hz 극저음 지속 럼블과 킥 드럼 타격에 맞춰 홈 화면이나 다른 앱을 쓰는 중에도 실제 서브우퍼처럼 진동을 전달합니다(오디오 버퍼 타임스탬프 자동 동기화).",
+        info = "킥 드럼 타격에 깔끔하고 묵직하게 반응하며, 강한 극저음 드랍 구간에서만 은은한 서브우퍼 진동을 더합니다(홈 화면·타 앱 전역 작동, 오디오 버퍼 자동 동기화).",
         changed = hapticLevel != com.prism.music.custom.CustomSettings.DEFAULT_BASS_HAPTIC_LEVEL,
     ) { lvl ->
         com.prism.music.custom.CustomSettings.setBassHapticLevel(context, lvl)
@@ -667,7 +667,7 @@ internal fun PlayerVisualizerRows() {
     SwitchRow(
         "곡 분위기 자동 이펙트 (AI · 가사)",
         moodEffectOn,
-        info = "AI와 가사 키워드(비, 눈, 벚꽃, 밤하늘, 풍등, 나비, 무지개, 골드, 마법, 심해, 카페, 새벽 드라이브 등 42종)를 분석해 배경과 아일랜드 링에 전용 이펙트를 자동 매칭합니다.",
+        info = "AI와 가사 키워드(비, 눈, 벚꽃, 밤하늘, 풍등, 나비, 무지개, 골드, 마법, 심해, 카페, 새벽 드라이브 등 42종)를 분석해 배경과 아일랜드 링에 전용 이펙트를 자동 매칭합니다. 가사가 없는 곡은 앱 강조 색상으로 배경과 아일랜드 링을 연출합니다.",
         changed = !moodEffectOn,
     ) { com.prism.music.custom.CustomSettings.setMoodEffectEnabled(context, it) }
     if (moodEffectOn) {

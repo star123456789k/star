@@ -46,6 +46,7 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
     private var color1: Int = Color.rgb(96, 165, 250)
     private var color2: Int = Color.rgb(244, 114, 182)
     private var activeMoodTheme: MoodEffectTheme? = null
+    private var allowAccentFallback: Boolean = false
 
     private var cornerTL = 28f * density
     private var cornerTR = 28f * density
@@ -143,7 +144,7 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
     fun setVisualizerStyle(nextStyle: VisualizerStyle, nextMelodyClassic: Boolean) {
         style = nextStyle
         melodyClassic = nextMelodyClassic
-        if (nextStyle == VisualizerStyle.OFF && activeMoodTheme == null) {
+        if (nextStyle == VisualizerStyle.OFF && activeMoodTheme == null && !allowAccentFallback) {
             clearImmediate()
         }
         postInvalidateOnAnimation()
@@ -158,9 +159,10 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
         postInvalidateOnAnimation()
     }
 
-    fun setMoodTheme(theme: MoodEffectTheme?) {
-        if (activeMoodTheme != theme) {
+    fun setMoodTheme(theme: MoodEffectTheme?, allowAccentFallback: Boolean = this.allowAccentFallback) {
+        if (activeMoodTheme != theme || this.allowAccentFallback != allowAccentFallback) {
             activeMoodTheme = theme
+            this.allowAccentFallback = allowAccentFallback
             paletteDirty = true
             postInvalidateOnAnimation()
         }
@@ -187,7 +189,7 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
 
     fun stepAudio(frame: ReactiveAudioFrame, playing: Boolean, dtSec: Float): Boolean {
         val dt = dtSec.coerceIn(0.004f, 0.05f)
-        val hasEffect = style != VisualizerStyle.OFF || activeMoodTheme != null
+        val hasEffect = style != VisualizerStyle.OFF || activeMoodTheme != null || allowAccentFallback
         if (!hasEffect) {
             presence = 0f
             return false
@@ -264,8 +266,9 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
     }
 
     private fun stepMicroParticles(dt: Float) {
-        val theme = activeMoodTheme ?: return
+        val theme = activeMoodTheme
         val dir = when (theme) {
+            null,
             MoodEffectTheme.FIRE,
             MoodEffectTheme.LOVE,
             MoodEffectTheme.FIREFLY,
@@ -284,6 +287,7 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
             else -> 1f
         }
         val speedScale = when (theme) {
+            null -> 0.65f
             MoodEffectTheme.RAIN, MoodEffectTheme.STORM -> 3.4f
             MoodEffectTheme.CYBER, MoodEffectTheme.MIDNIGHT_DRIVE -> 2.2f
             MoodEffectTheme.SNOW, MoodEffectTheme.WINTER, MoodEffectTheme.SNOWY_NIGHT, MoodEffectTheme.CHERRY_BLOSSOM -> 0.85f
@@ -428,7 +432,7 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val theme = activeMoodTheme
-        if (style == VisualizerStyle.OFF && theme == null) return
+        if (style == VisualizerStyle.OFF && theme == null && !allowAccentFallback) return
 
         val w = width.toFloat()
         val h = height.toFloat()
@@ -520,9 +524,49 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
         coreRimPaint.shader = null
         specularRimPaint.shader = null
 
-        // 3. 42종 분위기 테마별 전용 베젤 마이크로 이펙트 (항상 화면 외곽 2~9.5dp 띠 안에서만 연출)
-        if (theme != null && (!melodyClassic || style != VisualizerStyle.MELODY)) {
-            drawThemeBezelMicroEffects(canvas, w, h, theme, vis, beatPulse)
+        // 3. 42종 분위기 테마별(또는 가사 없는 곡용 강조 색상) 전용 베젤 마이크로 이펙트 (항상 화면 외곽 2~9.5dp 띠 안에서만 연출)
+        if (!melodyClassic || style != VisualizerStyle.MELODY) {
+            if (theme != null) {
+                drawThemeBezelMicroEffects(canvas, w, h, theme, vis, beatPulse)
+            } else {
+                drawAccentBezelMicroEffects(canvas, w, h, vis, beatPulse)
+            }
+        }
+    }
+
+    private fun drawAccentBezelMicroEffects(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        vis: Float,
+        beatPulse: Float,
+    ) {
+        val cornerGuard = maxOf(cornerTL, cornerBR) * 0.72f
+        val spanY = (h - cornerGuard * 2f).coerceAtLeast(20f)
+        val spanX = (w - cornerGuard * 2f).coerceAtLeast(20f)
+        val aBase = ((0.44f + midHighSmooth * 0.28f + beatPulse * 0.24f) * vis).coerceIn(0f, 0.80f)
+        val palette = intArrayOf(accentColor, color0, color1, color2)
+
+        microPaint.style = Paint.Style.FILL
+        for (i in 0 until 18) {
+            val p = microParticles[i]
+            val edgeZone = i % 4
+            val x: Float
+            val y: Float
+            when (edgeZone) {
+                0 -> { x = cornerGuard + p.pos.coerceIn(0f, 1f) * spanX; y = (2.2f + p.offsetFrac * 4.2f) * density }
+                1 -> { x = w - (2.2f + p.offsetFrac * 4.2f) * density; y = cornerGuard + p.pos.coerceIn(0f, 1f) * spanY }
+                2 -> { x = cornerGuard + p.pos.coerceIn(0f, 1f) * spanX; y = h - (2.2f + p.offsetFrac * 4.2f) * density }
+                else -> { x = (2.2f + p.offsetFrac * 4.2f) * density; y = cornerGuard + p.pos.coerceIn(0f, 1f) * spanY }
+            }
+            val tw = 0.38f + 0.62f * ((sin(auroraTime * 2.8f + p.phase) + 1f) * 0.5f)
+            val col = palette[i % palette.size]
+            microPaint.color = ColorUtils.setAlphaComponent(col, (aBase * tw * 255f).roundToInt().coerceIn(0, 200))
+            if (i % 3 == 0) {
+                drawTinyFourPointStar(canvas, x, y, 3.0f * density * p.sizeScale * tw)
+            } else {
+                canvas.drawCircle(x, y, 1.55f * density * p.sizeScale, microPaint)
+            }
         }
     }
 

@@ -1038,10 +1038,15 @@ class FloatingLyricsOverlayView(
                     null,
                 )
             } else {
-                val cA = theme?.primaryColorInt ?: color0
+                val cA = theme?.primaryColorInt ?: accentColor
                 val cB = theme?.secondaryColorInt ?: color1
-                val cC = if (theme != null) ColorUtils.blendARGB(cA, cB, 0.5f) else accentColor
-                rimShader = SweepGradient(cx, cy, intArrayOf(cA, cB, cC, color2, cA), null)
+                val cC = if (theme != null) ColorUtils.blendARGB(cA, cB, 0.5f) else color0
+                rimShader = SweepGradient(
+                    cx,
+                    cy,
+                    if (theme == null) intArrayOf(accentColor, color0, color1, color2, accentColor) else intArrayOf(cA, cB, cC, color2, cA),
+                    null,
+                )
             }
             val hi = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(theme?.primaryColorInt ?: accentColor, Color.WHITE, 0.65f), 215)
             specShader = SweepGradient(
@@ -1195,14 +1200,20 @@ class FloatingLyricsOverlayView(
                         canvas.drawPath(shapePath, particlePaint)
                     }
                 }
-                MoodEffectTheme.GOLD_LUXURY, MoodEffectTheme.ANIME_MAGIC, MoodEffectTheme.NIGHT_SKY, MoodEffectTheme.SPACE -> {
+                MoodEffectTheme.GOLD_LUXURY, MoodEffectTheme.ANIME_MAGIC, MoodEffectTheme.NIGHT_SKY, MoodEffectTheme.SPACE, null -> {
                     particlePaint.style = Paint.Style.FILL
+                    val thirdCol = if (theme == null) color2 else cSecondary
                     for (i in particles.indices) {
                         val p = particles[i]
                         val px = p.x * w
                         val py = p.y * h
                         val tw = 0.45f + 0.55f * ((sin(timeSec * 3.8f + p.phase) + 1f) * 0.5f)
-                        particlePaint.color = ColorUtils.setAlphaComponent(if (i % 2 == 0) cPrimary else cSecondary, (pAlpha * tw).roundToInt().coerceIn(28, 170))
+                        val col = when (i % 3) {
+                            0 -> cPrimary
+                            1 -> cSecondary
+                            else -> thirdCol
+                        }
+                        particlePaint.color = ColorUtils.setAlphaComponent(col, (pAlpha * tw).roundToInt().coerceIn(28, 175))
                         if (i % 3 == 0) {
                             val arm = (2.8f + p.size * 1.2f) * density * tw
                             val inn = arm * 0.25f

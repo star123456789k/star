@@ -985,7 +985,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                 coverCenterYFraction = if (wide) 0.42f else 0.35f,
             )
         }
-        // 곡 분위기·가사 키워드 자동 매칭 이펙트 (28종 · 베이스 모드에서는 흰 빛 대신 분위기 전용 워프 이펙트 출력)
+        // 곡 분위기·가사 키워드 자동 매칭 이펙트 (42종 · 가사가 없는 곡은 앱 강조 색상 이펙트 · 베이스 모드 전용 워프 지원)
         if (!inkLight && !videoBehind && !settings.reduceMotion && !settings.performancePauses(com.prism.music.data.prefs.PerformancePart.VISUALIZER)) {
             com.prism.music.custom.MoodEffectOverlayLayer(
                 song = song,
@@ -995,6 +995,9 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                 inkLight = inkLight,
                 reduceMotion = settings.reduceMotion,
                 visibility = { if (wide) 1f else (1f - fullBlur).coerceIn(0f, 1f) * (1f - 2f * p()).coerceIn(0f, 1f) },
+                lyricsLoading = lyricsState.loading,
+                accentColor = reactiveAccent,
+                albumColors = listOf(reactiveAlbumColors.c0, reactiveAlbumColors.c1, reactiveAlbumColors.c2),
                 coverCenterYFraction = if (wide) 0.42f else 0.35f,
                 bassSpeedMultiplier = com.prism.music.custom.CustomSettings.bassStarSpeedMultiplier(bassStarSpeedLevel),
                 bassWeightProvider = {

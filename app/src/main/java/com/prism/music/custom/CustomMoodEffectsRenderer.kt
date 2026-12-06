@@ -57,6 +57,7 @@ internal fun stepMoodParticles(
     theme: MoodEffectTheme?,
 ) {
     val upward = when (theme) {
+        null,
         MoodEffectTheme.LOVE,
         MoodEffectTheme.FIRE,
         MoodEffectTheme.FIREFLY,
@@ -130,6 +131,7 @@ internal fun stepMoodParticles(
                     MoodEffectTheme.OCEAN, MoodEffectTheme.UNDERWATER -> 0.052f + 0.042f * p.depth
                     MoodEffectTheme.DAWN, MoodEffectTheme.SPRING, MoodEffectTheme.GOLD_LUXURY -> 0.038f + 0.030f * p.depth
                     MoodEffectTheme.SUMMER -> 0.045f + 0.032f * p.depth
+                    null -> 0.032f + 0.024f * p.depth
                     else -> 0.042f + 0.032f * p.depth
                 }
                 p.y -= speedY * dt
@@ -1745,4 +1747,132 @@ private fun DrawScope.drawBranchingLightning(startX: Float, startY: Float, endY:
     path.moveTo(mid1X, mid1Y)
     path.lineTo(mid1X - spreadX * 0.85f, mid1Y + (endY - startY) * 0.24f)
     drawPath(path, color.copy(alpha = color.alpha * 0.65f), style = Stroke(width = wSub, cap = StrokeCap.Round), blendMode = BlendMode.Screen)
+}
+
+// ---------------------------------------------------------------------------- 가사 없는 곡 전용 앱 강조 색상(표지 색상) 이펙트
+
+internal fun DrawScope.drawAccentAmbientEffect(
+    particles: Array<MoodParticle>,
+    path: Path,
+    t: Float,
+    vis: Float,
+    bassBounce: Float,
+    rms: Float,
+    midHigh: Float,
+    accentA: Color,
+    accentB: Color,
+    accentC: Color,
+) {
+    if (vis <= 0.008f) return
+    val w = size.width
+    val h = size.height
+    val colors = arrayOf(accentA, accentB, accentC, Color.White)
+
+    // 상단·가장자리 은은한 강조 색상 대기 광택
+    drawRect(
+        Brush.verticalGradient(
+            0f to accentA.copy(alpha = (0.14f + rms * 0.08f) * vis.coerceIn(0f, 1.2f)),
+            0.38f to accentB.copy(alpha = 0.04f * vis.coerceIn(0f, 1.2f)),
+            1f to Color.Transparent,
+        ),
+        blendMode = BlendMode.Screen,
+    )
+
+    for (i in particles.indices) {
+        val p = particles[i]
+        val col = colors[p.colorSlot % colors.size]
+        val tw = 0.35f + 0.65f * ((sin(t * 2.6f + p.phase) + 1f) * 0.5f)
+        val a = ((0.28f + p.depth * 0.44f + midHigh * 0.22f + bassBounce * 0.14f) * tw * vis).coerceIn(0f, 0.85f)
+        val cx = p.x * w
+        val cy = p.y * h
+        when (i % 5) {
+            0 -> drawFourPointStar(cx, cy, (4.2f + p.size * 3.4f).dp.toPx() * (0.75f + 0.35f * tw), col.copy(alpha = a), path)
+            1 -> drawDiamondFacet(cx, cy, (3.6f + p.size * 2.2f).dp.toPx(), p.rotDeg * 0.28f, col.copy(alpha = a * 0.85f), path)
+            else -> {
+                val r = (1.6f + p.size * 2.8f).dp.toPx()
+                drawCircle(col.copy(alpha = a * 0.28f), r * 2.2f, Offset(cx, cy), blendMode = BlendMode.Screen)
+                drawCircle(lerp(col, Color.White, 0.28f).copy(alpha = a * 0.88f), r, Offset(cx, cy), blendMode = BlendMode.Screen)
+            }
+        }
+    }
+}
+
+internal fun DrawScope.drawAccentBassWarpEffect(
+    warpParticles: Array<MoodWarpParticle>,
+    path: Path,
+    t: Float,
+    vis: Float,
+    bassWeight: Float,
+    bassBounce: Float,
+    @Suppress("UNUSED_PARAMETER") kickImpulse: Float,
+    speedMul: Float,
+    originX: Float,
+    originY: Float,
+    accentA: Color,
+    accentB: Color,
+    accentC: Color,
+) {
+    val bw = (vis * bassWeight).coerceIn(0f, 1.35f)
+    if (bw <= 0.01f) return
+    val maxReach = kotlin.math.hypot(size.width.toDouble(), size.height.toDouble()).toFloat() * 0.72f
+    val streakBoost = (0.55f + bassBounce * 1.45f) * speedMul.pow(0.75f)
+    val palette = arrayOf(accentA, accentB, accentC, lerp(accentA, Color.White, 0.38f))
+
+    for (i in warpParticles.indices) {
+        val wp = warpParticles[i]
+        val z = wp.z
+        if (z <= 0.05f || z >= 1.0f) continue
+
+        val dirX = cos(wp.angle)
+        val dirY = sin(wp.angle)
+        val rNow = (wp.radialSpread / z) * maxReach * 0.13f
+        val zTrail = (wp.prevZ + (wp.prevZ - z) * streakBoost).coerceAtMost(1.0f)
+        val rPrev = (wp.radialSpread / zTrail) * maxReach * 0.13f
+
+        val nx = originX + dirX * rNow
+        val ny = originY + dirY * rNow
+        val px = originX + dirX * rPrev
+        val py = originY + dirY * rPrev
+
+        if (px < -56f && nx < -56f) continue
+        if (px > size.width + 56f && nx > size.width + 56f) continue
+        if (py < -56f && ny < -56f) continue
+        if (py > size.height + 56f && ny > size.height + 56f) continue
+
+        val fadeIn = ((1f - z) / 0.24f).coerceIn(0f, 1f)
+        val depthBoost = (1f - z).pow(0.85f)
+        val alpha = (fadeIn * wp.brightness * (0.48f + 0.34f * depthBoost + 0.18f * bassBounce) * bw).coerceIn(0f, 0.88f)
+        if (alpha <= 0.015f) continue
+
+        val col = palette[i % palette.size]
+        val headSize = ((0.95f + depthBoost * 1.65f) * wp.sizeScale).dp.toPx()
+        val dx = nx - px
+        val dy = ny - py
+        val lenSq = dx * dx + dy * dy
+
+        if (lenSq > 2.2f) {
+            drawLine(
+                brush = Brush.linearGradient(listOf(Color.Transparent, col.copy(alpha = alpha * 0.35f)), Offset(px, py), Offset(nx, ny)),
+                start = Offset(px, py),
+                end = Offset(nx, ny),
+                strokeWidth = (headSize * 2.8f).coerceAtLeast(3.0.dp.toPx()),
+                cap = StrokeCap.Round,
+                blendMode = BlendMode.Screen,
+            )
+            drawLine(
+                brush = Brush.linearGradient(listOf(Color.Transparent, lerp(col, Color.White, 0.42f).copy(alpha = alpha * 0.88f)), Offset(px, py), Offset(nx, ny)),
+                start = Offset(px, py),
+                end = Offset(nx, ny),
+                strokeWidth = (headSize * 1.15f).coerceAtLeast(1.4.dp.toPx()),
+                cap = StrokeCap.Round,
+                blendMode = BlendMode.Screen,
+            )
+        }
+        if (i % 4 == 0) {
+            drawFourPointStar(nx, ny, headSize * 1.55f, lerp(col, Color.White, 0.45f).copy(alpha = alpha * 0.9f), path)
+        } else {
+            drawCircle(col.copy(alpha = alpha * 0.42f), headSize * 1.9f, Offset(nx, ny), blendMode = BlendMode.Screen)
+            drawCircle(lerp(col, Color.White, 0.45f).copy(alpha = alpha), headSize, Offset(nx, ny), blendMode = BlendMode.Screen)
+        }
+    }
 }

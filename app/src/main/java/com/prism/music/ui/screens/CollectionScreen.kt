@@ -726,7 +726,7 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
     var showPreprocessSheet by remember { mutableStateOf(false) }
     var showRefineSheet by remember { mutableStateOf(false) }
     if (coverSheet && coverKey != null) CoverSheet(coverKey, page.title, page.songs) { coverSheet = false }
-    if (showPreprocessSheet) com.prism.music.custom.PlaylistPreprocessSheet { showPreprocessSheet = false }
+    if (showPreprocessSheet) com.prism.music.custom.PlaylistPreprocessSheet(page.title, page.songs) { showPreprocessSheet = false }
     if (showRefineSheet) com.prism.music.custom.PlaylistLyricsRefineSheet { showRefineSheet = false }
     var albumCover by remember { mutableStateOf(false) }
     if (albumCover) com.prism.music.ui.components.CoverPickSheet(
@@ -1155,10 +1155,7 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                     add(SheetItem(PrismIcons.Delete, tr(R.string.delete_tag), danger = true) { deleting = true })
                 }
                 if (songs.isNotEmpty()) add(
-                    SheetItem(com.prism.music.custom.CustomCommentIcons.Sparkle, "전체 곡 AI 사전 처리 (가사·번역·좋아요)") {
-                        if (!com.prism.music.custom.PlaylistAiPreprocessManager.isRunning()) {
-                            com.prism.music.custom.PlaylistAiPreprocessManager.start(context, c, title, songs)
-                        }
+                    SheetItem(com.prism.music.custom.CustomCommentIcons.Sparkle, "전체 곡 AI 사전 처리 (가사·분위기·인기도·해석)") {
                         showPreprocessSheet = true
                     },
                 )

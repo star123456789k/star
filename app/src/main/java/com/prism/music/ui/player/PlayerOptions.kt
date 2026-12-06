@@ -476,6 +476,7 @@ fun PlayerOptionsSheet(
         val moodEffectIntensity = com.prism.music.custom.CustomSettings.rememberMoodEffectIntensity()
         val moodEffectOverride = com.prism.music.custom.CustomSettings.rememberMoodEffectOverride()
         val activeMood by com.prism.music.custom.CustomMoodEffects.activeMoodFlow.collectAsState()
+        val noLyricsAccent by com.prism.music.custom.CustomMoodEffects.noLyricsAccentFlow.collectAsState()
         val hapticPreview = remember(context) { BassHapticEngine(context.applicationContext) }
         VisualizerModeQuickCard(
             selected = storedViz,
@@ -490,6 +491,7 @@ fun PlayerOptionsSheet(
             moodEffectIntensity = moodEffectIntensity,
             moodEffectOverride = moodEffectOverride,
             activeMood = activeMood,
+            noLyricsAccent = noLyricsAccent,
             pausedNotice = when {
                 storedViz != VisualizerStyle.OFF && settings.performancePauses(PerformancePart.VISUALIZER) ->
                     "성능 모드에서 비주얼라이저가 일시 중지되어 있습니다"
@@ -538,6 +540,7 @@ private fun VisualizerModeQuickCard(
     moodEffectIntensity: Int,
     moodEffectOverride: String,
     activeMood: com.prism.music.custom.MoodMatchResult?,
+    noLyricsAccent: Boolean,
     pausedNotice: String?,
     onSelect: (VisualizerStyle) -> Unit,
     onSelectBassStarSpeed: (Int) -> Unit,
@@ -792,7 +795,7 @@ private fun VisualizerModeQuickCard(
                     }
                 }
             }
-            // 서브우퍼 저음 촉각 햅틱 강도 (끄기 / 미세 / 보통 / 강함)
+            // 서브우퍼 저음 촉각 햅틱 강도 (끄기 / 초미세 / 미세 / 보통 / 강함)
             Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
@@ -951,6 +954,7 @@ private fun VisualizerModeQuickCard(
                 val statusLabel = when {
                     !moodEffectEnabled -> "꺼짐"
                     activeMood != null -> "${activeMood.theme.emoji} ${activeMood.theme.label}"
+                    noLyricsAccent -> "🎨 강조 색상 이펙트"
                     else -> "키워드 탐색 중"
                 }
                 Text(
