@@ -711,7 +711,7 @@ fun PlayerScrubber(positionMs: Long, durationMs: Long, centerLabel: @Composable 
     // 유튜브 영상 공식 챕터 / 설명 타임스탬프 (2개 이상 존재 시 재생바 위 챕터 칩 + 구간 노치 표시)
     val videoInfo = com.prism.music.custom.CustomVideoDetails.rememberVideoInfo(
         videoId = streamedId,
-        enabled = current != null && !current.isLocal && !current.isLive,
+        enabled = current?.let { !it.isLocal && !it.isLive } == true,
     )
     val chapters = videoInfo?.chapters.orEmpty()
     val chapterMarks = remember(chapters, duration) {

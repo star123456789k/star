@@ -977,7 +977,7 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                 }
                 val showPlayCounts = type == CollectionType.ALBUM ||
                     (type == CollectionType.PLAYLIST && (
-                        com.prism.music.custom.CustomSongStats.isTopSongsPlaylist(id) ||
+                        com.prism.music.custom.CustomSongStats.isTopSongsPlaylist(page.id) ||
                             com.prism.music.custom.CustomSongStats.isTopSongsPlaylist(page.playlistId) ||
                             page.trackPlays.isNotEmpty()
                         ))
