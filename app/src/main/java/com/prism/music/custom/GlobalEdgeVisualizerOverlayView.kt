@@ -419,7 +419,9 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
         // 테마 특성별 박자 감응도 (사랑: 심장박동 2박, 불꽃/폭풍: 강렬, 달빛/꿈: 은은함)
         val beatPulse = when (theme) {
             MoodEffectTheme.LOVE -> {
-                val hb = sin(auroraTime * 3.8f).pow(6f)
+                val s = sin(auroraTime * 3.8f)
+                val s2 = s * s
+                val hb = s2 * s2 * s2
                 0.22f * hb + kickImpulse * 0.35f
             }
             MoodEffectTheme.AURORA -> 0.16f * sin(auroraTime * 2.1f) + rmsSmooth * 0.25f
