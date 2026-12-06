@@ -27,6 +27,7 @@ object YouTubeCommentsRepository {
         try {
             // 1단계: /next 엔드포인트에서 comment-item-section의 continuation 토큰 획득
             val nextRes = innerTube.webPost("next", buildJsonObject { put("videoId", videoId) })
+            CustomVideoDetails.seedFromNext(videoId, nextRes)
 
             val itemSections = nextRes.findAll("itemSectionRenderer")
             val commentSection = itemSections.firstOrNull { it.str("sectionIdentifier") == "comment-item-section" }

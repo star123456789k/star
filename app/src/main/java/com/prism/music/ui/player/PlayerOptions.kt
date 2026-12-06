@@ -388,6 +388,9 @@ fun PlayerOptionsSheet(
         val bassSpectrumOffsetDp = com.prism.music.custom.CustomSettings.rememberBassSpectrumOffsetDp()
         val melodyVariant = com.prism.music.custom.CustomSettings.rememberMelodyVariant()
         val bassHapticLevel = com.prism.music.custom.CustomSettings.rememberBassHapticLevel()
+        val bassHapticSyncMs = com.prism.music.custom.CustomSettings.rememberBassHapticSyncMs()
+        val scrubberHeatmap = com.prism.music.custom.CustomSettings.rememberScrubberHeatmapEnabled()
+        val scrubberHighlight = com.prism.music.custom.CustomSettings.rememberScrubberHighlightEnabled()
         val hapticPreview = remember(context) { BassHapticEngine(context.applicationContext) }
         VisualizerModeQuickCard(
             selected = storedViz,
@@ -395,6 +398,9 @@ fun PlayerOptionsSheet(
             bassSpectrumOffsetDp = bassSpectrumOffsetDp,
             melodyVariant = melodyVariant,
             bassHapticLevel = bassHapticLevel,
+            bassHapticSyncMs = bassHapticSyncMs,
+            scrubberHeatmap = scrubberHeatmap,
+            scrubberHighlight = scrubberHighlight,
             pausedNotice = when {
                 storedViz != VisualizerStyle.OFF && settings.performancePauses(PerformancePart.VISUALIZER) ->
                     "성능 모드에서 비주얼라이저가 일시 중지되어 있습니다"
@@ -410,6 +416,9 @@ fun PlayerOptionsSheet(
                 com.prism.music.custom.CustomSettings.setBassHapticLevel(context, lvl)
                 if (lvl > 0) hapticPreview.preview(lvl)
             },
+            onChangeBassHapticSyncMs = { com.prism.music.custom.CustomSettings.setBassHapticSyncMs(context, it) },
+            onToggleScrubberHeatmap = { com.prism.music.custom.CustomSettings.setScrubberHeatmapEnabled(context, !scrubberHeatmap) },
+            onToggleScrubberHighlight = { com.prism.music.custom.CustomSettings.setScrubberHighlightEnabled(context, !scrubberHighlight) },
         )
         layout.groups.forEach { (group, actions) -> ActionGroup(group.label, actions.flatMap { items[it].orEmpty() }) { runAction(it, close) } }
         // Hidden with Edit this menu: folded here, a tap away.
@@ -498,12 +507,18 @@ private fun VisualizerModeQuickCard(
     bassSpectrumOffsetDp: Float,
     melodyVariant: Int,
     bassHapticLevel: Int,
+    bassHapticSyncMs: Int,
+    scrubberHeatmap: Boolean,
+    scrubberHighlight: Boolean,
     pausedNotice: String?,
     onSelect: (VisualizerStyle) -> Unit,
     onSelectBassStarSpeed: (Int) -> Unit,
     onChangeBassSpectrumOffsetDp: (Float) -> Unit,
     onSelectMelodyVariant: (Int) -> Unit,
     onSelectBassHapticLevel: (Int) -> Unit,
+    onChangeBassHapticSyncMs: (Int) -> Unit,
+    onToggleScrubberHeatmap: () -> Unit,
+    onToggleScrubberHighlight: () -> Unit,
 ) {
     val ui = LocalUi.current
     val scheme = MaterialTheme.colorScheme
@@ -747,7 +762,7 @@ private fun VisualizerModeQuickCard(
                     }
                 }
             }
-            // 저음 킥 연동 촉각 햅틱 강도 (끄기 / 미세 / 보통 / 강함)
+            // 서브우퍼 저음 촉각 햅틱 강도 (끄기 / 미세 / 보통 / 강함)
             Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
@@ -755,7 +770,7 @@ private fun VisualizerModeQuickCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "저음 킥 촉각 햅틱 (전역)",
+                    text = "서브우퍼 저음 햅틱 (전역)",
                     style = MaterialTheme.typography.labelMedium,
                     color = scheme.onSurfaceVariant,
                 )
@@ -801,6 +816,92 @@ private fun VisualizerModeQuickCard(
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (active) scheme.onSurface else scheme.onSurfaceVariant,
                             maxLines = 1,
+                        )
+                    }
+                }
+            }
+            if (bassHapticLevel > 0) {
+                var syncSlider by remember { mutableStateOf(bassHapticSyncMs.toFloat()) }
+                androidx.compose.runtime.LaunchedEffect(bassHapticSyncMs) {
+                    if (kotlin.math.abs(syncSlider - bassHapticSyncMs) > 6f) syncSlider = bassHapticSyncMs.toFloat()
+                }
+                val snappedMs = (kotlin.math.round(syncSlider / 10f) * 10f).toInt()
+                val syncLabel = when {
+                    snappedMs > 0 -> "+${snappedMs}ms (늦춤)"
+                    snappedMs < 0 -> "${snappedMs}ms (빠르게)"
+                    else -> "0ms (자동)"
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "햅틱 싱크 조절 (블루투스 등)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = syncLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accent,
+                    )
+                }
+                com.prism.music.ui.components.PrismSlider(
+                    value = syncSlider,
+                    onValueChange = { raw ->
+                        syncSlider = raw
+                        onChangeBassHapticSyncMs((kotlin.math.round(raw / 10f) * 10f).toInt())
+                    },
+                    onValueChangeFinished = {
+                        val clean = (kotlin.math.round(syncSlider / 10f) * 10f).toInt().let { if (it in -5..5) 0 else it }
+                        syncSlider = clean.toFloat()
+                        onChangeBassHapticSyncMs(clean)
+                    },
+                    valueRange = com.prism.music.custom.CustomSettings.MIN_BASS_HAPTIC_SYNC_MS.toFloat()..com.prism.music.custom.CustomSettings.MAX_BASS_HAPTIC_SYNC_MS.toFloat(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            // 재생바 인기도 물결 / 하이라이트 표시 빠른 ON/OFF
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf(
+                    Triple("인기도 물결", scrubberHeatmap, onToggleScrubberHeatmap),
+                    Triple("하이라이트 표시", scrubberHighlight, onToggleScrubberHighlight),
+                ).forEach { (label, active, onClick) ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(speedPillShape)
+                            .background(
+                                if (active) accent.copy(alpha = 0.22f)
+                                else scheme.onSurface.copy(alpha = 0.05f),
+                            )
+                            .border(
+                                width = if (active) 1.dp else 0.75.dp,
+                                color = if (active) accent.copy(alpha = 0.74f)
+                                else scheme.onSurface.copy(alpha = 0.10f),
+                                shape = speedPillShape,
+                            )
+                            .clickable {
+                                haptics.click()
+                                onClick()
+                            }
+                            .padding(vertical = 8.dp, horizontal = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (active) "$label · 켜짐" else "$label · 꺼짐",
+                            fontSize = 11.5.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (active) scheme.onSurface else scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

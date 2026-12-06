@@ -46,8 +46,20 @@ object CustomSongStats {
 
     private val likeCache = ConcurrentHashMap<String, LikeCountInfo>()
     private val playCountCache = ConcurrentHashMap<String, Long>()
+    private val topSongsPlaylistIds = ConcurrentHashMap.newKeySet<String>()
     private val playFetchGate = Semaphore(4)
     private val diskLock = Any()
+
+    fun markTopSongsPlaylist(playlistId: String?) {
+        val raw = playlistId?.trim()?.takeIf { it.isNotBlank() } ?: return
+        topSongsPlaylistIds.add(raw)
+        topSongsPlaylistIds.add(raw.removePrefix("VL"))
+    }
+
+    fun isTopSongsPlaylist(playlistId: String?): Boolean {
+        val raw = playlistId?.trim()?.takeIf { it.isNotBlank() } ?: return false
+        return raw in topSongsPlaylistIds || raw.removePrefix("VL") in topSongsPlaylistIds
+    }
 
     @Volatile
     private var diskLoaded = false

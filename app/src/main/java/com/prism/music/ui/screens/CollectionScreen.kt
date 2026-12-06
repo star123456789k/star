@@ -975,6 +975,12 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                             else -> tr(R.string.songs_you_add_will_show_up)
                         })
                 }
+                val showPlayCounts = type == CollectionType.ALBUM ||
+                    (type == CollectionType.PLAYLIST && (
+                        com.prism.music.custom.CustomSongStats.isTopSongsPlaylist(id) ||
+                            com.prism.music.custom.CustomSongStats.isTopSongsPlaylist(page.playlistId) ||
+                            page.trackPlays.isNotEmpty()
+                        ))
                 if (groupByGenre && showGenres) {
                     // Each song's first row, for "Go to the playing song".
                     val firstRows = HashMap<String, Int>()
@@ -989,9 +995,11 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                             val from = added
                             songs.forEachIndexed { i, s -> if (s.id !in firstRows) firstRows[s.id] = from + i }
                             itemsIndexed(songs, key = { i, s -> "g:$g:${s.id}:$i" }) { gi, s ->
-                                val albumPlays = if (type == CollectionType.ALBUM) com.prism.music.custom.CustomSongStats.rememberPlayCountText(s) else null
+                                val rowPlays = if (showPlayCounts) {
+                                    com.prism.music.custom.CustomSongStats.rememberPlayCountText(s, knownPlays = page.trackPlays[s.id])
+                                } else null
                                 com.prism.music.ui.components.SwipeToQueue(s, Modifier.locatePulse(locate, s.id)) {
-                                    SongRow(s, dim(s), playing = playingRowId == s.id, trailingInfo = null, extraActions = removeAction(s) + skipAction(s), showAlbum = showAlbums, position = gi, rightOverride = albumPlays) {
+                                    SongRow(s, dim(s), playing = playingRowId == s.id, trailingInfo = null, extraActions = removeAction(s) + skipAction(s), showAlbum = showAlbums, position = gi, rightOverride = rowPlays) {
                                         playFrom(songs, s, source.copy(title = "$title · $g"))
                                     }
                                 }
@@ -1001,7 +1009,9 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                     songRows.grouped = null
                     songRows.start = added
                     itemsIndexed(visible, key = { i, s -> "${s.id}:$i" }) { i, s ->
-                        val albumPlays = if (type == CollectionType.ALBUM) com.prism.music.custom.CustomSongStats.rememberPlayCountText(s) else null
+                        val rowPlays = if (showPlayCounts) {
+                            com.prism.music.custom.CustomSongStats.rememberPlayCountText(s, knownPlays = page.trackPlays[s.id])
+                        } else null
                         Column {
                         // Swipe right: play next; left: add to the queue.
                         com.prism.music.ui.components.SwipeToQueue(s, Modifier.locatePulse(locate, s.id)) {
@@ -1018,7 +1028,7 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                                 extraActions = removeAction(s) + skipAction(s) + transitionAction(i),
                                 showAlbum = showAlbums,
                                 position = i,
-                                rightOverride = albumPlays,
+                                rightOverride = rowPlays,
                             ) { playFrom(visible, s, source) }
                         }
                         // 1.8.8: this song runs into the next by the listener's own transition.

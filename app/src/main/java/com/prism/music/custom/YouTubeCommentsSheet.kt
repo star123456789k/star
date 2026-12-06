@@ -391,6 +391,17 @@ fun YouTubeCommentsSheet(
                         }
                     }
 
+                    val onTimestampClick: (Long, String) -> Unit = { ms, label ->
+                        val playing = container.player.currentSong.value
+                        val playingStreamId = playing?.let { container.versions.streamedOf(it.id) ?: it.id }
+                        if (playing != null && (playing.id == videoId || playingStreamId == videoId)) {
+                            container.player.seekTo(ms)
+                            android.widget.Toast.makeText(context, "$label 으로 이동", android.widget.Toast.LENGTH_SHORT).show()
+                        } else {
+                            android.widget.Toast.makeText(context, "현재 재생 중인 곡에서만 타임스탬프 이동이 가능합니다", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
@@ -405,6 +416,7 @@ fun YouTubeCommentsSheet(
                         ) { _, comment ->
                             CommentRow(
                                 comment = comment,
+                                onTimestampClick = onTimestampClick,
                                 onToggleReplies = {
                                     val idx = comments.indexOfFirst { it.id == comment.id }
                                     if (idx == -1) return@CommentRow
@@ -745,6 +757,7 @@ private fun CommentsHeader(
 @Composable
 private fun CommentRow(
     comment: YouTubeComment,
+    onTimestampClick: (Long, String) -> Unit,
     onToggleReplies: () -> Unit,
     onLoadMoreReplies: () -> Unit
 ) {
@@ -843,11 +856,13 @@ private fun CommentRow(
             }
             var isTranslating by remember(comment.id) { mutableStateOf(false) }
 
-            // 댓글 텍스트
-            Text(
+            // 댓글 텍스트 (타임스탬프 2:30 등 자동 감지 및 클릭 시 즉시 이동)
+            TimestampClickableText(
                 text = if (isTranslated && translatedText != null) translatedText!! else comment.text,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                linkColor = MaterialTheme.colorScheme.primary,
+                onTimestampClick = onTimestampClick,
             )
 
             val showTranslate = !CustomTranslationManager.isKorean(comment.text)
@@ -966,7 +981,7 @@ private fun CommentRow(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         comment.replies.forEach { reply ->
-                            ReplyRow(reply = reply)
+                            ReplyRow(reply = reply, onTimestampClick = onTimestampClick)
                         }
 
                         if (comment.nextReplyToken != null) {
@@ -989,7 +1004,10 @@ private fun CommentRow(
 }
 
 @Composable
-private fun ReplyRow(reply: YouTubeComment) {
+private fun ReplyRow(
+    reply: YouTubeComment,
+    onTimestampClick: (Long, String) -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1075,10 +1093,12 @@ private fun ReplyRow(reply: YouTubeComment) {
             }
             var isTranslating by remember(reply.id) { mutableStateOf(false) }
 
-            Text(
+            TimestampClickableText(
                 text = if (isTranslated && translatedText != null) translatedText!! else reply.text,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                linkColor = MaterialTheme.colorScheme.primary,
+                onTimestampClick = onTimestampClick,
             )
 
             val showTranslate = !CustomTranslationManager.isKorean(reply.text)

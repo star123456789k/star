@@ -28,7 +28,10 @@ object CustomSettings {
     private const val KEY_BASS_SPECTRUM_OFFSET_DP = "bass_spectrum_offset_dp"
     private const val KEY_MELODY_VARIANT = "melody_visualizer_variant"
     private const val KEY_BASS_HAPTIC_LEVEL = "bass_haptic_level"
+    private const val KEY_BASS_HAPTIC_SYNC_MS = "bass_haptic_sync_ms"
     private const val KEY_VOCAL_REACTIVE_LYRICS = "vocal_reactive_lyrics"
+    private const val KEY_SCRUBBER_HEATMAP_ENABLED = "scrubber_heatmap_enabled"
+    private const val KEY_SCRUBBER_HIGHLIGHT_ENABLED = "scrubber_highlight_enabled"
 
     const val DEFAULT_BASS_STAR_SPEED_LEVEL = 2 // 0: 매우 느림, 1: 느림, 2: 보통, 3: 빠름, 4: 초고속
     val BASS_STAR_SPEED_LABELS = listOf("매우 느림", "느림", "보통", "빠름", "초고속")
@@ -48,6 +51,10 @@ object CustomSettings {
 
     const val DEFAULT_BASS_HAPTIC_LEVEL = 0 // 0: 끄기, 1: 미세, 2: 보통, 3: 강함
     val BASS_HAPTIC_LABELS = listOf("끄기", "미세", "보통", "강함")
+
+    const val MIN_BASS_HAPTIC_SYNC_MS = -200
+    const val MAX_BASS_HAPTIC_SYNC_MS = 250
+    const val DEFAULT_BASS_HAPTIC_SYNC_MS = 0
 
     const val DEFAULT_STRIP_SCALE = 1.0f
     const val DEFAULT_STRIP_TRANS_SCALE = 0.85f
@@ -71,7 +78,10 @@ object CustomSettings {
     private var _bassSpectrumOffsetDpFlow: MutableStateFlow<Float>? = null
     private var _melodyVariantFlow: MutableStateFlow<Int>? = null
     private var _bassHapticLevelFlow: MutableStateFlow<Int>? = null
+    private var _bassHapticSyncMsFlow: MutableStateFlow<Int>? = null
     private var _vocalReactiveLyricsFlow: MutableStateFlow<Boolean>? = null
+    private var _scrubberHeatmapFlow: MutableStateFlow<Boolean>? = null
+    private var _scrubberHighlightFlow: MutableStateFlow<Boolean>? = null
 
     private fun getTranslationFlow(context: Context): MutableStateFlow<Boolean> {
         return _stripTranslationFlow ?: synchronized(this) {
@@ -372,6 +382,68 @@ object CustomSettings {
         getBassHapticLevelFlow(context).value = clamped
     }
 
+    private fun getBassHapticSyncMsFlow(context: Context): MutableStateFlow<Int> {
+        return _bassHapticSyncMsFlow ?: synchronized(this) {
+            _bassHapticSyncMsFlow ?: MutableStateFlow(getBassHapticSyncMs(context)).also {
+                _bassHapticSyncMsFlow = it
+            }
+        }
+    }
+
+    fun observeBassHapticSyncMs(context: Context): kotlinx.coroutines.flow.StateFlow<Int> =
+        getBassHapticSyncMsFlow(context.applicationContext)
+
+    fun getBassHapticSyncMs(context: Context): Int {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getInt(KEY_BASS_HAPTIC_SYNC_MS, DEFAULT_BASS_HAPTIC_SYNC_MS)
+            .coerceIn(MIN_BASS_HAPTIC_SYNC_MS, MAX_BASS_HAPTIC_SYNC_MS)
+    }
+
+    fun setBassHapticSyncMs(context: Context, offsetMs: Int) {
+        val clamped = offsetMs.coerceIn(MIN_BASS_HAPTIC_SYNC_MS, MAX_BASS_HAPTIC_SYNC_MS)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putInt(KEY_BASS_HAPTIC_SYNC_MS, clamped).commit()
+        getBassHapticSyncMsFlow(context).value = clamped
+    }
+
+    private fun getScrubberHeatmapFlow(context: Context): MutableStateFlow<Boolean> {
+        return _scrubberHeatmapFlow ?: synchronized(this) {
+            _scrubberHeatmapFlow ?: MutableStateFlow(isScrubberHeatmapEnabled(context)).also {
+                _scrubberHeatmapFlow = it
+            }
+        }
+    }
+
+    fun isScrubberHeatmapEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_SCRUBBER_HEATMAP_ENABLED, true)
+    }
+
+    fun setScrubberHeatmapEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_SCRUBBER_HEATMAP_ENABLED, enabled).commit()
+        getScrubberHeatmapFlow(context).value = enabled
+    }
+
+    private fun getScrubberHighlightFlow(context: Context): MutableStateFlow<Boolean> {
+        return _scrubberHighlightFlow ?: synchronized(this) {
+            _scrubberHighlightFlow ?: MutableStateFlow(isScrubberHighlightEnabled(context)).also {
+                _scrubberHighlightFlow = it
+            }
+        }
+    }
+
+    fun isScrubberHighlightEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_SCRUBBER_HIGHLIGHT_ENABLED, true)
+    }
+
+    fun setScrubberHighlightEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_SCRUBBER_HIGHLIGHT_ENABLED, enabled).commit()
+        getScrubberHighlightFlow(context).value = enabled
+    }
+
     private fun getVocalReactiveLyricsFlow(context: Context): MutableStateFlow<Boolean> {
         return _vocalReactiveLyricsFlow ?: synchronized(this) {
             _vocalReactiveLyricsFlow ?: MutableStateFlow(isVocalReactiveLyricsEnabled(context)).also {
@@ -407,7 +479,10 @@ object CustomSettings {
         _bassSpectrumOffsetDpFlow?.value = getBassSpectrumOffsetDp(context)
         _melodyVariantFlow?.value = getMelodyVariant(context)
         _bassHapticLevelFlow?.value = getBassHapticLevel(context)
+        _bassHapticSyncMsFlow?.value = getBassHapticSyncMs(context)
         _vocalReactiveLyricsFlow?.value = isVocalReactiveLyricsEnabled(context)
+        _scrubberHeatmapFlow?.value = isScrubberHeatmapEnabled(context)
+        _scrubberHighlightFlow?.value = isScrubberHighlightEnabled(context)
     }
 
     @Composable
@@ -526,6 +601,30 @@ object CustomSettings {
     fun rememberBassHapticLevel(): Int {
         val context = LocalContext.current
         val flow = remember(context) { getBassHapticLevelFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberBassHapticSyncMs(): Int {
+        val context = LocalContext.current
+        val flow = remember(context) { getBassHapticSyncMsFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberScrubberHeatmapEnabled(): Boolean {
+        val context = LocalContext.current
+        val flow = remember(context) { getScrubberHeatmapFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberScrubberHighlightEnabled(): Boolean {
+        val context = LocalContext.current
+        val flow = remember(context) { getScrubberHighlightFlow(context) }
         val state by flow.collectAsState()
         return state
     }

@@ -14,11 +14,18 @@ data class SongFacts(
     val releasedOn: LocalDate? = null,
     /** When this upload went up on YouTube. Not the release date: often years after it, sometimes a day before. */
     val publishedOn: LocalDate? = null,
+    /** Full YouTube video description (`videoDetails.shortDescription`), when present. */
+    val description: String? = null,
 ) {
     val isEmpty: Boolean get() = count == null && releasedOn == null && publishedOn == null
 
     /** These facts, with what they lack from [other]. */
-    fun orElse(other: SongFacts) = SongFacts(count ?: other.count, releasedOn ?: other.releasedOn, publishedOn ?: other.publishedOn)
+    fun orElse(other: SongFacts) = SongFacts(
+        count ?: other.count,
+        releasedOn ?: other.releasedOn,
+        publishedOn ?: other.publishedOn,
+        description?.takeIf { it.isNotBlank() } ?: other.description,
+    )
 
     companion object {
         // YouTube writes this line itself under auto-generated songs, in English whatever the language asked for.
@@ -33,10 +40,12 @@ data class SongFacts(
             if (details != null && details.str("videoId").let { it != null && it != videoId }) return SongFacts()
             val web = player.obj("microformat", "playerMicroformatRenderer")
             val music = player.obj("microformat", "microformatDataRenderer")
+            val rawDesc = details.str("shortDescription")?.trim()?.takeIf { it.isNotBlank() }
             return SongFacts(
                 count = (details.str("viewCount") ?: web.str("viewCount") ?: music.str("viewCount"))?.toLongOrNull()?.takeIf { it > 0 },
-                releasedOn = details.str("shortDescription")?.let { RELEASED.find(it)?.groupValues?.get(1) }?.let(::date),
+                releasedOn = rawDesc?.let { RELEASED.find(it)?.groupValues?.get(1) }?.let(::date),
                 publishedOn = (web.str("publishDate") ?: web.str("uploadDate") ?: music.str("publishDate") ?: music.str("uploadDate"))?.let(::date),
+                description = rawDesc,
             )
         }
 

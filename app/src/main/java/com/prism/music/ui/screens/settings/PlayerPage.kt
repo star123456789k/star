@@ -250,6 +250,21 @@ internal fun PlayerProgressRows() {
         tr(R.string.settings_player_right_hand_time), listOf(false, true), s.showTrackLength, { if (it) tr(R.string.song_length) else tr(R.string.time_left) },
         info = tr(R.string.settings_player_right_hand_time_info), changed = ch("show_track_length"),
     ) { prefs.setShowTrackLength(it) }
+    val context = LocalContext.current
+    val scrubberHeatmap = com.prism.music.custom.CustomSettings.rememberScrubberHeatmapEnabled()
+    SwitchRow(
+        "구간 인기도 물결 표시",
+        scrubberHeatmap,
+        info = "유튜브 앱처럼 재생바 위에 구간별 다시 재생 인기도를 부드러운 물결 곡선으로 표시합니다.",
+        changed = !scrubberHeatmap,
+    ) { com.prism.music.custom.CustomSettings.setScrubberHeatmapEnabled(context, it) }
+    val scrubberHighlight = com.prism.music.custom.CustomSettings.rememberScrubberHighlightEnabled()
+    SwitchRow(
+        "하이라이트 구간 표시",
+        scrubberHighlight,
+        info = "가장 많이 들은 하이라이트 구간을 재생바 위에 은은한 포인트로 표시합니다.",
+        changed = !scrubberHighlight,
+    ) { com.prism.music.custom.CustomSettings.setScrubberHighlightEnabled(context, it) }
     // The bar only takes the crossfade's shape while Crossfade is on, so the row only shows then.
     if (s.mix.on) SwitchRow(
         tr(R.string.crossfade_on_the_progress_bar), s.view.crossfadeShape, info = tr(R.string.crossfade_shape_info), changed = ch("crossfade_shape"),
@@ -610,15 +625,36 @@ internal fun PlayerVisualizerRows() {
     val hapticLevel = com.prism.music.custom.CustomSettings.rememberBassHapticLevel()
     val hapticPreview = remember(context) { com.prism.music.ui.player.BassHapticEngine(context.applicationContext) }
     ChoiceRow(
-        "저음 킥 촉각 햅틱 (전역)",
+        "서브우퍼 저음 햅틱 (전역)",
         listOf(0, 1, 2, 3),
         hapticLevel,
         { com.prism.music.custom.CustomSettings.BASS_HAPTIC_LABELS[it] },
-        info = "강한 저음 킥이 울릴 때 홈 화면이나 다른 앱을 쓰는 중에도 리니어 진동 모터로 미세한 박자 햅틱을 전달합니다(화면 켜짐·재생 중 동작).",
+        info = "20~155Hz 극저음 지속 럼블과 킥 드럼 타격에 맞춰 홈 화면이나 다른 앱을 쓰는 중에도 실제 서브우퍼처럼 진동을 전달합니다(오디오 버퍼 타임스탬프 자동 동기화).",
         changed = hapticLevel != com.prism.music.custom.CustomSettings.DEFAULT_BASS_HAPTIC_LEVEL,
     ) { lvl ->
         com.prism.music.custom.CustomSettings.setBassHapticLevel(context, lvl)
         if (lvl > 0) hapticPreview.preview(lvl)
+    }
+    if (hapticLevel > 0) {
+        val syncMs = com.prism.music.custom.CustomSettings.rememberBassHapticSyncMs()
+        SliderRow(
+            "햅틱 싱크 미세 조절",
+            syncMs.toFloat(),
+            com.prism.music.custom.CustomSettings.MIN_BASS_HAPTIC_SYNC_MS.toFloat()..com.prism.music.custom.CustomSettings.MAX_BASS_HAPTIC_SYNC_MS.toFloat(),
+            { raw ->
+                val v = (kotlin.math.round(raw / 10f) * 10f).toInt()
+                when {
+                    v > 0 -> "+${v}ms (진동 늦춤)"
+                    v < 0 -> "${v}ms (진동 빠르게)"
+                    else -> "0ms (자동 동기화)"
+                }
+            },
+            info = "블루투스 이어폰 등 무선 지연으로 진동이 소리보다 빨리 느껴지면 오른쪽(+)으로, 늦게 느껴지면 왼쪽(-)으로 맞추세요.",
+            changed = syncMs != com.prism.music.custom.CustomSettings.DEFAULT_BASS_HAPTIC_SYNC_MS,
+        ) { raw ->
+            val snapped = (kotlin.math.round(raw / 10f) * 10f).toInt().let { if (it in -5..5) 0 else it }
+            com.prism.music.custom.CustomSettings.setBassHapticSyncMs(context, snapped)
+        }
     }
     val vocalLyrics = com.prism.music.custom.CustomSettings.rememberVocalReactiveLyricsEnabled()
     SwitchRow(

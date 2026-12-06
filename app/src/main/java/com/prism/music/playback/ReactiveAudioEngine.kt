@@ -32,6 +32,9 @@ class ReactiveAudioFrame(
     /** 20~120Hz Spectral Flux + 0.4s 이동 평균 대비 급상승량 (Instant Attack / Exponential Decay, 0f..1f). */
     var bassImpact: Float = 0f
 
+    /** 20~150Hz 극저음·저음 절대 지속 에너지 (서브우퍼 연속 햅틱용, 0f..1f). */
+    var subBassEnergy: Float = 0f
+
     /** 중·고음(300Hz~10kHz, 보컬·기타·피아노·심벌) 대역 스무딩 에너지 (0f..1f). */
     var midHighEnergy: Float = 0f
 
@@ -46,6 +49,7 @@ class ReactiveAudioFrame(
 
     fun clear() {
         bassImpact = 0f
+        subBassEnergy = 0f
         midHighEnergy = 0f
         rmsEnergy = 0f
         bands.fill(0f)
@@ -54,9 +58,11 @@ class ReactiveAudioFrame(
 
     fun decay(dtSec: Float) {
         val bassDecay = exp((-dtSec / 0.14f).toDouble()).toFloat()
+        val subDecay = exp((-dtSec / 0.10f).toDouble()).toFloat()
         val midDecay = exp((-dtSec / 0.16f).toDouble()).toFloat()
         val rmsDecay = exp((-dtSec / 0.35f).toDouble()).toFloat()
         bassImpact = (bassImpact * bassDecay).let { if (it < 0.002f) 0f else it }
+        subBassEnergy = (subBassEnergy * subDecay).let { if (it < 0.002f) 0f else it }
         midHighEnergy = (midHighEnergy * midDecay).let { if (it < 0.002f) 0f else it }
         rmsEnergy = (rmsEnergy * rmsDecay).let { if (it < 0.002f) 0f else it }
         for (i in bands.indices) {
@@ -66,7 +72,7 @@ class ReactiveAudioFrame(
     }
 
     fun isNearZero(): Boolean {
-        if (bassImpact > 0.002f || midHighEnergy > 0.002f || rmsEnergy > 0.002f) return false
+        if (bassImpact > 0.002f || subBassEnergy > 0.002f || midHighEnergy > 0.002f || rmsEnergy > 0.002f) return false
         for (i in bands.indices) {
             if (bands[i] > 0.002f) return false
         }
@@ -90,6 +96,7 @@ class ReactiveSpectralAnalyzer(
     private var emaBass = 0f
     private var emaFlux = 0f
     private var bassEnv = 0f
+    private var smoothSubBass = 0f
     private var smoothMidHigh = 0f
     private var smoothRms = 0f
     private var hasPrevMag = false
@@ -104,6 +111,7 @@ class ReactiveSpectralAnalyzer(
         emaBass = 0f
         emaFlux = 0f
         bassEnv = 0f
+        smoothSubBass = 0f
         smoothMidHigh = 0f
         smoothRms = 0f
         hasPrevMag = false
@@ -254,6 +262,44 @@ class ReactiveSpectralAnalyzer(
         val alphaMh = 1f - exp((-hopSec / mhTau).toDouble()).toFloat()
         smoothMidHigh += (mhNorm - smoothMidHigh) * alphaMh
 
+        // 6b. 극저음·저음 절대 지속 에너지 (20~95Hz 서브베이스 + 95~155Hz 로우베이스 바디)
+        // 킥의 순간 급상승(bassImpact)과 달리, 808 베이스·드롭 등 계속 깔리는 극저음을 유지해 서브우퍼 연속 햅틱을 구동합니다.
+        var subSq = 0f
+        var subW = 0f
+        var bodySq = 0f
+        var bodyW = 0f
+        val maxLowBin = min(HALF_FFT, ((160f / binHz) + 1.5f).toInt())
+        for (k in 1..maxLowBin) {
+            val binLo = (k - 0.5f) * binHz
+            val binHi = (k + 0.5f) * binHz
+            val m = mag[k]
+            val m2 = m * m
+            val subOv = (min(binHi, 95f) - max(binLo, 20f)) / binHz
+            if (subOv > 0f) {
+                subSq += m2 * subOv
+                subW += subOv
+            }
+            val bodyOv = (min(binHi, 155f) - max(binLo, 95f)) / binHz
+            if (bodyOv > 0f) {
+                bodySq += m2 * bodyOv
+                bodyW += bodyOv
+            }
+        }
+        val subRms = if (subW > 0.01f) sqrt(subSq / subW) else 0f
+        val bodyRms = if (bodyW > 0.01f) sqrt(bodySq / bodyW) else 0f
+        val subDb = 20f * log10(subRms + 1e-6f)
+        val bodyDb = 20f * log10(bodyRms + 1e-6f)
+        val subNorm = ((subDb + 34f) / 24f).coerceIn(0f, 1f)
+        val bodyNorm = ((bodyDb + 34f) / 24f).coerceIn(0f, 1f)
+        val lowLevel = subRms * 0.78f + bodyRms * 0.22f
+        val subGate = ((lowLevel - 0.028f) / 0.088f).coerceIn(0f, 1f)
+        val lowDominance = ((lowLevel / (mhRms * 0.85f + 0.024f)) - 0.30f).coerceIn(0f, 1f)
+        val rawSub = ((subNorm * 0.78f + bodyNorm * 0.22f) * subGate * (0.42f + 0.58f * lowDominance)).coerceIn(0f, 1f)
+        val subTau = if (rawSub > smoothSubBass) 0.020f else 0.085f
+        val alphaSub = 1f - exp((-hopSec / subTau).toDouble()).toFloat()
+        smoothSubBass += (rawSub - smoothSubBass) * alphaSub
+        if (smoothSubBass < 0.002f) smoothSubBass = 0f
+
         // 7. 스펙트럼용 40개 로그 주파수 밴드
         val bandAttack = 1f - exp((-hopSec / 0.025f).toDouble()).toFloat()
         val bandRelease = 1f - exp((-hopSec / 0.125f).toDouble()).toFloat()
@@ -295,6 +341,7 @@ class ReactiveSpectralAnalyzer(
         hasPrevMag = true
 
         out.bassImpact = bassEnv.coerceIn(0f, 1f)
+        out.subBassEnergy = smoothSubBass.coerceIn(0f, 1f)
         out.midHighEnergy = smoothMidHigh.coerceIn(0f, 1f)
         out.rmsEnergy = smoothRms.coerceIn(0f, 1f)
         out.timestampMs = timestampMs
@@ -344,6 +391,7 @@ class TimestampedFftRingBuffer(
         var mediaIdHash: Int = 0
         var flushGen: Int = -1
         var bassImpact: Float = 0f
+        var subBassEnergy: Float = 0f
         var midHighEnergy: Float = 0f
         var rmsEnergy: Float = 0f
         val bands: FloatArray = FloatArray(bandCount)
@@ -377,6 +425,7 @@ class TimestampedFftRingBuffer(
         slot.mediaIdHash = mediaIdHash
         slot.flushGen = flushGen
         slot.bassImpact = frame.bassImpact
+        slot.subBassEnergy = frame.subBassEnergy
         slot.midHighEnergy = frame.midHighEnergy
         slot.rmsEnergy = frame.rmsEnergy
         System.arraycopy(frame.bands, 0, slot.bands, 0, bandCount)
@@ -396,12 +445,14 @@ class TimestampedFftRingBuffer(
         var hasBefore = false
         var beforeTs = Long.MIN_VALUE
         var beforeBass = 0f
+        var beforeSub = 0f
         var beforeMid = 0f
         var beforeRms = 0f
 
         var hasAfter = false
         var afterTs = Long.MAX_VALUE
         var afterBass = 0f
+        var afterSub = 0f
         var afterMid = 0f
         var afterRms = 0f
 
@@ -418,6 +469,7 @@ class TimestampedFftRingBuffer(
             if (mediaIdHash != 0 && mh != 0 && mh != mediaIdHash) continue
 
             val b = slot.bassImpact
+            val sb = slot.subBassEnergy
             val m = slot.midHighEnergy
             val r = slot.rmsEnergy
 
@@ -429,6 +481,7 @@ class TimestampedFftRingBuffer(
                         hasBefore = true
                         beforeTs = ts
                         beforeBass = b
+                        beforeSub = sb
                         beforeMid = m
                         beforeRms = r
                         // 이미 playhead 직전과 직후를 모두 찾았으면 더 과거는 볼 필요 없음
@@ -443,6 +496,7 @@ class TimestampedFftRingBuffer(
                         hasAfter = true
                         afterTs = ts
                         afterBass = b
+                        afterSub = sb
                         afterMid = m
                         afterRms = r
                     }
@@ -456,6 +510,7 @@ class TimestampedFftRingBuffer(
                 if (span in 1L..160L) {
                     val t = ((playheadMs - beforeTs).toFloat() / span.toFloat()).coerceIn(0f, 1f)
                     out.bassImpact = beforeBass + (afterBass - beforeBass) * t
+                    out.subBassEnergy = beforeSub + (afterSub - beforeSub) * t
                     out.midHighEnergy = beforeMid + (afterMid - beforeMid) * t
                     out.rmsEnergy = beforeRms + (afterRms - beforeRms) * t
                     for (i in 0 until bandCount) {
@@ -465,6 +520,7 @@ class TimestampedFftRingBuffer(
                     true
                 } else if (playheadMs - beforeTs <= 120L) {
                     out.bassImpact = beforeBass
+                    out.subBassEnergy = beforeSub
                     out.midHighEnergy = beforeMid
                     out.rmsEnergy = beforeRms
                     System.arraycopy(beforeBands, 0, out.bands, 0, bandCount)
@@ -476,6 +532,7 @@ class TimestampedFftRingBuffer(
             }
             hasBefore && (playheadMs - beforeTs) in 0L..120L -> {
                 out.bassImpact = beforeBass
+                out.subBassEnergy = beforeSub
                 out.midHighEnergy = beforeMid
                 out.rmsEnergy = beforeRms
                 System.arraycopy(beforeBands, 0, out.bands, 0, bandCount)
@@ -484,6 +541,7 @@ class TimestampedFftRingBuffer(
             }
             hasAfter && (afterTs - playheadMs) in 0L..120L -> {
                 out.bassImpact = afterBass
+                out.subBassEnergy = afterSub
                 out.midHighEnergy = afterMid
                 out.rmsEnergy = afterRms
                 System.arraycopy(afterBands, 0, out.bands, 0, bandCount)
@@ -527,8 +585,8 @@ object ReactiveAudioEngine {
     private val chunkWriteIdx = AtomicLong(0L)
     private val chunkReadIdx = AtomicLong(0L)
 
-    // 타임스탬프 동기화 FFT 결과 링 버퍼 (256슬롯 ≈ 2.7초)
-    private val fftRing = TimestampedFftRingBuffer(capacity = 256, bandCount = BAND_COUNT)
+    // 타임스탬프 동기화 FFT 결과 링 버퍼 (512슬롯 ≈ 5.4초 커버로 대용량 PCM 오디오 버퍼 선행 구간까지 누락 없이 동기화)
+    private val fftRing = TimestampedFftRingBuffer(capacity = 512, bandCount = BAND_COUNT)
 
     @Volatile private var workerThread: Thread? = null
 

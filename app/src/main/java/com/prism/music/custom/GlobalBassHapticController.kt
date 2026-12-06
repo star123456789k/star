@@ -20,8 +20,11 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * PlaybackService에서 실행되는 전역 저음 킥 연동 촉각 햅틱 컨트롤러.
- * - 앱 내 재생 화면뿐 아니라 홈 화면·다른 앱 사용 중에도 동일하게 박자 햅틱을 전달합니다.
+ * PlaybackService에서 실행되는 전역 서브우퍼·저음 촉각 햅틱 컨트롤러.
+ * - 앱 내 재생 화면뿐 아니라 홈 화면·다른 앱 사용 중에도 동일하게 연속 극저음 럼블 + 킥 햅틱을 전달합니다.
+ * - `ReactiveAudioEngine`의 타임스탬프 동기화 FFT 링 버퍼(512슬롯 ≈ 5.4초)에서 `player.currentPosition`에
+ *   정확히 대응하는 프레임을 조회해 ExoPlayer 오디오 선행 버퍼 밀림을 자동 보정하며,
+ *   물리 진동 모터 기동 리드(+14ms) 및 사용자 싱크 오프셋(블루투스 지연 보정 등)까지 반영합니다.
  * - 설정 강도가 `끄기(0)`이거나, 일시정지, 또는 화면 꺼짐 시 즉시 `ReactiveAudioEngine`을 해제해 CPU/배터리를 0%로 유지합니다.
  */
 class GlobalBassHapticController(
@@ -34,11 +37,13 @@ class GlobalBassHapticController(
     private val audioFrame = ReactiveAudioFrame(ReactiveAudioEngine.BAND_COUNT)
 
     private var levelJob: Job? = null
+    private var syncJob: Job? = null
     private var tickJob: Job? = null
     private var receiverRegistered = false
     private var audioAcquired = false
 
     private var hapticLevel: Int = CustomSettings.getBassHapticLevel(context)
+    @Volatile private var syncOffsetMs: Int = CustomSettings.getBassHapticSyncMs(context)
     private var screenInteractive: Boolean = true
     private var currentSongId: String? = null
 
@@ -68,6 +73,11 @@ class GlobalBassHapticController(
                 syncLoop()
             }
         }
+        syncJob = scope.launch(Dispatchers.Main) {
+            CustomSettings.observeBassHapticSyncMs(context).collect { offset ->
+                syncOffsetMs = offset
+            }
+        }
         onSongChanged()
         onPlaybackChanged()
     }
@@ -75,6 +85,8 @@ class GlobalBassHapticController(
     fun stop() {
         levelJob?.cancel()
         levelJob = null
+        syncJob?.cancel()
+        syncJob = null
         stopLoop()
         unregisterScreenReceiver()
         currentSongId = null
@@ -83,7 +95,7 @@ class GlobalBassHapticController(
     fun onSongChanged() {
         if (TvDevice.isTv(context)) return
         currentSongId = player.currentMediaItem?.toSong()?.id ?: player.currentMediaItem?.mediaId
-        engine.reset()
+        engine.reset(cancelActive = true)
         syncLoop()
     }
 
@@ -116,9 +128,16 @@ class GlobalBassHapticController(
                 if (hapticLevel <= 0 || !screenInteractive || !player.isPlaying || songId == null) {
                     break
                 }
-                val matched = ReactiveAudioEngine.sampleAt(player.currentPosition, songId.hashCode(), audioFrame)
+                // 물리 진동 모터 기동 리드(+14ms) 적용 후, 사용자 싱크 오프셋(+ms = 블루투스 등 소리 지연에 맞춰 진동 늦춤) 반영
+                val samplePosMs = (player.currentPosition + MOTOR_LEAD_MS - syncOffsetMs.toLong()).coerceAtLeast(0L)
+                val matched = ReactiveAudioEngine.sampleAt(samplePosMs, songId.hashCode(), audioFrame)
                 if (!matched) audioFrame.decay(0.016f)
-                engine.step(audioFrame.bassImpact, hapticLevel, playing = true)
+                engine.step(
+                    bassImpact = audioFrame.bassImpact,
+                    subBassEnergy = audioFrame.subBassEnergy,
+                    level = hapticLevel,
+                    playing = true,
+                )
                 delay(16L)
             }
             stopLoop()
@@ -133,7 +152,7 @@ class GlobalBassHapticController(
             ReactiveAudioEngine.release()
         }
         audioFrame.clear()
-        engine.reset()
+        engine.reset(cancelActive = true)
     }
 
     private fun registerScreenReceiver() {
@@ -153,5 +172,10 @@ class GlobalBassHapticController(
         if (!receiverRegistered) return
         receiverRegistered = false
         runCatching { context.unregisterReceiver(screenReceiver) }
+    }
+
+    private companion object {
+        /** LRA 리니어 모터 IPC + 물리 기동 시간(~14ms) 선행 보정. */
+        const val MOTOR_LEAD_MS = 14L
     }
 }

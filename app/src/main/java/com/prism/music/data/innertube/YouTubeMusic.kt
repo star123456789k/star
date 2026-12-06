@@ -572,8 +572,11 @@ class YouTubeMusic(
      * YouTube's "Most replayed" curve for a video (song uploads have one too, once enough people have played them),
      * from youtube.com's own `next` answer; YouTube Music's doesn't carry it. Null when the video has none.
      */
-    suspend fun heatmap(videoId: String): com.prism.music.data.Heatmap? =
-        com.prism.music.data.BestPart.parse(api.webPost("next", buildJsonObject { put("videoId", videoId) }))
+    suspend fun heatmap(videoId: String): com.prism.music.data.Heatmap? {
+        val res = api.webPost("next", buildJsonObject { put("videoId", videoId) })
+        com.prism.music.custom.CustomVideoDetails.seedFromNext(videoId, res)
+        return com.prism.music.data.BestPart.parse(res)
+    }
 
     // ---------------------------------------------------------------- Collections
 
@@ -693,6 +696,13 @@ class YouTubeMusic(
             ?: res.findFirst("musicDetailHeaderRenderer")
         val shelf = res.findFirst("musicPlaylistShelfRenderer") ?: res.findFirst("musicShelfRenderer")
         val songs = playlistRows(shelf)
+        val trackPlays = shelf.findAll("musicResponsiveListItemRenderer").mapNotNull { r ->
+            val vid = r.str("playlistItemData", "videoId") ?: return@mapNotNull null
+            Parser.playCount(r)?.let { plays ->
+                com.prism.music.custom.CustomSongStats.seedPlayCount(vid, plays)
+                vid to plays
+            }
+        }.toMap()
         val owned = editable != null && api.signedIn
         return CollectionPage(
             id = playlistId.removePrefix("VL"),
@@ -709,6 +719,7 @@ class YouTubeMusic(
             privacy = if (owned) editable.findFirst("musicPlaylistEditHeaderRenderer").str("privacy") else null,
             savedToLibrary = if (owned) null else libraryToggle(header),
             setVideoIds = if (owned) setVideoIdsIn(shelf) else emptyMap(),
+            trackPlays = trackPlays,
         )
     }
 
@@ -717,8 +728,11 @@ class YouTubeMusic(
 
     suspend fun playlistPage(token: String): PlaylistChunk {
         val res = api.post("browse", buildJsonObject { put("continuation", token) })
-        val items = res.findAll("musicResponsiveListItemRenderer").mapNotNull { (Parser.responsive(it) as? SongItem)?.song } +
-            res.findAll("musicMultiRowListItemRenderer").mapNotNull { Parser.episode(it)?.song }
+        val items = res.findAll("musicResponsiveListItemRenderer").mapNotNull { r ->
+            (Parser.responsive(r) as? SongItem)?.also { item ->
+                com.prism.music.custom.CustomSongStats.seedPlayCount(item.song.id, item.plays)
+            }?.song
+        } + res.findAll("musicMultiRowListItemRenderer").mapNotNull { Parser.episode(it)?.song }
         val next = res.findAll("continuationItemRenderer").firstOrNull()?.findFirst("continuationCommand").str("token")
             ?: res.findFirst("musicPlaylistShelfContinuation").let { Parser.continuation(it) }
         return PlaylistChunk(items, next, setVideoIdsIn(res))

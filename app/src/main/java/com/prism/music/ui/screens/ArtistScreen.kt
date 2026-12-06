@@ -327,8 +327,14 @@ private fun ArtistContent(opened: ArtistOpened, bottomPadding: Dp) {
             else shuffle()
         }
     }
-    fun more(shelf: Shelf): (() -> Unit)? = shelf.moreBrowseId?.takeIf { !offline }?.let { id ->
-        { if (id.startsWith("VL")) nav.go(Routes.playlist(id)) else nav.go(Routes.browse(id, shelf.moreParams, shelf.title)) }
+    LaunchedEffect(sections.topSongs?.moreBrowseId) {
+        com.prism.music.custom.CustomSongStats.markTopSongsPlaylist(sections.topSongs?.moreBrowseId)
+    }
+    fun more(shelf: Shelf, isTopSongs: Boolean = false): (() -> Unit)? = shelf.moreBrowseId?.takeIf { !offline }?.let { id ->
+        {
+            if (isTopSongs) com.prism.music.custom.CustomSongStats.markTopSongsPlaylist(id)
+            if (id.startsWith("VL")) nav.go(Routes.playlist(id)) else nav.go(Routes.browse(id, shelf.moreParams, shelf.title))
+        }
     }
 
     val config = LocalConfiguration.current
@@ -395,7 +401,7 @@ private fun ArtistContent(opened: ArtistOpened, bottomPadding: Dp) {
                     item("top") {
                         AppleHeader(
                             when { opened.fromPhone -> tr(R.string.your_songs_by_artist); uploads -> tr(R.string.songs); else -> tr(R.string.top_songs_2) },
-                            more(shelf),
+                            more(shelf, isTopSongs = true),
                         )
                         TopSongsGrid(topSongs, tr(R.string.top_songs, page.name), ready, playsBySongId = topPlaysById)
                     }
@@ -1088,7 +1094,18 @@ fun BrowseScreen(id: String, params: String?, title: String, bottomPadding: Dp) 
                     // down the page, rather than one sideways carousel.
                     shelf.items.none { it is SongItem } && (shelf.grid || s.value.size == 1) ->
                         cardGrid(shelf, place, showTitle = s.value.size > 1) { nav.open(it, onSong) }
-                    else -> shelfItems(shelf, whole = s.value.size == 1, place = place) { nav.open(it, onSong) }
+                    else -> {
+                        val songItems = shelf.items.filterIsInstance<SongItem>()
+                        if (songItems.isNotEmpty()) {
+                            com.prism.music.custom.CustomSongStats.seedPlayCounts(songItems)
+                        }
+                        val preferPlays = songItems.size == shelf.items.size && songItems.isNotEmpty() && (
+                            com.prism.music.custom.CustomSongStats.isTopSongsPlaylist(id) ||
+                                songItems.any { it.plays != null } ||
+                                s.value.size == 1
+                            )
+                        shelfItems(shelf, whole = s.value.size == 1, place = place, preferPlayCount = preferPlays) { nav.open(it, onSong) }
+                    }
                 }
             }
         }
