@@ -299,7 +299,7 @@ fun CollectionScreen(type: CollectionType, id: String, initialGenre: String?, bo
                             entityById[e.songId]?.toSong() ?: Song(
                                 id = e.songId,
                                 title = e.title,
-                                artists = if (e.artistText.isNotBlank()) listOf(com.prism.music.data.model.ArtistRef(null, e.artistText)) else emptyList(),
+                                artists = if (e.artistText.isNotBlank()) listOf(com.prism.music.data.model.ArtistRef(name = e.artistText, id = null)) else emptyList(),
                                 durationSec = e.durationSec,
                                 thumbnail = e.thumbnail,
                             )
@@ -862,7 +862,7 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
         CollectionType.LIKED -> ShareTarget(tr(R.string.liked_songs), com.prism.music.data.model.songCount(songs.size), tr(R.string.playlist), art, null, songs = songs)
         CollectionType.DOWNLOADS -> ShareTarget(tr(R.string.downloads), com.prism.music.data.model.songCount(songs.size), tr(R.string.playlist), art, null, songs = songs)
         CollectionType.MIX -> ShareTarget(title, page.subtitle, tr(R.string.mix_2), art, null, songs = songs)
-        CollectionType.PRISM, CollectionType.TAG -> ShareTarget(title, com.prism.music.data.model.songCount(songs.size), tr(R.string.playlist), art, null, songs = songs)
+        CollectionType.PRISM, CollectionType.TAG, CollectionType.MOOD -> ShareTarget(title, com.prism.music.data.model.songCount(songs.size), tr(R.string.playlist), art, null, songs = songs)
     }
 
     // A wide landscape window (a tablet on its side) keeps the cover and its details beside the songs, as Apple Music

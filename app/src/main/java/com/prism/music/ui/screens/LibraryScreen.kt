@@ -331,7 +331,8 @@ fun LibraryScreen(bottomPadding: Dp) {
     val moodSummaries = remember(moodVer) {
         com.prism.music.custom.CustomMoodEffects.getMoodCollectionSummaries(libContext)
     }
-    LaunchedEffect(liked.size, dls.size, prismLists.size) {
+    val localTracks by c.localMusic.tracks.collectAsState()
+    LaunchedEffect(liked.size, dls.size, prismLists.size, localTracks.size) {
         val known = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             buildList {
                 addAll(liked)
@@ -515,7 +516,6 @@ fun LibraryScreen(bottomPadding: Dp) {
         c.library.setPlaylistOrder(list.map { it.id })
         c.library.setPlaylistSort(PlaylistSort.CUSTOM.name)
     }
-    val localTracks by c.localMusic.tracks.collectAsState()
 
     LaunchedEffect(pager.currentPage == LibTab.ARTISTS.ordinal, artists.size) {
         if (pager.currentPage == LibTab.ARTISTS.ordinal) c.library.loadArtistThumbs(artists.filter { it.thumbnail == null }.take(60).map { it.id })
