@@ -827,11 +827,17 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
                             // A playlist made in Prism (kept on the phone) opens on the same page, from the phone.
                             val type = if (com.prism.music.data.PrismLibrary.isPrismList(id)) CollectionType.PRISM else CollectionType.PLAYLIST
                             // A tag found by Search (1.8.3) comes as a playlist: its own page.
-                            if (id.startsWith(com.prism.music.ui.screens.TAG_PAGE)) Beside { CollectionScreen(CollectionType.TAG, id.removePrefix(com.prism.music.ui.screens.TAG_PAGE), null, bottomPadding) }
-                            else Beside { CollectionScreen(type, id, null, bottomPadding) }
+                            when {
+                                id.startsWith(com.prism.music.ui.screens.TAG_PAGE) -> Beside { CollectionScreen(CollectionType.TAG, id.removePrefix(com.prism.music.ui.screens.TAG_PAGE), null, bottomPadding) }
+                                id.startsWith(com.prism.music.ui.screens.MOOD_PAGE) -> Beside { CollectionScreen(CollectionType.MOOD, id.removePrefix(com.prism.music.ui.screens.MOOD_PAGE), null, bottomPadding) }
+                                else -> Beside { CollectionScreen(type, id, null, bottomPadding) }
+                            }
                         }
                         composable("tag/{name}", listOf(navArgument("name") { type = NavType.StringType })) {
                             Beside { CollectionScreen(CollectionType.TAG, it.arguments?.getString("name")!!, null, bottomPadding) }
+                        }
+                        composable("mood/{theme}", listOf(navArgument("theme") { type = NavType.StringType })) {
+                            Beside { CollectionScreen(CollectionType.MOOD, it.arguments?.getString("theme")!!, null, bottomPadding) }
                         }
                         composable("library-search?q={q}", listOf(navArgument("q") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                             Beside { com.prism.music.ui.screens.LibrarySearchScreen(it.arguments?.getString("q").orEmpty(), bottomPadding) }

@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.prism.music.data.SongVersions
 import com.prism.music.data.lyrics.LyricLine
 import com.prism.music.data.model.Song
 import com.prism.music.ui.theme.LocalContainer
@@ -34,6 +35,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
@@ -107,12 +109,25 @@ data class MoodMatchResult(
     val reason: String = "",
 )
 
+data class MoodCollectionEntry(
+    val songId: String,
+    val theme: MoodEffectTheme,
+    val title: String,
+    val artistText: String,
+    val thumbnail: String?,
+    val durationSec: Int,
+    val keyword: String,
+    val source: String,
+    val updatedAt: Long,
+)
+
 /**
  * AI 가사 분석 + 다국어 키워드 추출 기반 42종 곡 분위기 자동 매칭 이펙트 엔진.
  */
 object CustomMoodEffects {
     const val CACHE_DIR_NAME = "ai_mood_effect_cache"
     private const val CACHE_VERSION = "v3"
+    private const val RESOLVED_INDEX_FILE = "resolved_moods.json"
 
     /** 재생 화면 분위기 이펙트가 현재 실제로 보이고 있는지(0f..1f) — 베이스 모드 흰 빛 대체용. */
     @Volatile
@@ -123,6 +138,14 @@ object CustomMoodEffects {
 
     private val _noLyricsAccentFlow = MutableStateFlow(false)
     val noLyricsAccentFlow: StateFlow<Boolean> = _noLyricsAccentFlow
+
+    private val _moodCollectionsVersion = MutableStateFlow(0)
+    val moodCollectionsVersion: StateFlow<Int> = _moodCollectionsVersion
+
+    private val indexLock = Any()
+    private val resolvedIndex = LinkedHashMap<String, MoodCollectionEntry>()
+    @Volatile private var indexLoaded = false
+    @Volatile private var legacySynced = false
 
     fun setNoLyricsAccentMode(active: Boolean) {
         _noLyricsAccentFlow.value = active
@@ -395,10 +418,11 @@ object CustomMoodEffects {
         }.getOrNull()
     }
 
-    private fun saveAiMatch(context: Context, key: String, result: MoodMatchResult) {
+    private fun saveAiMatch(context: Context, key: String, song: Song, result: MoodMatchResult) {
         synchronized(memCache) { memCache[key] = result }
         runCatching {
             val obj = JSONObject().apply {
+                put("songId", song.id)
                 put("theme", result.theme.name)
                 put("keyword", result.keyword)
                 put("reason", result.reason)
@@ -406,6 +430,291 @@ object CustomMoodEffects {
             }
             File(cacheDir(context), "$key.json").writeText(obj.toString(), Charsets.UTF_8)
         }
+        recordResolvedMood(context, song, result)
+    }
+
+    private fun ensureIndexLoaded(context: Context) {
+        if (indexLoaded) return
+        synchronized(indexLock) {
+            if (indexLoaded) return
+            resolvedIndex.clear()
+            val file = File(cacheDir(context), RESOLVED_INDEX_FILE)
+            if (file.exists()) {
+                runCatching {
+                    val arr = JSONArray(file.readText(Charsets.UTF_8))
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val songId = o.optString("songId").trim()
+                        val theme = MoodEffectTheme.fromKey(o.optString("theme")) ?: continue
+                        if (songId.isBlank()) continue
+                        resolvedIndex[songId] = MoodCollectionEntry(
+                            songId = songId,
+                            theme = theme,
+                            title = o.optString("title"),
+                            artistText = o.optString("artistText"),
+                            thumbnail = o.optString("thumbnail").takeIf { it.isNotBlank() },
+                            durationSec = o.optInt("durationSec", 0),
+                            keyword = o.optString("keyword", theme.label),
+                            source = o.optString("source", "자동 판별"),
+                            updatedAt = o.optLong("updatedAt", 0L),
+                        )
+                    }
+                }
+            }
+            indexLoaded = true
+        }
+    }
+
+    private fun writeIndexLocked(context: Context) {
+        runCatching {
+            val arr = JSONArray()
+            for (e in resolvedIndex.values) {
+                arr.put(JSONObject().apply {
+                    put("songId", e.songId)
+                    put("theme", e.theme.name)
+                    put("title", e.title)
+                    put("artistText", e.artistText)
+                    put("thumbnail", e.thumbnail ?: "")
+                    put("durationSec", e.durationSec)
+                    put("keyword", e.keyword)
+                    put("source", e.source)
+                    put("updatedAt", e.updatedAt)
+                })
+            }
+            File(cacheDir(context.applicationContext), RESOLVED_INDEX_FILE)
+                .writeText(arr.toString(), Charsets.UTF_8)
+        }
+    }
+
+    fun flushToDisk(context: Context) {
+        val appCtx = context.applicationContext
+        synchronized(indexLock) {
+            if (!indexLoaded) return
+            writeIndexLocked(appCtx)
+        }
+    }
+
+    fun reloadFromDisk(context: Context) {
+        val appCtx = context.applicationContext
+        synchronized(indexLock) {
+            resolvedIndex.clear()
+            indexLoaded = false
+            legacySynced = false
+        }
+        ensureIndexLoaded(appCtx)
+        _moodCollectionsVersion.value = _moodCollectionsVersion.value + 1
+    }
+
+    fun recordResolvedMood(context: Context, song: Song, result: MoodMatchResult) {
+        if (result.source == "직접 고정 선택") return
+        val appCtx = context.applicationContext
+        ensureIndexLoaded(appCtx)
+        val shown = SongVersions.shownOf(song)
+        val now = System.currentTimeMillis()
+        var changed = false
+        synchronized(indexLock) {
+            val existing = resolvedIndex[song.id]
+            val incomingIsAi = result.source.contains("AI", ignoreCase = true)
+            val existingIsAi = existing?.source?.contains("AI", ignoreCase = true) == true
+            if (existing != null && existingIsAi && !incomingIsAi) {
+                return
+            }
+            val next = MoodCollectionEntry(
+                songId = song.id,
+                theme = result.theme,
+                title = shown.title,
+                artistText = shown.artistText,
+                thumbnail = shown.thumbnail ?: song.thumbnail,
+                durationSec = song.durationSec.takeIf { it > 0 } ?: (existing?.durationSec ?: 0),
+                keyword = result.keyword,
+                source = result.source,
+                updatedAt = now,
+            )
+            val metaChanged = existing == null ||
+                existing.theme != next.theme ||
+                existing.source != next.source ||
+                existing.title != next.title ||
+                existing.thumbnail != next.thumbnail
+            resolvedIndex[song.id] = next
+            if (metaChanged) {
+                writeIndexLocked(appCtx)
+                changed = true
+            }
+        }
+        if (changed) {
+            _moodCollectionsVersion.value = _moodCollectionsVersion.value + 1
+        }
+    }
+
+    fun removeResolvedMood(context: Context, songId: String) {
+        val appCtx = context.applicationContext
+        ensureIndexLoaded(appCtx)
+        val removed = synchronized(indexLock) {
+            val prev = resolvedIndex.remove(songId)
+            if (prev != null) writeIndexLocked(appCtx)
+            prev != null
+        }
+        if (removed) {
+            _moodCollectionsVersion.value = _moodCollectionsVersion.value + 1
+        }
+    }
+
+    fun getMoodCollectionSummaries(context: Context): List<Pair<MoodEffectTheme, List<MoodCollectionEntry>>> {
+        val appCtx = context.applicationContext
+        ensureIndexLoaded(appCtx)
+        val snapshot = synchronized(indexLock) { resolvedIndex.values.toList() }
+        if (snapshot.isEmpty()) return emptyList()
+        return snapshot
+            .groupBy { it.theme }
+            .entries
+            .map { (theme, list) -> theme to list.sortedByDescending { it.updatedAt } }
+            .sortedWith(
+                compareByDescending<Pair<MoodEffectTheme, List<MoodCollectionEntry>>> { it.second.size }
+                    .thenByDescending { it.second.firstOrNull()?.updatedAt ?: 0L },
+            )
+    }
+
+    fun getSongsForMood(context: Context, theme: MoodEffectTheme): List<MoodCollectionEntry> {
+        val appCtx = context.applicationContext
+        ensureIndexLoaded(appCtx)
+        return synchronized(indexLock) {
+            resolvedIndex.values.filter { it.theme == theme }.sortedByDescending { it.updatedAt }
+        }
+    }
+
+    suspend fun syncExistingAiCaches(context: Context, knownSongs: Collection<Song>) = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext
+        ensureIndexLoaded(appCtx)
+        if (legacySynced && knownSongs.isEmpty()) return@withContext
+        val dir = cacheDir(appCtx)
+        val files = dir.listFiles { f -> f.isFile && f.name.startsWith("${CACHE_VERSION}_") && f.name.endsWith(".json") }
+            ?.takeIf { it.isNotEmpty() } ?: run {
+            legacySynced = true
+            return@withContext
+        }
+
+        data class CachedDiskMood(val songId: String?, val theme: MoodEffectTheme, val keyword: String, val savedAt: Long)
+        val byMd5 = HashMap<String, CachedDiskMood>(files.size)
+        for (f in files) {
+            val parts = f.nameWithoutExtension.split('_')
+            val hash = parts.getOrNull(1)?.takeIf { it.length == 32 } ?: continue
+            runCatching {
+                val obj = JSONObject(f.readText(Charsets.UTF_8))
+                val theme = MoodEffectTheme.fromKey(obj.optString("theme")) ?: return@runCatching
+                val keyword = obj.optString("keyword", theme.label).trim().ifBlank { theme.label }
+                val savedAt = obj.optLong("savedAt", f.lastModified())
+                val songId = obj.optString("songId").trim().takeIf { it.isNotBlank() }
+                val prev = byMd5[hash]
+                if (prev == null || savedAt > prev.savedAt) {
+                    byMd5[hash] = CachedDiskMood(songId, theme, keyword, savedAt)
+                }
+            }
+        }
+        if (byMd5.isEmpty()) {
+            legacySynced = true
+            return@withContext
+        }
+
+        val songMap = HashMap<String, Song>(knownSongs.size)
+        for (s in knownSongs) {
+            songMap.putIfAbsent(s.id, s)
+        }
+
+        var added = false
+        synchronized(indexLock) {
+            for ((songMd5, cached) in byMd5) {
+                val directId = cached.songId
+                if (directId != null && directId !in resolvedIndex) {
+                    val song = songMap[directId]
+                    if (song != null) {
+                        val shown = SongVersions.shownOf(song)
+                        resolvedIndex[song.id] = MoodCollectionEntry(
+                            songId = song.id,
+                            theme = cached.theme,
+                            title = shown.title,
+                            artistText = shown.artistText,
+                            thumbnail = shown.thumbnail ?: song.thumbnail,
+                            durationSec = song.durationSec,
+                            keyword = cached.keyword,
+                            source = "AI 분석",
+                            updatedAt = cached.savedAt,
+                        )
+                        added = true
+                    }
+                    continue
+                }
+                val matched = songMap.values.firstOrNull { md5(it.id) == songMd5 }
+                if (matched != null && matched.id !in resolvedIndex) {
+                    val shown = SongVersions.shownOf(matched)
+                    resolvedIndex[matched.id] = MoodCollectionEntry(
+                        songId = matched.id,
+                        theme = cached.theme,
+                        title = shown.title,
+                        artistText = shown.artistText,
+                        thumbnail = shown.thumbnail ?: matched.thumbnail,
+                        durationSec = matched.durationSec,
+                        keyword = cached.keyword,
+                        source = "AI 분석",
+                        updatedAt = cached.savedAt,
+                    )
+                    added = true
+                }
+            }
+            if (added) {
+                writeIndexLocked(appCtx)
+            }
+            legacySynced = true
+        }
+        if (added) {
+            _moodCollectionsVersion.value = _moodCollectionsVersion.value + 1
+        }
+    }
+
+    private fun isAsciiWordKeyword(word: String): Boolean {
+        for (i in word.indices) {
+            if (word[i].code > 127) return false
+        }
+        return word.any { it in 'a'..'z' || it in 'A'..'Z' }
+    }
+
+    private fun isAsciiLetterAt(text: String, idx: Int): Boolean {
+        if (idx < 0 || idx >= text.length) return false
+        val ch = text[idx]
+        return ch in 'a'..'z' || ch in 'A'..'Z'
+    }
+
+    private fun containsKeyword(haystack: String, needle: String): Boolean {
+        if (haystack.isEmpty() || needle.isEmpty()) return false
+        if (!isAsciiWordKeyword(needle)) return needle in haystack
+        var idx = 0
+        while (true) {
+            val found = haystack.indexOf(needle, idx)
+            if (found < 0) return false
+            val end = found + needle.length
+            if (!isAsciiLetterAt(haystack, found - 1) && !isAsciiLetterAt(haystack, end)) {
+                return true
+            }
+            idx = found + 1
+        }
+    }
+
+    private fun countKeywordOccurrences(haystack: String, needle: String): Int {
+        if (haystack.isEmpty() || needle.isEmpty()) return 0
+        val asciiWord = isAsciiWordKeyword(needle)
+        var count = 0
+        var idx = 0
+        while (count < 6) {
+            val found = haystack.indexOf(needle, idx)
+            if (found < 0) break
+            val end = found + needle.length
+            if (!asciiWord || (!isAsciiLetterAt(haystack, found - 1) && !isAsciiLetterAt(haystack, end))) {
+                count++
+                idx = end
+            } else {
+                idx = found + 1
+            }
+        }
+        return count
     }
 
     fun matchByKeywords(
@@ -440,36 +749,40 @@ object CustomMoodEffects {
 
             for (w in rule.strongWords) {
                 val wl = w.lowercase()
-                if (wl in titleBlock) {
+                if (containsKeyword(titleBlock, wl)) {
                     score += 8
                     if (matchedKw.isEmpty()) matchedKw = w.trim()
                 }
-                if (aiKeywordsBlock.isNotEmpty() && wl in aiKeywordsBlock) {
+                if (aiKeywordsBlock.isNotEmpty() && containsKeyword(aiKeywordsBlock, wl)) {
                     score += 7
                     hitInAi = true
                     if (matchedKw.isEmpty()) matchedKw = w.trim()
                 }
-                if (lyricsBlock.isNotEmpty() && wl in lyricsBlock) {
-                    val count = countOccurrences(lyricsBlock, wl).coerceAtMost(4)
-                    score += 4 * count
-                    if (matchedKw.isEmpty()) matchedKw = w.trim()
+                if (lyricsBlock.isNotEmpty()) {
+                    val count = countKeywordOccurrences(lyricsBlock, wl).coerceAtMost(4)
+                    if (count > 0) {
+                        score += 4 * count
+                        if (matchedKw.isEmpty()) matchedKw = w.trim()
+                    }
                 }
             }
             for (w in rule.normalWords) {
                 val wl = w.lowercase()
-                if (wl in titleBlock) {
+                if (containsKeyword(titleBlock, wl)) {
                     score += 4
                     if (matchedKw.isEmpty()) matchedKw = w.trim()
                 }
-                if (aiKeywordsBlock.isNotEmpty() && wl in aiKeywordsBlock) {
+                if (aiKeywordsBlock.isNotEmpty() && containsKeyword(aiKeywordsBlock, wl)) {
                     score += 4
                     hitInAi = true
                     if (matchedKw.isEmpty()) matchedKw = w.trim()
                 }
-                if (lyricsBlock.isNotEmpty() && wl in lyricsBlock) {
-                    val count = countOccurrences(lyricsBlock, wl).coerceAtMost(5)
-                    score += 2 * count
-                    if (matchedKw.isEmpty()) matchedKw = w.trim()
+                if (lyricsBlock.isNotEmpty()) {
+                    val count = countKeywordOccurrences(lyricsBlock, wl).coerceAtMost(5)
+                    if (count > 0) {
+                        score += 2 * count
+                        if (matchedKw.isEmpty()) matchedKw = w.trim()
+                    }
                 }
             }
 
@@ -490,19 +803,6 @@ object CustomMoodEffects {
         )
     }
 
-    private fun countOccurrences(haystack: String, needle: String): Int {
-        if (needle.isEmpty()) return 0
-        var count = 0
-        var idx = 0
-        while (count < 6) {
-            val found = haystack.indexOf(needle, idx)
-            if (found < 0) break
-            count++
-            idx = found + needle.length
-        }
-        return count
-    }
-
     suspend fun classifyWithAiIfAvailable(
         context: Context,
         http: OkHttpClient,
@@ -512,7 +812,10 @@ object CustomMoodEffects {
         val config = AiTranslationConfigStore.getConfig(context)
         if (config.apiKey.isBlank()) return@withContext null
 
-        getCachedAiMatch(context, song.id)?.let { return@withContext it }
+        getCachedAiMatch(context, song.id)?.let {
+            recordResolvedMood(context, song, it)
+            return@withContext it
+        }
 
         val cleaned = cleanLyricTexts(lyricsLines)
         if (cleaned.isEmpty()) return@withContext null
@@ -520,7 +823,10 @@ object CustomMoodEffects {
         val key = cacheKey(song.id, config)
         val mutex = inFlightLocks.computeIfAbsent(key) { Mutex() }
         mutex.withLock {
-            getCachedAiMatch(context, song.id)?.let { return@withLock it }
+            getCachedAiMatch(context, song.id)?.let {
+                recordResolvedMood(context, song, it)
+                return@withLock it
+            }
 
             val lyricSample = buildString {
                 var chars = 0
@@ -574,7 +880,7 @@ Return pure JSON only:
                     source = "AI 가사 분석",
                     reason = reason,
                 )
-                saveAiMatch(context, key, result)
+                saveAiMatch(context, key, song, result)
                 result
             } catch (e: CancellationException) {
                 throw e
@@ -649,12 +955,14 @@ fun MoodEffectOverlayLayer(
                 ?: CustomMoodEffects.matchByKeywords(context, song, lyricsLines, transTitle)
             if (quick != null) {
                 resolvedMatch = quick
+                CustomMoodEffects.recordResolvedMood(context, song, quick)
                 CustomMoodEffects.updateActiveMood(quick)
             }
 
             val ai = CustomMoodEffects.classifyWithAiIfAvailable(context, c.http, song, lyricsLines)
             if (ai != null) {
                 resolvedMatch = ai
+                CustomMoodEffects.recordResolvedMood(context, song, ai)
                 CustomMoodEffects.updateActiveMood(ai)
             } else if (quick == null) {
                 resolvedMatch = null
@@ -730,17 +1038,22 @@ fun MoodEffectOverlayLayer(
     var timeSec by remember { mutableFloatStateOf(0f) }
     var currentTheme by remember { mutableStateOf<MoodEffectTheme?>(null) }
     var prevTheme by remember { mutableStateOf<MoodEffectTheme?>(null) }
+    var currentAccentActive by remember { mutableStateOf(false) }
+    var prevAccentActive by remember { mutableStateOf(false) }
     var transitionProgress by remember { mutableFloatStateOf(1f) }
 
-    LaunchedEffect(activeTheme) {
-        if (activeTheme != currentTheme) {
+    LaunchedEffect(activeTheme, resolvedAccentMode) {
+        if (activeTheme != currentTheme || resolvedAccentMode != currentAccentActive) {
+            val hadPrevious = currentTheme != null || currentAccentActive
             prevTheme = currentTheme
+            prevAccentActive = currentAccentActive
             currentTheme = activeTheme
-            transitionProgress = if (prevTheme == null) 1f else 0f
+            currentAccentActive = resolvedAccentMode
+            transitionProgress = if (!hadPrevious) 1f else 0f
         }
     }
 
-    val hasEffect = currentTheme != null || prevTheme != null || resolvedAccentMode
+    val hasEffect = currentTheme != null || prevTheme != null || currentAccentActive || prevAccentActive
     val activeAnim = visible && lifecycleStarted && (isPlaying || presence > 0.005f) && hasEffect
     val view = LocalView.current
     DisposableEffect(activeAnim && isPlaying) {
@@ -765,7 +1078,7 @@ fun MoodEffectOverlayLayer(
                 val dt = if (lastNanos < 0L) 0.016f else ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 lastNanos = nowNanos
 
-                val wantOn = isPlaying && (currentTheme != null || resolvedAccentMode) && visible
+                val wantOn = isPlaying && (currentTheme != null || currentAccentActive) && visible
                 presence = if (wantOn) {
                     (presence + dt / 0.65f).coerceAtMost(1f)
                 } else {
@@ -774,11 +1087,14 @@ fun MoodEffectOverlayLayer(
 
                 if (transitionProgress < 1f) {
                     transitionProgress = (transitionProgress + dt / 1.10f).coerceAtMost(1f)
-                    if (transitionProgress >= 1f) prevTheme = null
+                    if (transitionProgress >= 1f) {
+                        prevTheme = null
+                        prevAccentActive = false
+                    }
                 }
 
                 val pEase = presence * presence * (3f - 2f * presence)
-                CustomMoodEffects.activeVisualPresence = if (currentTheme != null || resolvedAccentMode) pEase else 0f
+                CustomMoodEffects.activeVisualPresence = if (currentTheme != null || currentAccentActive) pEase else 0f
 
                 if (presence <= 0.002f && !wantOn) {
                     CustomMoodEffects.activeVisualPresence = 0f
@@ -829,26 +1145,37 @@ fun MoodEffectOverlayLayer(
         // 베이스 모드에서는 일반 파티클을 살짝 낮추고 테마 전용 3D 원근 워프가 주인공이 되도록 균형 조절
         val ambientFactor = if (bw > 0.1f) (1f - bw * 0.42f).coerceIn(0.45f, 1f) else 1f
 
-        if (oldT != null && pT < 0.99f) {
+        if (pT < 0.99f && (oldT != null || prevAccentActive)) {
             val ov = vis * (1f - pT)
-            drawMoodAmbientTheme(oldT, particles, shapePath, auxPath, t, ov * ambientFactor, bb, rms, mh)
-            if (bw > 0.01f) {
-                drawMoodBassWarpTheme(oldT, warpParticles, shapePath, t, ov, bw, bb, ki, bassSpeedMultiplier, ox, oy)
+            if (oldT != null) {
+                drawMoodAmbientTheme(oldT, particles, shapePath, auxPath, t, ov * ambientFactor, bb, rms, mh, accentColor)
+                if (bw > 0.01f) {
+                    drawMoodBassWarpTheme(oldT, warpParticles, shapePath, t, ov, bw, bb, ki, bassSpeedMultiplier, ox, oy, accentColor)
+                }
+            } else {
+                val cA = accentColor
+                val cB = albumColors.getOrNull(1) ?: lerp(accentColor, Color.White, 0.25f)
+                val cC = albumColors.getOrNull(2) ?: lerp(accentColor, Color.White, 0.12f)
+                drawAccentAmbientEffect(particles, shapePath, t, ov * ambientFactor, bb, rms, mh, cA, cB, cC)
+                if (bw > 0.01f) {
+                    drawAccentBassWarpEffect(warpParticles, shapePath, t, ov, bw, bb, ki, bassSpeedMultiplier, ox, oy, cA, cB, cC)
+                }
             }
         }
         if (newT != null) {
             val nv = vis * pT
-            drawMoodAmbientTheme(newT, particles, shapePath, auxPath, t, nv * ambientFactor, bb, rms, mh)
+            drawMoodAmbientTheme(newT, particles, shapePath, auxPath, t, nv * ambientFactor, bb, rms, mh, accentColor)
             if (bw > 0.01f) {
-                drawMoodBassWarpTheme(newT, warpParticles, shapePath, t, nv, bw, bb, ki, bassSpeedMultiplier, ox, oy)
+                drawMoodBassWarpTheme(newT, warpParticles, shapePath, t, nv, bw, bb, ki, bassSpeedMultiplier, ox, oy, accentColor)
             }
-        } else if (resolvedAccentMode) {
+        } else if (currentAccentActive) {
+            val nv = vis * pT
             val cA = accentColor
             val cB = albumColors.getOrNull(1) ?: lerp(accentColor, Color.White, 0.25f)
             val cC = albumColors.getOrNull(2) ?: lerp(accentColor, Color.White, 0.12f)
-            drawAccentAmbientEffect(particles, shapePath, t, vis * ambientFactor, bb, rms, mh, cA, cB, cC)
+            drawAccentAmbientEffect(particles, shapePath, t, nv * ambientFactor, bb, rms, mh, cA, cB, cC)
             if (bw > 0.01f) {
-                drawAccentBassWarpEffect(warpParticles, shapePath, t, vis, bw, bb, ki, bassSpeedMultiplier, ox, oy, cA, cB, cC)
+                drawAccentBassWarpEffect(warpParticles, shapePath, t, nv, bw, bb, ki, bassSpeedMultiplier, ox, oy, cA, cB, cC)
             }
         }
     }

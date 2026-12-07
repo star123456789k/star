@@ -88,6 +88,8 @@ object Routes {
     fun folder(id: String) = "folder/${Uri.encode(id)}"
     /** One of the listener's tags (1.8.3), by its name. */
     fun tag(name: String) = "tag/${Uri.encode(name)}"
+    /** Mood-classified collection playlist by MoodEffectTheme name. */
+    fun moodCollection(themeName: String) = "mood/${Uri.encode(themeName)}"
     /** Searching your library (1.8.3), with [query] typed in. */
     fun librarySearch(query: String = "") = "library-search?q=${Uri.encode(query)}"
     fun artist(id: String) = "artist/${Uri.encode(id)}"

@@ -150,6 +150,8 @@ enum class CollectionType {
     ALBUM, PLAYLIST, LIKED, DOWNLOADS, MIX, PRISM,
     /** One of the listener's tags (1.8.3): its songs, newest tagged first; renamed or deleted from its ⋯. */
     TAG,
+    /** Auto-classified mood collection playlist grouped by detected [com.prism.music.custom.MoodEffectTheme]. */
+    MOOD,
 }
 
 /**
@@ -278,6 +280,52 @@ fun CollectionScreen(type: CollectionType, id: String, initialGenre: String?, bo
                 })
             }
         }
+        CollectionType.MOOD -> {
+            val moodCtx = androidx.compose.ui.platform.LocalContext.current
+            val theme = com.prism.music.custom.MoodEffectTheme.fromKey(id)
+            if (theme == null) {
+                Load.Err("해당 분위기 모음을 찾을 수 없습니다.")
+            } else {
+                val moodVer by com.prism.music.custom.CustomMoodEffects.moodCollectionsVersion.collectAsState()
+                val resolvedSongs by androidx.compose.runtime.produceState<List<Song>?>(null, theme, moodVer) {
+                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val entries = com.prism.music.custom.CustomMoodEffects.getSongsForMood(moodCtx, theme)
+                        val entityById = if (entries.isEmpty()) emptyMap() else {
+                            entries.map { it.songId }.chunked(500).flatMap { chunk ->
+                                runCatching { c.db.songs().getAll(chunk) }.getOrDefault(emptyList())
+                            }.associateBy { it.id }
+                        }
+                        entries.map { e ->
+                            entityById[e.songId]?.toSong() ?: Song(
+                                id = e.songId,
+                                title = e.title,
+                                artists = if (e.artistText.isNotBlank()) listOf(com.prism.music.data.model.ArtistRef(null, e.artistText)) else emptyList(),
+                                durationSec = e.durationSec,
+                                thumbnail = e.thumbnail,
+                            )
+                        }
+                    }
+                }
+                when (val songs = resolvedSongs) {
+                    null -> Load.Loading
+                    else -> Load.Ok(remember(theme, songs) {
+                        LiveCollection(
+                            CollectionPage(
+                                id = MOOD_PAGE + theme.name,
+                                kind = CollectionKind.PLAYLIST,
+                                title = "${theme.emoji} ${theme.label} 모음",
+                                subtitle = "분위기 자동 판별 · ${com.prism.music.data.model.songCount(songs.size)}",
+                                description = "가사 및 AI 분위기 분석을 통해 '${theme.label}'(으)로 판별된 곡들이 자동으로 모이는 재생목록입니다.",
+                                thumbnail = songs.firstOrNull()?.thumbnail,
+                                songs = songs,
+                            ),
+                            c.scope,
+                            null,
+                        )
+                    })
+                }
+            }
+        }
         else -> remote!!.state
     }
 
@@ -358,7 +406,7 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
     val sortList = when (type) {
         CollectionType.LIKED -> "liked"
         CollectionType.DOWNLOADS -> "downloads"
-        CollectionType.PLAYLIST, CollectionType.PRISM, CollectionType.TAG -> "playlist:${page.id}"
+        CollectionType.PLAYLIST, CollectionType.PRISM, CollectionType.TAG, CollectionType.MOOD -> "playlist:${page.id}"
         else -> null
     }
     var sort by remember(page.id) {
@@ -659,6 +707,10 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
         if (type == CollectionType.TAG) return listOf(SheetItem(PrismIcons.PlaylistRemove, tr(R.string.remove_this_tag)) {
             scope.launch { c.tags.remove(page.title, listOf(s.id)) }
         })
+        if (type == CollectionType.MOOD) return listOf(SheetItem(PrismIcons.PlaylistRemove, "이 분위기 모음에서 제외") {
+            com.prism.music.custom.CustomMoodEffects.removeResolvedMood(context, s.id)
+            Toast.makeText(context, "'${page.title}'에서 제외했습니다.", Toast.LENGTH_SHORT).show()
+        })
         if (type == CollectionType.PRISM) return listOf(SheetItem(PrismIcons.PlaylistRemove, tr(R.string.remove_from_this_playlist)) {
             c.prismLibrary.remove(page.id, s.id)
             Toast.makeText(context, tr(R.string.removed_from, page.title), Toast.LENGTH_SHORT).show()
@@ -684,6 +736,10 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
         smartRules != null -> null
         type == CollectionType.TAG -> com.prism.music.ui.components.SelectionRemover(page.title, asks = false, label = tr(R.string.remove_this_tag)) { picked ->
             scope.launch { c.tags.remove(page.title, picked.map { it.id }) }
+        }
+        type == CollectionType.MOOD -> com.prism.music.ui.components.SelectionRemover(page.title, asks = false, label = "분위기 모음에서 제외") { picked ->
+            picked.forEach { com.prism.music.custom.CustomMoodEffects.removeResolvedMood(context, it.id) }
+            Toast.makeText(context, "'${page.title}'에서 ${picked.size}곡을 제외했습니다.", Toast.LENGTH_SHORT).show()
         }
         type == CollectionType.PRISM -> com.prism.music.ui.components.SelectionRemover(page.title, asks = false) { picked ->
             picked.forEach { c.prismLibrary.remove(page.id, it.id) }
@@ -1176,7 +1232,7 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                     },
                 )
                 // 1.8.3: the same song twice (a video and its song, two uploads), from a list one can take songs out of.
-                if (selectRemover != null && type != CollectionType.TAG) add(SheetItem(PrismIcons.Copy, tr(R.string.find_duplicates)) {
+                if (selectRemover != null && type != CollectionType.TAG && type != CollectionType.MOOD) add(SheetItem(PrismIcons.Copy, tr(R.string.find_duplicates)) {
                     val found = com.prism.music.data.Duplicates.find(songs)
                     if (found.isEmpty()) Toast.makeText(context, tr(R.string.no_song_is_here_twice), Toast.LENGTH_SHORT).show() else dupes = found
                 })
@@ -1857,10 +1913,22 @@ private fun androidx.compose.foundation.lazy.LazyListScope.rearrangeSongs(r: Laz
     }
 }
 /** Lists whose own order is the order songs came in, so the other way round means something (#141). */
-private val REVERSIBLE = setOf(CollectionType.DOWNLOADS, CollectionType.LIKED, CollectionType.PLAYLIST, CollectionType.PRISM, CollectionType.TAG)
+private val REVERSIBLE = setOf(CollectionType.DOWNLOADS, CollectionType.LIKED, CollectionType.PLAYLIST, CollectionType.PRISM, CollectionType.TAG, CollectionType.MOOD)
 
 /** A tag's page id is this and the tag; a playlist item with such an id opens the tag (a search result). */
 const val TAG_PAGE = "tag:"
+
+/** Prefix for mood-classified collection playlist ids. */
+const val MOOD_PAGE = "mood:"
+
+/** Builds a playlist item representing a classified mood collection for Library search & grid views. */
+fun moodCollectionItem(theme: com.prism.music.custom.MoodEffectTheme, count: Int, thumbnail: String?) =
+    PlaylistItem(
+        id = MOOD_PAGE + theme.name,
+        title = "${theme.emoji} ${theme.label} 모음",
+        subtitle = "분위기 판별 · ${com.prism.music.data.model.songCount(count)}",
+        thumbnail = thumbnail,
+    )
 
 /** A tag as a playlist item (Search's library results), opening its page. */
 fun tagItem(t: com.prism.music.data.db.TagSummary) =

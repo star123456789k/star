@@ -103,9 +103,20 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
     private var sweepShader: SweepGradient? = null
     private var neonRunnerShader: SweepGradient? = null
     private var specularCometShader: SweepGradient? = null
+    private var prevSweepShader: SweepGradient? = null
+    private var prevNeonRunnerShader: SweepGradient? = null
+    private var prevSpecularShader: SweepGradient? = null
+    private var prevPrimaryTint: Int = Color.rgb(167, 139, 250)
+    private var prevSecondaryTint: Int = Color.rgb(244, 114, 182)
+    private var prevIsRunner: Boolean = false
+    private var rippleProgress: Float = 1f
+    private var rippleAccentColor: Int = Color.rgb(167, 139, 250)
     private val sweepMatrix = Matrix()
     private val specularMatrix = Matrix()
     private var paletteDirty = true
+    private val rippleCrestPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
 
     private val outerGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -173,6 +184,28 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
         postInvalidateOnAnimation()
     }
 
+    fun triggerColorRipple() {
+        val prevSweep = sweepShader
+        if (prevSweep != null && presence > 0.08f) {
+            prevSweepShader = prevSweep
+            prevNeonRunnerShader = neonRunnerShader
+            prevSpecularShader = specularCometShader
+            prevPrimaryTint = activeMoodTheme?.primaryColorInt ?: accentColor
+            prevSecondaryTint = activeMoodTheme?.secondaryColorInt ?: color2
+            prevIsRunner = isRunnerActive(activeMoodTheme)
+            rippleProgress = 0f
+        }
+        paletteDirty = true
+        postInvalidateOnAnimation()
+    }
+
+    private fun isRunnerActive(theme: MoodEffectTheme?): Boolean =
+        theme == MoodEffectTheme.NEON_CITY ||
+            theme == MoodEffectTheme.CYBER ||
+            theme == MoodEffectTheme.CLUB ||
+            theme == MoodEffectTheme.MIDNIGHT_DRIVE ||
+            (style == VisualizerStyle.BASS && theme == null)
+
     fun clearImmediate() {
         presence = 0f
         rmsSmooth = 0f
@@ -184,6 +217,10 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
         sceneBlend = 0f
         autoTargetBass = false
         autoDwellSec = 0f
+        rippleProgress = 1f
+        prevSweepShader = null
+        prevNeonRunnerShader = null
+        prevSpecularShader = null
         invalidate()
     }
 
@@ -259,6 +296,14 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
             VisualizerStyle.OFF -> sceneBlend = 0f
         }
 
+        if (rippleProgress < 1f) {
+            rippleProgress = (rippleProgress + dt / 0.92f).coerceAtMost(1f)
+            if (rippleProgress >= 1f) {
+                prevSweepShader = null
+                prevNeonRunnerShader = null
+                prevSpecularShader = null
+            }
+        }
         stepMicroParticles(dt)
         prevBass = tBass
         invalidate()
@@ -369,9 +414,11 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
             floatArrayOf(0f, 0.14f, 0.22f, 0.30f, 0.50f, 0.64f, 0.72f, 0.80f, 1f),
         )
 
-        // 역회전하는 유리빛 하이라이트 2줄기 스페큘러 셰이더
+        // 역회전하는 유리빛 하이라이트 2줄기 스페큘러 셰이더 (포인트로 표지 강조 색상 은은하게 가미)
         val crestA = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(p, Color.WHITE, 0.68f), 220)
-        val crestB = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(s, Color.WHITE, 0.68f), 220)
+        val accentKiss = if (theme != null) ColorUtils.blendARGB(s, accentColor, 0.44f) else s
+        val crestB = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(accentKiss, Color.WHITE, 0.64f), 224)
+        rippleAccentColor = if (theme != null) ColorUtils.blendARGB(theme.primaryColorInt, accentColor, 0.35f) else accentColor
         specularCometShader = SweepGradient(
             cx, cy,
             intArrayOf(Color.TRANSPARENT, crestA, Color.TRANSPARENT, Color.TRANSPARENT, crestB, Color.TRANSPARENT),
@@ -386,7 +433,7 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
         val p = theme.primaryColorInt
         val s = theme.secondaryColorInt
         val mid = ColorUtils.blendARGB(p, s, 0.5f)
-        return when (theme) {
+        val base = when (theme) {
             MoodEffectTheme.AURORA -> intArrayOf(0xFF34D399.toInt(), 0xFF22D3EE.toInt(), 0xFFA78BFA.toInt(), 0xFF34D399.toInt())
             MoodEffectTheme.SUNSET -> intArrayOf(0xFF7C3AED.toInt(), 0xFFEC4899.toInt(), 0xFFF97316.toInt(), 0xFFFACC15.toInt())
             MoodEffectTheme.DAWN -> intArrayOf(0xFF6366F1.toInt(), 0xFFF472B6.toInt(), 0xFFFDBA74.toInt(), 0xFFFEF08A.toInt())
@@ -412,6 +459,9 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
             MoodEffectTheme.SNOWY_NIGHT -> intArrayOf(0xFFEF4444.toInt(), 0xFFF59E0B.toInt(), 0xFF22C55E.toInt(), 0xFFE0F2FE.toInt())
             else -> intArrayOf(p, mid, s, ColorUtils.blendARGB(accentColor, p, 0.65f))
         }
+        // 분위기 링의 고유 색감은 유지하되 마지막 스톱에 표지 강조 색상을 포인트(34%)로 살짝 가미
+        base[3] = ColorUtils.blendARGB(base[3], accentColor, 0.34f)
+        return base
     }
 
     private fun buildInsetRingPath(w: Float, h: Float, insetPx: Float) {
@@ -471,13 +521,7 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
             else -> kickImpulse * (0.28f + sceneBlend * 0.22f) + rmsSmooth * 0.24f
         }.coerceIn(0f, 0.74f)
 
-        val isRunnerTheme = theme == MoodEffectTheme.NEON_CITY ||
-            theme == MoodEffectTheme.CYBER ||
-            theme == MoodEffectTheme.CLUB ||
-            theme == MoodEffectTheme.MIDNIGHT_DRIVE ||
-            (style == VisualizerStyle.BASS && theme == null)
-
-        val activeShader = if (isRunnerTheme) neonRunnerShader else sweepShader
+        val activeShader = if (isRunnerActive(theme)) neonRunnerShader else sweepShader
         val sizeScale = (intensityMul / FloatingLyricsConfig.DEFAULT_EDGE_INTENSITY).coerceIn(0.65f, 1.35f)
 
         // 슬림하고 세련된 베젤 밀착형 링 크기 (화면 작업 방해 없음)
@@ -488,41 +532,63 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
         val baseRimAlpha = ((0.50f + rmsSmooth * 0.22f + beatPulse * 0.26f) * vis).coerceIn(0f, 0.88f)
         val baseGlowAlpha = ((0.20f + rmsSmooth * 0.15f + beatPulse * 0.17f) * vis).coerceIn(0f, 0.42f)
 
-        // 1. 얇은 외곽 페더링 베젤 글로우 (2~8dp만 스며듬)
         val washReach = ((8.0f + beatPulse * 3.5f) * sizeScale).coerceIn(4.8f, 13.5f) * density
         val primaryTint = theme?.primaryColorInt ?: accentColor
         val secondaryTint = theme?.secondaryColorInt ?: color2
-        drawSlimEdgeWash(canvas, w, h, washReach, primaryTint, secondaryTint, baseGlowAlpha * 0.88f)
 
-        // 2. 기기 실제 라운드 코너까지 감싸는 3겹 링 + 스페큘러 하이라이트 아크
-        buildInsetRingPath(w, h, outerStroke * 0.32f)
-        outerGlowPaint.shader = activeShader
-        outerGlowPaint.strokeWidth = outerStroke
-        outerGlowPaint.alpha = (baseGlowAlpha * 0.58f * 255f).roundToInt().coerceIn(0, 105)
-        canvas.drawPath(borderPath, outerGlowPaint)
+        if (rippleProgress < 0.995f && prevSweepShader != null) {
+            prevSweepShader?.setLocalMatrix(sweepMatrix)
+            prevNeonRunnerShader?.setLocalMatrix(sweepMatrix)
+            prevSpecularShader?.setLocalMatrix(specularMatrix)
+            val prevRingShader = if (prevIsRunner) (prevNeonRunnerShader ?: prevSweepShader) else prevSweepShader
 
-        buildInsetRingPath(w, h, midStroke * 0.42f)
-        midAuraPaint.shader = activeShader
-        midAuraPaint.strokeWidth = midStroke
-        midAuraPaint.alpha = (baseRimAlpha * 0.46f * 255f).roundToInt().coerceIn(0, 135)
-        canvas.drawPath(borderPath, midAuraPaint)
+            val inv = 1f - rippleProgress.coerceIn(0f, 1f)
+            val eased = 1f - inv * inv * inv
+            val waveY = (h * eased).coerceIn(0f, h)
 
-        buildInsetRingPath(w, h, coreStroke * 0.55f)
-        coreRimPaint.shader = activeShader
-        coreRimPaint.strokeWidth = coreStroke
-        coreRimPaint.alpha = (baseRimAlpha * 255f).roundToInt().coerceIn(0, 232)
-        canvas.drawPath(borderPath, coreRimPaint)
+            canvas.save()
+            canvas.clipRect(0f, 0f, w, waveY)
+            drawRingPass(
+                canvas, w, h, washReach, primaryTint, secondaryTint,
+                activeShader, specularCometShader,
+                coreStroke, midStroke, outerStroke,
+                baseRimAlpha, baseGlowAlpha, vis, beatPulse,
+            )
+            canvas.restore()
 
-        // 역회전 스페큘러 코멧 광채 링 (보석 같은 반짝임 포인트)
-        specularRimPaint.shader = specularCometShader
-        specularRimPaint.strokeWidth = (coreStroke * 1.15f).coerceAtLeast(1.4f * density)
-        specularRimPaint.alpha = ((0.48f + midHighSmooth * 0.32f + beatPulse * 0.25f) * vis * 255f).roundToInt().coerceIn(0, 235)
-        canvas.drawPath(borderPath, specularRimPaint)
+            canvas.save()
+            canvas.clipRect(0f, waveY, w, h)
+            drawRingPass(
+                canvas, w, h, washReach, prevPrimaryTint, prevSecondaryTint,
+                prevRingShader, prevSpecularShader,
+                coreStroke, midStroke, outerStroke,
+                baseRimAlpha, baseGlowAlpha, vis, beatPulse,
+            )
+            canvas.restore()
 
-        outerGlowPaint.shader = null
-        midAuraPaint.shader = null
-        coreRimPaint.shader = null
-        specularRimPaint.shader = null
+            // 상단 아일랜드에서 아래쪽 베젤로 퍼져 내려가는 컬러 리플 광채 파동 포인트
+            val crestVis = sin(rippleProgress * PI.toFloat()).coerceIn(0f, 1f) * vis
+            if (crestVis > 0.02f) {
+                val edgeInset = coreStroke * 0.65f
+                val glowR = (9.5f * sizeScale * density)
+                val coreR = (3.4f * sizeScale * density)
+                val glowCol = ColorUtils.setAlphaComponent(rippleAccentColor, (155f * crestVis).roundToInt().coerceIn(0, 200))
+                val coreCol = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(rippleAccentColor, Color.WHITE, 0.62f), (235f * crestVis).roundToInt().coerceIn(0, 245))
+                rippleCrestPaint.color = glowCol
+                canvas.drawCircle(edgeInset, waveY, glowR, rippleCrestPaint)
+                canvas.drawCircle(w - edgeInset, waveY, glowR, rippleCrestPaint)
+                rippleCrestPaint.color = coreCol
+                canvas.drawCircle(edgeInset, waveY, coreR, rippleCrestPaint)
+                canvas.drawCircle(w - edgeInset, waveY, coreR, rippleCrestPaint)
+            }
+        } else {
+            drawRingPass(
+                canvas, w, h, washReach, primaryTint, secondaryTint,
+                activeShader, specularCometShader,
+                coreStroke, midStroke, outerStroke,
+                baseRimAlpha, baseGlowAlpha, vis, beatPulse,
+            )
+        }
 
         // 3. 42종 분위기 테마별(또는 가사 없는 곡용 강조 색상) 전용 베젤 마이크로 이펙트 (항상 화면 외곽 2~9.5dp 띠 안에서만 연출)
         if (!melodyClassic || style != VisualizerStyle.MELODY) {
@@ -533,6 +599,57 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
             }
         }
     }
+
+    private fun drawRingPass(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        washReach: Float,
+        primaryTint: Int,
+        secondaryTint: Int,
+        ringShader: SweepGradient?,
+        specShader: SweepGradient?,
+        coreStroke: Float,
+        midStroke: Float,
+        outerStroke: Float,
+        baseRimAlpha: Float,
+        baseGlowAlpha: Float,
+        vis: Float,
+        beatPulse: Float,
+    ) {
+        drawSlimEdgeWash(canvas, w, h, washReach, primaryTint, secondaryTint, baseGlowAlpha * 0.88f)
+
+        buildInsetRingPath(w, h, outerStroke * 0.32f)
+        outerGlowPaint.shader = ringShader
+        outerGlowPaint.strokeWidth = outerStroke
+        outerGlowPaint.alpha = (baseGlowAlpha * 0.58f * 255f).roundToInt().coerceIn(0, 105)
+        canvas.drawPath(borderPath, outerGlowPaint)
+
+        buildInsetRingPath(w, h, midStroke * 0.42f)
+        midAuraPaint.shader = ringShader
+        midAuraPaint.strokeWidth = midStroke
+        midAuraPaint.alpha = (baseRimAlpha * 0.46f * 255f).roundToInt().coerceIn(0, 135)
+        canvas.drawPath(borderPath, midAuraPaint)
+
+        buildInsetRingPath(w, h, coreStroke * 0.55f)
+        coreRimPaint.shader = ringShader
+        coreRimPaint.strokeWidth = coreStroke
+        coreRimPaint.alpha = (baseRimAlpha * 255f).roundToInt().coerceIn(0, 232)
+        canvas.drawPath(borderPath, coreRimPaint)
+
+        specularRimPaint.shader = specShader
+        specularRimPaint.strokeWidth = (coreStroke * 1.15f).coerceAtLeast(1.4f * density)
+        specularRimPaint.alpha = ((0.48f + midHighSmooth * 0.32f + beatPulse * 0.25f) * vis * 255f).roundToInt().coerceIn(0, 235)
+        canvas.drawPath(borderPath, specularRimPaint)
+
+        outerGlowPaint.shader = null
+        midAuraPaint.shader = null
+        coreRimPaint.shader = null
+        specularRimPaint.shader = null
+    }
+
+    private fun pointTinted(baseColor: Int, index: Int): Int =
+        if (index % 5 == 0) ColorUtils.blendARGB(baseColor, accentColor, 0.42f) else baseColor
 
     private fun drawAccentBezelMicroEffects(
         canvas: Canvas,
@@ -595,7 +712,7 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
                     val x = if (left) (1.8f + p.offsetFrac * 5.0f) * density else w - (1.8f + p.offsetFrac * 5.0f) * density
                     val y = cornerGuard + p.pos.coerceIn(0f, 1f) * spanY
                     val len = (7f + p.sizeScale * 7f) * density
-                    microPaint.color = ColorUtils.setAlphaComponent(col, (aBase * 0.85f * 255f).roundToInt().coerceIn(0, 185))
+                    microPaint.color = ColorUtils.setAlphaComponent(pointTinted(col, i), (aBase * 0.85f * 255f).roundToInt().coerceIn(0, 185))
                     canvas.drawLine(x, y, x - 0.8f * density, y + len, microPaint)
                 }
             }
@@ -613,7 +730,7 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
                     val y = cornerGuard + p.pos.coerceIn(0f, 1f) * spanY
                     val a = (aBase * (0.6f + 0.4f * sin(auroraTime * 2f + p.phase)) * 255f).roundToInt().coerceIn(0, 195)
                     val col = if (theme == MoodEffectTheme.SNOWY_NIGHT && i % 3 == 1) 0xFFEF4444.toInt() else if (theme == MoodEffectTheme.SNOWY_NIGHT && i % 3 == 2) Color.WHITE else colA
-                    microPaint.color = ColorUtils.setAlphaComponent(col, a)
+                    microPaint.color = ColorUtils.setAlphaComponent(pointTinted(col, i), a)
                     if (i % 3 == 0) {
                         drawTinyCrystal(canvas, x, y, 3.2f * density * p.sizeScale, p.rotDeg)
                     } else {
@@ -633,7 +750,7 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
                     val y = cornerGuard + p.pos.coerceIn(0f, 1f) * spanY
                     val flap = 0.35f + 0.65f * abs(sin(auroraTime * 8.2f + p.phase))
                     val col = if (i % 2 == 0) theme.primaryColorInt else theme.secondaryColorInt
-                    microPaint.color = ColorUtils.setAlphaComponent(col, (aBase * 0.9f * 255f).roundToInt().coerceIn(0, 195))
+                    microPaint.color = ColorUtils.setAlphaComponent(pointTinted(col, i), (aBase * 0.9f * 255f).roundToInt().coerceIn(0, 195))
                     drawTinyButterfly(canvas, x, y, 3.6f * density * p.sizeScale, flap, p.rotDeg * 0.12f)
                 }
             }
@@ -654,7 +771,7 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
                     val x = if (left) (2.5f + p.offsetFrac * 5.2f) * density + sway else w - (2.5f + p.offsetFrac * 5.2f) * density - sway
                     val y = cornerGuard + p.pos.coerceIn(0f, 1f) * spanY
                     val col = if (i % 2 == 0) cA else cB
-                    microPaint.color = ColorUtils.setAlphaComponent(col, (aBase * 0.85f * 255f).roundToInt().coerceIn(0, 190))
+                    microPaint.color = ColorUtils.setAlphaComponent(pointTinted(col, i), (aBase * 0.85f * 255f).roundToInt().coerceIn(0, 190))
                     canvas.save()
                     canvas.rotate(p.rotDeg, x, y)
                     val len = 3.2f * density * p.sizeScale
@@ -689,7 +806,7 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
                     else cornerGuard + p.pos.coerceIn(0f, 1f) * spanY
                     val flicker = 0.45f + 0.55f * sin(auroraTime * 5.2f + p.phase)
                     val col = if (i % 2 == 0) theme.primaryColorInt else theme.secondaryColorInt
-                    microPaint.color = ColorUtils.setAlphaComponent(col, (aBase * flicker * 255f).roundToInt().coerceIn(0, 200))
+                    microPaint.color = ColorUtils.setAlphaComponent(pointTinted(col, i), (aBase * flicker * 255f).roundToInt().coerceIn(0, 200))
                     canvas.drawCircle(x, y, (if (theme == MoodEffectTheme.LANTERN) 2.0f else 1.5f) * density * p.sizeScale, microPaint)
                 }
             }
@@ -732,7 +849,7 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
                     }
                     val tw = 0.35f + 0.65f * ((sin(auroraTime * 3.0f + p.phase) + 1f) * 0.5f)
                     val col = if (i % 2 == 0) theme.primaryColorInt else theme.secondaryColorInt
-                    microPaint.color = ColorUtils.setAlphaComponent(col, (aBase * tw * 255f).roundToInt().coerceIn(0, 200))
+                    microPaint.color = ColorUtils.setAlphaComponent(pointTinted(col, i), (aBase * tw * 255f).roundToInt().coerceIn(0, 200))
                     if (theme == MoodEffectTheme.NIGHT_SKY || theme == MoodEffectTheme.SPACE || theme == MoodEffectTheme.MOONLIGHT ||
                         theme == MoodEffectTheme.GOLD_LUXURY || theme == MoodEffectTheme.ANIME_MAGIC
                     ) {
@@ -798,7 +915,7 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
                     val y = cornerGuard + p.pos.coerceIn(0f, 1f) * spanY
                     val boost = maxOf(0.35f, beatPulse)
                     val col = if (i % 3 == 0) Color.WHITE else theme.secondaryColorInt
-                    microPaint.color = ColorUtils.setAlphaComponent(col, (boost * aBase * 225f).roundToInt().coerceIn(0, 175))
+                    microPaint.color = ColorUtils.setAlphaComponent(pointTinted(col, i), (boost * aBase * 225f).roundToInt().coerceIn(0, 175))
                     canvas.drawCircle(x, y, 1.35f * density, microPaint)
                 }
             }

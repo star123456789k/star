@@ -112,6 +112,7 @@ class FloatingLyricsController(
     private var currentSongId: String? = null
     private var currentSong: Song? = null
     private var currentLyrics: Lyrics? = null
+    private var currentAnyLyrics: Lyrics? = null
     private var currentTranslation: LyricsTranslator.Translation? = null
     private var currentArtwork: Bitmap? = null
 
@@ -245,7 +246,7 @@ class FloatingLyricsController(
                 overlayView?.setMoodTheme(snap.moodTheme)
 
                 if (moodPrefChanged) {
-                    currentSong?.let { s -> resolveSongMood(s, currentLyrics) }
+                    currentSong?.let { s -> resolveSongMood(s, currentAnyLyrics ?: currentLyrics) }
                 }
                 if (visibilityChanged) {
                     updateVisibility(forceRelayout = false)
@@ -276,6 +277,7 @@ class FloatingLyricsController(
         currentSongId = null
         currentSong = null
         currentLyrics = null
+        currentAnyLyrics = null
         currentTranslation = null
         currentArtwork = null
     }
@@ -307,18 +309,23 @@ class FloatingLyricsController(
             tempHiddenSongId = null
         }
 
+        val hadPreviousSong = currentSongId != null
         currentSongId = song.id
         currentSong = song
         currentLyrics = null
+        currentAnyLyrics = null
         currentTranslation = null
         currentArtwork = null
         currentPalette = resolveAccentEdgePalette(null)
 
+        if (hadPreviousSong) {
+            edgeOverlayView?.triggerColorRipple()
+            overlayView?.triggerColorRipple()
+        }
         overlayView?.setSongMeta(song.title, song.artistText)
         overlayView?.setArtwork(null)
         overlayView?.setPalette(currentPalette.accent, currentPalette.c0, currentPalette.c1, currentPalette.c2)
         edgeOverlayView?.setPalette(currentPalette.accent, currentPalette.c0, currentPalette.c1, currentPalette.c2)
-        edgeOverlayView?.clearImmediate()
         overlayView?.updateLyric("♪ ${song.title}", song.artistText, isFallbackTitle = true)
 
         loadJob?.cancel()
@@ -378,8 +385,12 @@ class FloatingLyricsController(
                 val bmp = withContext(Dispatchers.IO) { fetchArtwork(song.thumbnail) }
                 val palette = withContext(Dispatchers.Default) { resolveAccentEdgePalette(bmp) }
                 if (currentSongId == song.id) {
+                    val paletteChanged = currentPalette != palette
                     currentArtwork = bmp
                     currentPalette = palette
+                    if (paletteChanged && activeMoodTheme == null) {
+                        edgeOverlayView?.triggerColorRipple()
+                    }
                     overlayView?.setArtwork(bmp)
                     overlayView?.setPalette(palette.accent, palette.c0, palette.c1, palette.c2)
                     edgeOverlayView?.setPalette(palette.accent, palette.c0, palette.c1, palette.c2)
@@ -392,6 +403,7 @@ class FloatingLyricsController(
             } else null
             if (currentSongId != song.id) return@launch
             if (cachedSavedLyrics != null && CustomMoodEffects.hasActualLyrics(cachedSavedLyrics.lines)) {
+                currentAnyLyrics = cachedSavedLyrics
                 resolveSongMood(song, cachedSavedLyrics)
             }
 
@@ -406,6 +418,7 @@ class FloatingLyricsController(
             if (currentSongId != song.id) return@launch
             val synced = fetched?.takeIf { it.synced && it.lines.any { line -> line.timeMs >= 0 } }
             currentLyrics = synced
+            currentAnyLyrics = synced ?: fetched
             resolveSongMood(song, synced ?: fetched)
             if (synced != null && !config.effectOnlyMode) {
                 tickOnce()
@@ -444,8 +457,9 @@ class FloatingLyricsController(
             val targetLang = c.settings.current.lyrics.translateTo
             val quick = withContext(Dispatchers.IO) {
                 val transTitle = runCatching { CustomTitleTranslator.getBestCached(context, song, targetLang) }.getOrNull()
-                CustomMoodEffects.getCachedAiMatch(context, song.id)
-                    ?: CustomMoodEffects.matchByKeywords(context, song, lines, transTitle)
+                (CustomMoodEffects.getCachedAiMatch(context, song.id)
+                    ?: CustomMoodEffects.matchByKeywords(context, song, lines, transTitle))
+                    ?.also { CustomMoodEffects.recordResolvedMood(context, song, it) }
             }
             if (currentSongId != song.id) return@launch
             if (quick != null) {
@@ -455,6 +469,7 @@ class FloatingLyricsController(
             val ai = CustomMoodEffects.classifyWithAiIfAvailable(context, c.http, song, lines)
             if (currentSongId != song.id) return@launch
             if (ai != null) {
+                CustomMoodEffects.recordResolvedMood(context, song, ai)
                 CustomMoodEffects.updateActiveMood(ai)
                 applyResolvedMood(ai.theme)
             } else if (quick == null) {
@@ -466,6 +481,10 @@ class FloatingLyricsController(
 
     private fun applyResolvedMood(theme: MoodEffectTheme?) {
         val changed = activeMoodTheme != theme
+        if (changed) {
+            edgeOverlayView?.triggerColorRipple()
+            overlayView?.triggerColorRipple()
+        }
         activeMoodTheme = theme
         edgeOverlayView?.setMoodTheme(theme, moodEffectEnabled || config.effectOnlyMode)
         overlayView?.setMoodTheme(theme)

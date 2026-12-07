@@ -42,6 +42,7 @@ object CustomBackupHelper {
         runCatching { CustomTitleTranslator.flushToDisk(appCtx) }
         runCatching { CustomSongStats.flushToDisk(appCtx) }
         runCatching { CustomTranslationManager.flushToDisk(appCtx) }
+        runCatching { CustomMoodEffects.flushToDisk(appCtx) }
         CUSTOM_PREFS.forEach { prefName ->
             runCatching {
                 // Android 12+에서도 빈 Editor.commit()이 조기 리턴되지 않도록 타임스탬프를 갱신해 대기 중인 apply()를 디스크 XML에 강제 기록
@@ -60,6 +61,7 @@ object CustomBackupHelper {
         runCatching { AiLyricsTranslator.clearMemoryCache() }
         runCatching { AiSongAnalyzer.clearMemoryCache() }
         runCatching { CustomMoodEffects.clearMemoryCache() }
+        runCatching { CustomMoodEffects.reloadFromDisk(context) }
         runCatching { CustomMoodEffects.updateActiveMood(null) }
         runCatching { CustomMoodEffects.setNoLyricsAccentMode(false) }
         runCatching { CustomTranslationManager.reloadFromDisk(context) }

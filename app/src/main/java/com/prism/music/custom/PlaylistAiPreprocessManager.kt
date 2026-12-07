@@ -301,26 +301,33 @@ object PlaylistAiPreprocessManager {
 
                     if (!isActive) break
 
-                    // 5. 42종 곡 분위기 자동 이펙트 AI 분류 (가사가 실제로 있는 곡만)
-                    if (options.classifyMoodEffect && !song.isEpisode && hasAiKey &&
-                        lyrics != null && CustomMoodEffects.hasActualLyrics(lyrics.lines) &&
-                        CustomMoodEffects.getCachedAiMatch(appCtx, song.id) == null
-                    ) {
-                        _state.value = _state.value.copy(
-                            currentSongTitle = shown.title,
-                            currentStep = "곡 분위기 이펙트(42종) AI 분석 중...",
-                        )
-                        val moodRes = runCatching {
-                            CustomMoodEffects.classifyWithAiIfAvailable(appCtx, container.http, song, lyrics.lines)
-                        }.onFailure { e ->
-                            if (e is CancellationException) throw e
-                            songError = true
-                            Log.w(TAG, "Mood classify failed for ${song.id}: $e")
-                        }.getOrNull()
-                        if (moodRes != null && container.player.currentSong.value?.id == song.id) {
-                            CustomMoodEffects.updateActiveMood(moodRes)
+                    // 5. 42종 곡 분위기 자동 이펙트 AI 분류 (가사가 실제로 있는 곡만; 이미 캐시된 곡도 모음 인덱스에 등록)
+                    if (options.classifyMoodEffect && !song.isEpisode && lyrics != null && CustomMoodEffects.hasActualLyrics(lyrics.lines)) {
+                        val existingMood = CustomMoodEffects.getCachedAiMatch(appCtx, song.id)
+                        if (existingMood != null) {
+                            CustomMoodEffects.recordResolvedMood(appCtx, song, existingMood)
+                        } else if (hasAiKey) {
+                            _state.value = _state.value.copy(
+                                currentSongTitle = shown.title,
+                                currentStep = "곡 분위기 이펙트(42종) AI 분석 중...",
+                            )
+                            val moodRes = runCatching {
+                                CustomMoodEffects.classifyWithAiIfAvailable(appCtx, container.http, song, lyrics.lines)
+                            }.onFailure { e ->
+                                if (e is CancellationException) throw e
+                                songError = true
+                                Log.w(TAG, "Mood classify failed for ${song.id}: $e")
+                            }.getOrNull()
+                            if (moodRes != null && container.player.currentSong.value?.id == song.id) {
+                                CustomMoodEffects.updateActiveMood(moodRes)
+                            }
+                            didWorkForSong = true
+                        } else {
+                            val transTitle = CustomTitleTranslator.getBestCached(appCtx, shown, targetLang)
+                            CustomMoodEffects.matchByKeywords(appCtx, song, lyrics.lines, transTitle)?.let { kw ->
+                                CustomMoodEffects.recordResolvedMood(appCtx, song, kw)
+                            }
                         }
-                        didWorkForSong = true
                     }
 
                     if (!isActive) break
@@ -375,6 +382,7 @@ object PlaylistAiPreprocessManager {
             } finally {
                 runCatching { CustomSongStats.flushToDisk(appCtx) }
                 runCatching { CustomTitleTranslator.flushToDisk(appCtx) }
+                runCatching { CustomMoodEffects.flushToDisk(appCtx) }
                 activeJob = null
             }
         }

@@ -59,6 +59,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.prism.music.data.LibraryRepository
@@ -325,6 +327,23 @@ fun LibraryScreen(bottomPadding: Dp) {
     var choosingFrom by remember { mutableStateOf(false) }
     val libContext = androidx.compose.ui.platform.LocalContext.current
     val artistSortVersion = com.prism.music.custom.CustomArtistSortStore.rememberVersion()
+    val moodVer by com.prism.music.custom.CustomMoodEffects.moodCollectionsVersion.collectAsState()
+    val moodSummaries = remember(moodVer) {
+        com.prism.music.custom.CustomMoodEffects.getMoodCollectionSummaries(libContext)
+    }
+    LaunchedEffect(liked.size, dls.size, prismLists.size) {
+        val known = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            buildList {
+                addAll(liked)
+                dls.values.forEach { d -> d.song?.let(::add) }
+                prismLists.forEach { l -> addAll(l.songs) }
+                addAll(localTracks.map { it.song })
+            }.distinctBy { it.id }
+        }
+        if (known.isNotEmpty()) {
+            com.prism.music.custom.CustomMoodEffects.syncExistingAiCaches(libContext, known)
+        }
+    }
     val sortedSongs = remember(songsBase, songSort, artistSortVersion) {
         when (songSort) {
             SongSort.RECENT -> songsBase
@@ -434,7 +453,9 @@ fun LibraryScreen(bottomPadding: Dp) {
     }
     // L4 (#415, #475): the Folders chip shows only folders; a pinned folder sits at the very top, above the tiles.
     var showingFolders by rememberSaveable { mutableStateOf(false) }
-    val onlyFolders = showingFolders && folders.isNotEmpty() && !(showingHidden && hiddenCount > 0) && !onlyDownloadedLists
+    var showingMoods by rememberSaveable { mutableStateOf(false) }
+    val onlyMoods = showingMoods && moodSummaries.isNotEmpty() && !(showingHidden && hiddenCount > 0) && !onlyDownloadedLists && !(showingFolders && folders.isNotEmpty())
+    val onlyFolders = showingFolders && folders.isNotEmpty() && !(showingHidden && hiddenCount > 0) && !onlyDownloadedLists && !onlyMoods
     val (topFolders, otherFolders) = remember(folders, pinned) { LibraryRepository.pinnedFolders(folders, pinned) }
     var folderMenu by remember { mutableStateOf<com.prism.music.data.PlaylistFolder?>(null) }
     val onlyHidden = showingHidden && hiddenCount > 0
@@ -442,6 +463,7 @@ fun LibraryScreen(bottomPadding: Dp) {
     EndWhenEmptied(hiddenCount) { showingHidden = false }
     EndWhenEmptied(folders.size) { showingFolders = false }
     EndWhenEmptied(doneIds.size) { showingDownloaded = false }
+    EndWhenEmptied(moodSummaries.size) { showingMoods = false }
     val listed = remember(myPlaylists, hidden, onlyHidden) { LibraryRepository.shownOf(myPlaylists, hidden, onlyHidden) }
     // Playlists in a folder (1.7.6) show in it, not in the list; pinned ones lead.
     val inFolders = remember(folders) { folders.flatMap { f -> f.playlists.map { it.removePrefix("VL") } }.toSet() }
@@ -459,17 +481,24 @@ fun LibraryScreen(bottomPadding: Dp) {
     var rearranging by rememberSaveable { mutableStateOf(false) }
     // A search goes through every playlist, the ones in folders too, and the folders by name.
     val searchingPlaylists = playlistQuery.isNotBlank() && !rearranging
-    val foundFolders = remember(folders, playlistQuery, onlyHidden, onlyFolders, topFolders, otherFolders, onlyDownloadedLists) {
+    val foundFolders = remember(folders, playlistQuery, onlyHidden, onlyFolders, onlyMoods, topFolders, otherFolders, onlyDownloadedLists) {
         when {
-            onlyHidden || onlyDownloadedLists -> emptyList()
+            onlyHidden || onlyDownloadedLists || onlyMoods -> emptyList()
             playlistQuery.isNotBlank() -> folders.filter { libraryMatches(playlistQuery, it.name) }
             onlyFolders -> topFolders + otherFolders
             // The pinned ones are at the top already.
             else -> otherFolders
         }
     }
-    val foundPlaylists = remember(listed, sortedPlaylists, playlistQuery, pinned, onlyFolders, onlyDownloadedLists) {
-        if (onlyFolders) emptyList()
+    val foundMoodCollections = remember(moodSummaries, playlistQuery, onlyHidden, onlyFolders, onlyDownloadedLists) {
+        if (onlyHidden || onlyFolders || onlyDownloadedLists) emptyList()
+        else if (playlistQuery.isBlank()) moodSummaries
+        else moodSummaries.filter { (theme, _) ->
+            libraryMatches(playlistQuery, theme.label, theme.sampleKeywords)
+        }
+    }
+    val foundPlaylists = remember(listed, sortedPlaylists, playlistQuery, pinned, onlyFolders, onlyDownloadedLists, onlyMoods) {
+        if (onlyFolders || onlyMoods) emptyList()
         else if (playlistQuery.isBlank()) sortedPlaylists
         // The downloaded ones are all in the list already (the ones in folders too).
         else if (onlyDownloadedLists) sortedPlaylists.filter { libraryMatches(playlistQuery, it.title) }
@@ -478,8 +507,8 @@ fun LibraryScreen(bottomPadding: Dp) {
             pinnedFirst(sortedPlaylists + listed.filter { it.id !in inList }).filter { libraryMatches(playlistQuery, it.title) }
         }
     }
-    val foundFollowed = remember(spotifyFollowed, playlistQuery, onlyHidden, onlyFolders, onlyDownloadedLists) {
-        if (onlyHidden || onlyFolders || onlyDownloadedLists) emptyList() else if (playlistQuery.isBlank()) spotifyFollowed else spotifyFollowed.filter { libraryMatches(playlistQuery, it.name) }
+    val foundFollowed = remember(spotifyFollowed, playlistQuery, onlyHidden, onlyFolders, onlyDownloadedLists, onlyMoods) {
+        if (onlyHidden || onlyFolders || onlyDownloadedLists || onlyMoods) emptyList() else if (playlistQuery.isBlank()) spotifyFollowed else spotifyFollowed.filter { libraryMatches(playlistQuery, it.name) }
     }
     // Moving one (or starting to) saves the whole order as shown, and switches to it.
     fun saveOrder(list: List<com.prism.music.data.model.BrowseItem>) {
@@ -688,19 +717,32 @@ fun LibraryScreen(bottomPadding: Dp) {
                             }
                       }
                       val playlistRows: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit = {
-                            // Folders first (1.7.6), each opening its playlists.
-                            items(foundFolders, key = { "f" + it.id }) { f -> folderTile(f) }
-                            items(foundPlaylists, key = { "p" + it.id }) { p ->
-                                LibraryItem(shown(p), asList, onLongClick = { menuFor = p }) { nav.open(p, onSong) }
-                            }
-                            items(foundFollowed, key = { "sf" + it.id }) { p ->
-                                // With the sign-in a followed playlist can be brought in (a tap away), so it isn't dimmed.
-                                val bring = c.spotify.canBringFollowed
-                                val item = com.prism.music.data.model.PlaylistItem(
-                                    "spotify-followed:${p.id}", p.name,
-                                    tr(when { !bring -> R.string.spot_followed_subtitle; p.id in spotifyBringing -> R.string.spot_session_followed_bringing; else -> R.string.spot_session_followed_subtitle }, p.ownerName.ifBlank { tr(R.string.spotify) }), p.image,
-                                )
-                                Box(Modifier.alpha(if (bring) 1f else 0.6f)) { LibraryItem(item, asList) { followedOpen = p } }
+                            if (onlyMoods) {
+                                items(moodSummaries, key = { "mood:" + it.first.name }) { (theme, entries) ->
+                                    val moodItem = moodCollectionItem(theme, entries.size, entries.firstOrNull()?.thumbnail)
+                                    LibraryItem(shown(moodItem), asList) { nav.go(Routes.moodCollection(theme.name)) }
+                                }
+                            } else {
+                                // Folders first (1.7.6), each opening its playlists.
+                                items(foundFolders, key = { "f" + it.id }) { f -> folderTile(f) }
+                                if (searchingPlaylists && foundMoodCollections.isNotEmpty()) {
+                                    items(foundMoodCollections, key = { "mood-search:" + it.first.name }) { (theme, entries) ->
+                                        val moodItem = moodCollectionItem(theme, entries.size, entries.firstOrNull()?.thumbnail)
+                                        LibraryItem(shown(moodItem), asList) { nav.go(Routes.moodCollection(theme.name)) }
+                                    }
+                                }
+                                items(foundPlaylists, key = { "p" + it.id }) { p ->
+                                    LibraryItem(shown(p), asList, onLongClick = { menuFor = p }) { nav.open(p, onSong) }
+                                }
+                                items(foundFollowed, key = { "sf" + it.id }) { p ->
+                                    // With the sign-in a followed playlist can be brought in (a tap away), so it isn't dimmed.
+                                    val bring = c.spotify.canBringFollowed
+                                    val item = com.prism.music.data.model.PlaylistItem(
+                                        "spotify-followed:${p.id}", p.name,
+                                        tr(when { !bring -> R.string.spot_followed_subtitle; p.id in spotifyBringing -> R.string.spot_session_followed_bringing; else -> R.string.spot_session_followed_subtitle }, p.ownerName.ifBlank { tr(R.string.spotify) }), p.image,
+                                    )
+                                    Box(Modifier.alpha(if (bring) 1f else 0.6f)) { LibraryItem(item, asList) { followedOpen = p } }
+                                }
                             }
                       }
                       val playlistsPart: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit = {
@@ -726,7 +768,7 @@ fun LibraryScreen(bottomPadding: Dp) {
                                 if (!rearranging) com.prism.music.ui.components.PrismChip(false, { openingLink = true }, tr(R.string.open_a_link), icon = PrismIcons.Link)
                                 // A folder with nothing in it yet: until now one could only be made while moving a playlist.
                                 if (!rearranging) com.prism.music.ui.components.PrismChip(false, { newFolder = true }, tr(R.string.new_folder), icon = PrismIcons.Folder)
-                                if (LibraryViews.mayRearrange(myPlaylists.size, onlyHidden, onlyFolders, onlyDownloadedLists)) com.prism.music.ui.components.PrismChip(
+                                if (LibraryViews.mayRearrange(myPlaylists.size, onlyHidden, onlyFolders, onlyDownloadedLists) && !onlyMoods) com.prism.music.ui.components.PrismChip(
                                     rearranging,
                                     {
                                         if (!rearranging) saveOrder(sortedPlaylists)
@@ -735,35 +777,61 @@ fun LibraryScreen(bottomPadding: Dp) {
                                     if (rearranging) tr(R.string.done) else tr(R.string.rearrange),
                                     icon = if (rearranging) PrismIcons.Check else PrismIcons.SwapVertical,
                                 )
+                                if (!rearranging && moodSummaries.isNotEmpty()) com.prism.music.ui.components.PrismChip(
+                                    onlyMoods,
+                                    {
+                                        showingMoods = !showingMoods
+                                        showingFolders = false
+                                        showingHidden = false
+                                        showingDownloaded = false
+                                    },
+                                    "분위기 모음 (${moodSummaries.size})",
+                                    Modifier.testTag("moodCollections"),
+                                    icon = com.prism.music.custom.CustomCommentIcons.Sparkle,
+                                )
                                 // L4: only the folders.
                                 if (!rearranging && folders.isNotEmpty()) com.prism.music.ui.components.PrismChip(
-                                    onlyFolders, { showingFolders = !onlyFolders; showingHidden = false; showingDownloaded = false }, tr(R.string.folders),
+                                    onlyFolders, { showingFolders = !onlyFolders; showingMoods = false; showingHidden = false; showingDownloaded = false }, tr(R.string.folders),
                                     Modifier.testTag("onlyFolders"), icon = PrismIcons.Folder,
                                 )
                                 // #537: only the playlists with downloads.
                                 if (!rearranging && anyDownloads) com.prism.music.ui.components.PrismChip(
-                                    onlyDownloadedLists, { showingDownloaded = !onlyDownloadedLists; showingHidden = false; showingFolders = false }, tr(R.string.downloaded),
+                                    onlyDownloadedLists, { showingDownloaded = !onlyDownloadedLists; showingMoods = false; showingHidden = false; showingFolders = false }, tr(R.string.downloaded),
                                     Modifier.testTag("downloadedPlaylists"), icon = PrismIcons.DownloadDone,
                                 )
                                 // L7: last, and only while something is hidden.
                                 if (!rearranging && hiddenCount > 0) com.prism.music.ui.components.PrismChip(
-                                    onlyHidden, { showingHidden = !onlyHidden; showingFolders = false; showingDownloaded = false }, tr(R.string.hidden_n, hiddenCount),
+                                    onlyHidden, { showingHidden = !onlyHidden; showingMoods = false; showingFolders = false; showingDownloaded = false }, tr(R.string.hidden_n, hiddenCount),
                                     Modifier.testTag("hiddenPlaylists"), icon = PrismIcons.Hidden,
                                 )
                             }
+                            }
+                        }
+                        if (!rearranging && !onlyMoods && !onlyFolders && !onlyHidden && !onlyDownloadedLists && moodSummaries.isNotEmpty()) {
+                            item(key = "mood-collections-strip", span = { GridItemSpan(maxLineSpan) }) {
+                                MoodCollectionsStrip(
+                                    summaries = moodSummaries,
+                                    onOpenMood = { theme -> nav.go(Routes.moodCollection(theme.name)) },
+                                    onSeeAll = {
+                                        showingMoods = true
+                                        showingFolders = false
+                                        showingHidden = false
+                                        showingDownloaded = false
+                                    },
+                                )
                             }
                         }
                         if (rearranging) item(span = { GridItemSpan(maxLineSpan) }) {
                             RearrangePlaylists(sortedPlaylists, ::saveOrder)
                         } else playlistRows()
                       }
-                      if (!rearranging) findField(playlistQuery, tr(R.string.search_playlists), myPlaylists.size + spotifyFollowed.size + folders.size) { playlistQuery = it }
+                      if (!rearranging) findField(playlistQuery, tr(R.string.search_playlists), myPlaylists.size + spotifyFollowed.size + folders.size + moodSummaries.size) { playlistQuery = it }
                       // L4: pinned folders lead, above the tiles, however the playlists are sorted.
-                      if (!searchingPlaylists && !rearranging && !onlyHidden && !onlyFolders && !onlyDownloadedLists) items(topFolders, key = { "pf" + it.id }) { f -> folderTile(f) }
+                      if (!searchingPlaylists && !rearranging && !onlyHidden && !onlyFolders && !onlyDownloadedLists && !onlyMoods) items(topFolders, key = { "pf" + it.id }) { f -> folderTile(f) }
                       if (searchingPlaylists) {
                           // Only what matches: the tiles, the sort and the buttons are back when the search is cleared.
                           playlistRows()
-                          if (foundFolders.isEmpty() && foundPlaylists.isEmpty() && foundFollowed.isEmpty()) nothingFound(tr(R.string.playlists), playlistQuery)
+                          if (foundFolders.isEmpty() && foundMoodCollections.isEmpty() && foundPlaylists.isEmpty() && foundFollowed.isEmpty()) nothingFound(tr(R.string.playlists), playlistQuery)
                       } else
                       // Playlists above the tiles, or below them as Prism ships (Edit tiles → "Playlists first").
                       if (settings.library.playlistsFirst && myPlaylists.isNotEmpty()) {
@@ -1001,7 +1069,7 @@ fun LibraryScreen(bottomPadding: Dp) {
             extra = listOfNotNull(
                 pinItem(p),
                 com.prism.music.ui.components.SheetItem(PrismIcons.Folder, tr(R.string.move_to_a_folder)) { foldering = p },
-                if (!LibraryViews.mayRearrange(myPlaylists.size, onlyHidden, onlyFolders, onlyDownloadedLists)) null else com.prism.music.ui.components.SheetItem(PrismIcons.SwapVertical, tr(R.string.rearrange_playlists)) { saveOrder(sortedPlaylists); rearranging = true },
+                if (!LibraryViews.mayRearrange(myPlaylists.size, onlyHidden, onlyFolders, onlyDownloadedLists) || onlyMoods) null else com.prism.music.ui.components.SheetItem(PrismIcons.SwapVertical, tr(R.string.rearrange_playlists)) { saveOrder(sortedPlaylists); rearranging = true },
                 // L7: out of this list without deleting it; the Hidden chip brings it back.
                 if (p.id.removePrefix("VL") in hidden) com.prism.music.ui.components.SheetItem(PrismIcons.Hidden, tr(R.string.show_in_library)) { c.library.setHidden(p.id, false) }
                 else com.prism.music.ui.components.SheetItem(PrismIcons.Hidden, tr(R.string.hide_from_library)) { c.library.setHidden(p.id, true) },
@@ -1338,6 +1406,133 @@ private fun SongsFromSheet(
                 // Nothing ticked would be an empty tab: it needs one or the other.
                 PrismTextButton(onClick = { onDone(com.prism.music.data.SongsFrom(liked, picked.toList())); onDismiss() }, enabled = liked || picked.isNotEmpty(), modifier = Modifier.testTag("fromDone")) {
                     Text(tr(R.string.done))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoodCollectionsStrip(
+    summaries: List<Pair<com.prism.music.custom.MoodEffectTheme, List<com.prism.music.custom.MoodCollectionEntry>>>,
+    onOpenMood: (com.prism.music.custom.MoodEffectTheme) -> Unit,
+    onSeeAll: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 6.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = com.prism.music.custom.CustomCommentIcons.Sparkle,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = scheme.primary,
+                )
+                Text(
+                    text = "분위기별 모음",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "${summaries.size}개 테마",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = "전체 보기",
+                style = MaterialTheme.typography.labelLarge,
+                color = scheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(onClick = onSeeAll)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        androidx.compose.foundation.lazy.LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(
+                count = summaries.size,
+                key = { summaries[it].first.name },
+            ) { idx ->
+                val (theme, entries) = summaries[idx]
+                val pCol = Color(theme.primaryColorInt)
+                val sCol = Color(theme.secondaryColorInt)
+                val shape = RoundedCornerShape(16.dp)
+                val art = entries.firstOrNull()?.thumbnail
+                Row(
+                    modifier = Modifier
+                        .widthIn(min = 168.dp, max = 216.dp)
+                        .clip(shape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    pCol.copy(alpha = 0.22f),
+                                    sCol.copy(alpha = 0.14f),
+                                    scheme.surfaceVariant.copy(alpha = 0.45f),
+                                ),
+                            ),
+                        )
+                        .border(1.dp, pCol.copy(alpha = 0.48f), shape)
+                        .clickable { onOpenMood(theme) }
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Brush.linearGradient(listOf(pCol.copy(alpha = 0.65f), sCol.copy(alpha = 0.65f)))),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!art.isNullOrBlank()) {
+                            com.prism.music.ui.components.Artwork(art, Modifier.fillMaxSize(), RoundedCornerShape(10.dp), size = 160)
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(2.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color.Black.copy(alpha = 0.62f))
+                                    .padding(horizontal = 3.dp, vertical = 1.dp),
+                            ) {
+                                Text(theme.emoji, style = MaterialTheme.typography.labelSmall)
+                            }
+                        } else {
+                            Text(theme.emoji, style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${theme.label} 모음",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = com.prism.music.data.model.songCount(entries.size),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }

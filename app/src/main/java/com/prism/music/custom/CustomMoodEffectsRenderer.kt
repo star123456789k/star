@@ -267,6 +267,7 @@ internal fun DrawScope.drawMoodAmbientTheme(
     bassBounce: Float,
     rms: Float,
     midHigh: Float,
+    accentColor: Color = Color.Unspecified,
 ) {
     val w = size.width
     val h = size.height
@@ -1374,6 +1375,45 @@ internal fun DrawScope.drawMoodAmbientTheme(
             }
         }
     }
+
+    if (accentColor != Color.Unspecified) {
+        drawMoodCoverAccentPoints(particles, path, t, capped, rms, midHigh, accentColor)
+    }
+}
+
+private fun DrawScope.drawMoodCoverAccentPoints(
+    particles: Array<MoodParticle>,
+    path: Path,
+    t: Float,
+    capped: Float,
+    rms: Float,
+    midHigh: Float,
+    accentColor: Color,
+) {
+    val w = size.width
+    val h = size.height
+    drawRect(
+        Brush.verticalGradient(
+            0f to accentColor.copy(alpha = ((0.045f + rms * 0.035f) * capped).coerceIn(0f, 0.11f)),
+            0.24f to Color.Transparent,
+        ),
+        blendMode = BlendMode.Screen,
+    )
+    val pointCol = lerp(accentColor, Color.White, 0.24f)
+    for (k in 0 until 10) {
+        val p = particles[(k * 7 + 3) % particles.size]
+        val tw = 0.25f + 0.75f * ((sin(t * 3.0f + p.phase) + 1f) * 0.5f)
+        val a = ((0.20f + midHigh * 0.18f) * tw * capped).coerceIn(0f, 0.46f)
+        val px = p.x * w
+        val py = p.y * h
+        if (k % 3 == 0) {
+            drawFourPointStar(px, py, (3.2f + p.size * 2.2f).dp.toPx() * tw, pointCol.copy(alpha = a), path)
+        } else {
+            val r = (1.3f + p.size * 1.4f).dp.toPx()
+            drawCircle(accentColor.copy(alpha = a * 0.34f), r * 2.1f, Offset(px, py), blendMode = BlendMode.Screen)
+            drawCircle(pointCol.copy(alpha = a * 0.85f), r, Offset(px, py), blendMode = BlendMode.Screen)
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------- 베이스 모드 전용 3D 원근 워프 이펙트 (42종, 중심 팝업 링 제거)
@@ -1391,6 +1431,7 @@ internal fun DrawScope.drawMoodBassWarpTheme(
     speedMul: Float,
     originX: Float,
     originY: Float,
+    accentColor: Color = Color.Unspecified,
 ) {
     val bw = (vis * bassWeight).coerceIn(0f, 1.35f)
     if (bw <= 0.01f) return
@@ -1401,7 +1442,8 @@ internal fun DrawScope.drawMoodBassWarpTheme(
         Color(0xFF4ADE80), Color(0xFF38BDF8), Color(0xFFA855F7),
     )
 
-    for (wp in warpParticles) {
+    for (i in warpParticles.indices) {
+        val wp = warpParticles[i]
         val z = wp.z
         if (z <= 0.05f || z >= 1.0f) continue
 
@@ -1429,7 +1471,8 @@ internal fun DrawScope.drawMoodBassWarpTheme(
         val headSize = ((1.2f + depthBoost * 3.8f) * wp.sizeScale).dp.toPx()
         val pCol = Color(theme.primaryColorInt)
         val sCol = Color(theme.secondaryColorInt)
-        val col = if (wp.colorSlot % 2 == 0) pCol else sCol
+        val baseCol = if (wp.colorSlot % 2 == 0) pCol else sCol
+        val col = if (accentColor != Color.Unspecified && i % 5 == 0) lerp(baseCol, accentColor, 0.36f) else baseCol
 
         when (theme) {
             MoodEffectTheme.CHERRY_BLOSSOM -> {

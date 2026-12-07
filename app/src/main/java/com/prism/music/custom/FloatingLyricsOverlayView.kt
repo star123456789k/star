@@ -468,6 +468,10 @@ class FloatingLyricsOverlayView(
         islandContainer.setMoodTheme(theme)
     }
 
+    fun triggerColorRipple() {
+        islandContainer.triggerColorRipple()
+    }
+
     fun stepAmbientMood(rms: Float, bass: Float, midHigh: Float, playing: Boolean, dtSec: Float) {
         islandContainer.stepMood(rms, bass, midHigh, playing, dtSec)
     }
@@ -900,6 +904,7 @@ class FloatingLyricsOverlayView(
         private var bassSmooth = 0f
         private var midHighSmooth = 0f
         private var timeSec = 0f
+        private var rippleProgress = 1f
 
         private val washPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val particlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -946,6 +951,11 @@ class FloatingLyricsOverlayView(
             }
         }
 
+        fun triggerColorRipple() {
+            rippleProgress = 0f
+            invalidate()
+        }
+
         fun setPalette(accent: Int, c0: Int, c1: Int, c2: Int) {
             accentColor = accent
             color0 = c0
@@ -962,6 +972,9 @@ class FloatingLyricsOverlayView(
             bassSmooth += ((bass * targetMul) - bassSmooth) * 0.28f
             midHighSmooth += ((midHigh * targetMul) - midHighSmooth) * 0.25f
             timeSec += dt * (0.85f + rmsSmooth * 0.55f + bassSmooth * 0.35f)
+            if (rippleProgress < 1f) {
+                rippleProgress = (rippleProgress + dt / 0.65f).coerceAtMost(1f)
+            }
 
             val theme = moodTheme
             val upward = when (theme) {
@@ -1041,14 +1054,16 @@ class FloatingLyricsOverlayView(
                 val cA = theme?.primaryColorInt ?: accentColor
                 val cB = theme?.secondaryColorInt ?: color1
                 val cC = if (theme != null) ColorUtils.blendARGB(cA, cB, 0.5f) else color0
+                val pointTouch = if (theme != null) ColorUtils.blendARGB(cA, accentColor, 0.38f) else color2
                 rimShader = SweepGradient(
                     cx,
                     cy,
-                    if (theme == null) intArrayOf(accentColor, color0, color1, color2, accentColor) else intArrayOf(cA, cB, cC, color2, cA),
+                    if (theme == null) intArrayOf(accentColor, color0, color1, color2, accentColor) else intArrayOf(cA, cB, cC, pointTouch, cA),
                     null,
                 )
             }
-            val hi = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(theme?.primaryColorInt ?: accentColor, Color.WHITE, 0.65f), 215)
+            val hiBase = theme?.let { ColorUtils.blendARGB(it.primaryColorInt, accentColor, 0.30f) } ?: accentColor
+            val hi = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(hiBase, Color.WHITE, 0.65f), 215)
             specShader = SweepGradient(
                 cx, cy,
                 intArrayOf(Color.TRANSPARENT, hi, Color.TRANSPARENT, Color.TRANSPARENT, hi, Color.TRANSPARENT),
@@ -1235,10 +1250,30 @@ class FloatingLyricsOverlayView(
                     for (i in particles.indices) {
                         val p = particles[i]
                         val tw = 0.40f + 0.60f * ((sin(timeSec * 3.2f + p.phase) + 1f) * 0.5f)
-                        val col = if (i % 2 == 0) cPrimary else cSecondary
+                        val baseCol = if (i % 2 == 0) cPrimary else cSecondary
+                        val col = if (theme != null && i % 5 == 0) ColorUtils.blendARGB(baseCol, accentColor, 0.38f) else baseCol
                         particlePaint.color = ColorUtils.setAlphaComponent(col, (pAlpha * tw).roundToInt().coerceIn(24, 165))
                         canvas.drawCircle(p.x * w, p.y * h, (1.15f + p.size * 0.95f) * density, particlePaint)
                     }
+                }
+            }
+            if (rippleProgress < 0.995f) {
+                val inv = 1f - rippleProgress.coerceIn(0f, 1f)
+                val eased = 1f - inv * inv * inv
+                val waveY = h * eased
+                val bandH = 14f * density
+                val crestAlpha = (sin(rippleProgress * PI.toFloat()).coerceIn(0f, 1f) * 115f).roundToInt().coerceIn(0, 120)
+                if (crestAlpha > 2) {
+                    val waveColor = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(cPrimary, accentColor, 0.45f), crestAlpha)
+                    washPaint.shader = LinearGradient(
+                        0f, (waveY - bandH).coerceAtLeast(0f),
+                        0f, (waveY + bandH).coerceAtMost(h),
+                        intArrayOf(Color.TRANSPARENT, waveColor, Color.TRANSPARENT),
+                        null,
+                        Shader.TileMode.CLAMP,
+                    )
+                    canvas.drawRect(0f, (waveY - bandH).coerceAtLeast(0f), w, (waveY + bandH).coerceAtMost(h), washPaint)
+                    washPaint.shader = null
                 }
             }
             particlePaint.style = Paint.Style.FILL
