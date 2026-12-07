@@ -268,6 +268,7 @@ internal fun DrawScope.drawMoodAmbientTheme(
     rms: Float,
     midHigh: Float,
     accentColor: Color = Color.Unspecified,
+    glassOptics: Float = 0f,
 ) {
     val w = size.width
     val h = size.height
@@ -1378,6 +1379,75 @@ internal fun DrawScope.drawMoodAmbientTheme(
 
     if (accentColor != Color.Unspecified) {
         drawMoodCoverAccentPoints(particles, path, t, capped, rms, midHigh, accentColor)
+    }
+    if (glassOptics > 0.05f) {
+        drawMoodLiquidGlassCaustics(theme, particles, t, capped, rms, midHigh, accentColor, glassOptics)
+    }
+}
+
+private fun DrawScope.drawMoodLiquidGlassCaustics(
+    theme: MoodEffectTheme,
+    particles: Array<MoodParticle>,
+    t: Float,
+    capped: Float,
+    rms: Float,
+    midHigh: Float,
+    accentColor: Color,
+    glassOptics: Float,
+) {
+    val w = size.width
+    val h = size.height
+    val sheenAlpha = ((0.032f + rms * 0.018f) * capped * glassOptics).coerceIn(0f, 0.065f)
+    if (sheenAlpha > 0.004f) {
+        drawRect(
+            Brush.verticalGradient(
+                0.0f to Color.White.copy(alpha = sheenAlpha),
+                0.20f to Color.Transparent,
+            ),
+            blendMode = BlendMode.Screen,
+        )
+    }
+    val hasDropletOptics = when (theme) {
+        MoodEffectTheme.RAIN,
+        MoodEffectTheme.STORM,
+        MoodEffectTheme.OCEAN,
+        MoodEffectTheme.WATER_RIPPLE,
+        MoodEffectTheme.UNDERWATER,
+        MoodEffectTheme.SNOW,
+        MoodEffectTheme.WINTER,
+        MoodEffectTheme.SNOWY_NIGHT,
+        MoodEffectTheme.AURORA,
+        MoodEffectTheme.NIGHT_SKY,
+        MoodEffectTheme.CHERRY_WINE,
+        MoodEffectTheme.DREAM,
+        MoodEffectTheme.MOONLIGHT,
+        MoodEffectTheme.RAINBOW,
+        MoodEffectTheme.CLOUD_SKY -> true
+        else -> false
+    }
+    if (!hasDropletOptics) return
+
+    val tintBase = if (accentColor != Color.Unspecified) lerp(Color.White, accentColor, 0.22f) else Color.White
+    for (k in 0 until 8) {
+        val p = particles[(k * 11 + 5) % particles.size]
+        val tw = 0.30f + 0.70f * ((sin(t * 2.6f + p.phase) + 1f) * 0.5f)
+        val a = ((0.16f + midHigh * 0.14f) * tw * capped * glassOptics).coerceIn(0f, 0.28f)
+        if (a <= 0.012f) continue
+        val px = p.x * w
+        val py = p.y * h
+        val r = (1.6f + p.size * 1.4f).dp.toPx()
+        drawCircle(
+            tintBase.copy(alpha = a * 0.32f),
+            radius = r * 2.2f,
+            center = Offset(px, py),
+            blendMode = BlendMode.Screen,
+        )
+        drawCircle(
+            Color.White.copy(alpha = a * 0.85f),
+            radius = r * 0.52f,
+            center = Offset(px - r * 0.22f, py - r * 0.22f),
+            blendMode = BlendMode.Screen,
+        )
     }
 }
 

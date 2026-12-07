@@ -40,6 +40,10 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
     private var style: VisualizerStyle = VisualizerStyle.AUTO
     private var melodyClassic: Boolean = false
     private var intensityMul: Float = FloatingLyricsConfig.DEFAULT_EDGE_INTENSITY
+    private var liquidGlassEnabled: Boolean =
+        CustomSettings.isExtendedLiquidGlassEnabled(context) && CustomSettings.isGlassIslandBlurEnabled(context)
+    private var glassStrength: Float =
+        CustomSettings.liquidGlassIntensityMultiplier(CustomSettings.getLiquidGlassTone(context))
 
     private var accentColor: Int = Color.rgb(167, 139, 250)
     private var color0: Int = Color.rgb(167, 139, 250)
@@ -138,6 +142,11 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
+    private val glassCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
     private val washPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val microPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -181,6 +190,14 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
 
     fun setIntensity(intensity: Float) {
         intensityMul = intensity.coerceIn(FloatingLyricsConfig.EDGE_INTENSITY_RANGE)
+        postInvalidateOnAnimation()
+    }
+
+    fun setLiquidGlassStyle(enabled: Boolean, strength: Float) {
+        val clamped = strength.coerceIn(0.5f, 1.4f)
+        if (liquidGlassEnabled == enabled && glassStrength == clamped) return
+        liquidGlassEnabled = enabled
+        glassStrength = clamped
         postInvalidateOnAnimation()
     }
 
@@ -641,6 +658,16 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
         specularRimPaint.strokeWidth = (coreStroke * 1.15f).coerceAtLeast(1.4f * density)
         specularRimPaint.alpha = ((0.48f + midHighSmooth * 0.32f + beatPulse * 0.25f) * vis * 255f).roundToInt().coerceIn(0, 235)
         canvas.drawPath(borderPath, specularRimPaint)
+
+        if (liquidGlassEnabled) {
+            val threadCol = ColorUtils.blendARGB(primaryTint, Color.WHITE, 0.72f)
+            val threadAlpha = ((0.26f + midHighSmooth * 0.22f + beatPulse * 0.16f) * vis * glassStrength * 255f).roundToInt().coerceIn(0, 145)
+            if (threadAlpha > 4) {
+                glassCorePaint.color = ColorUtils.setAlphaComponent(threadCol, threadAlpha)
+                glassCorePaint.strokeWidth = (0.85f * density).coerceAtLeast(1f)
+                canvas.drawPath(borderPath, glassCorePaint)
+            }
+        }
 
         outerGlowPaint.shader = null
         midAuraPaint.shader = null

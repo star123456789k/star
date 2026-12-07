@@ -41,6 +41,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import com.prism.music.custom.CustomLiquidGlass.liquidGlassPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -231,6 +233,13 @@ fun ThinSlider(
         spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "sliderHeight",
     )
+    val liquidGlassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+    val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
+    val dragMorph by animateFloatAsState(
+        if (dragging) 1f else 0f,
+        spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium),
+        label = "scrubberGlassMorph",
+    )
     Box(
         modifier
             .fillMaxWidth()
@@ -327,7 +336,17 @@ fun ThinSlider(
                     }
                 }
             } else {
-                drawRoundRect(Color.White.copy(alpha = 0.20f), cornerRadius = r)
+                drawRoundRect(Color.White.copy(alpha = if (liquidGlassOn) 0.18f else 0.20f), cornerRadius = r)
+                if (liquidGlassOn) {
+                    val grooveAlpha = (0.16f * glassScale).coerceAtMost(0.28f)
+                    drawLine(
+                        Color.White.copy(alpha = grooveAlpha),
+                        Offset(r.x * 0.6f, 0.45.dp.toPx()),
+                        Offset((size.width - r.x * 0.6f).coerceAtLeast(r.x), 0.45.dp.toPx()),
+                        strokeWidth = 0.75.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
                 if (secondary > 0f) drawRoundRect(Color.White.copy(alpha = 0.12f), size = Size(size.width * secondary.coerceIn(0f, 1f), size.height), cornerRadius = r)
                 val played = Size(filled.coerceAtLeast(size.height).coerceAtMost(size.width), size.height)
                 if (filled > 0f) {
@@ -340,6 +359,15 @@ fun ThinSlider(
                     }
                     if (brush != null) drawRoundRect(brush, size = played, cornerRadius = r)
                     else drawRoundRect(Color.White.copy(alpha = 0.92f), size = played, cornerRadius = r)
+                    if (liquidGlassOn && played.width > size.height * 1.2f) {
+                        drawLine(
+                            Color.White.copy(alpha = (0.28f * glassScale).coerceAtMost(0.45f)),
+                            Offset(r.x * 0.6f, 0.5.dp.toPx()),
+                            Offset((played.width - r.x * 0.6f).coerceAtLeast(r.x), 0.5.dp.toPx()),
+                            strokeWidth = 0.7.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                    }
                     ribbons?.let { drawRibbonStrands(strands, filled, it(), brush) }
                 }
             }
@@ -404,10 +432,85 @@ fun ThinSlider(
                         drawCircle(Color.White, knob, Offset(x, y), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
                     }
                     else -> {
-                        drawCircle(Color.Black.copy(alpha = 0.18f), knob + 1.5f, Offset(x, y + 1f))
-                        drawCircle(Color.White, knob, Offset(x, y))
+                        if (liquidGlassOn) {
+                            // iOS 26 리퀴드 글래스 물방울 캡슐 썸: 정지 시에는 깨끗한 유리 비즈, 드래그 중에는 속이 비치는 타원형 굴절 렌즈로 변형
+                            val capW = knob * (2.0f + 1.35f * dragMorph)
+                            val capH = knob * (2.0f - 0.10f * dragMorph)
+                            val left = (x - capW * 0.5f).coerceIn(0f, (size.width - capW).coerceAtLeast(0f))
+                            val top = y - capH * 0.5f
+                            val corner = CornerRadius(capH * 0.5f)
+                            drawRoundRect(
+                                Color.Black.copy(alpha = 0.22f),
+                                Offset(left, top + 1.2.dp.toPx()),
+                                Size(capW, capH),
+                                corner,
+                            )
+                            val fillAlpha = 0.94f - 0.72f * dragMorph
+                            drawRoundRect(
+                                Color.White.copy(alpha = fillAlpha),
+                                Offset(left, top),
+                                Size(capW, capH),
+                                corner,
+                            )
+                            if (dragMorph > 0.05f) {
+                                // 드래그 시 상단 곡면 메니스커스 반사광
+                                drawRoundRect(
+                                    Brush.verticalGradient(
+                                        0.0f to Color.White.copy(alpha = 0.36f * dragMorph * glassScale.coerceAtMost(1.25f)),
+                                        0.52f to Color.Transparent,
+                                        startY = top,
+                                        endY = top + capH,
+                                    ),
+                                    Offset(left, top),
+                                    Size(capW, capH),
+                                    corner,
+                                )
+                            }
+                            drawRoundRect(
+                                Brush.verticalGradient(
+                                    0.0f to Color.White.copy(alpha = (0.78f + 0.16f * dragMorph).coerceAtMost(0.98f)),
+                                    0.5f to Color.White.copy(alpha = 0.22f + 0.18f * dragMorph),
+                                    1.0f to Color.White.copy(alpha = 0.42f + 0.24f * dragMorph),
+                                    startY = top,
+                                    endY = top + capH,
+                                ),
+                                Offset(left, top),
+                                Size(capW, capH),
+                                corner,
+                                style = androidx.compose.ui.graphics.drawscope.Stroke((0.85f + 0.40f * dragMorph).dp.toPx()),
+                            )
+                        } else {
+                            drawCircle(Color.Black.copy(alpha = 0.18f), knob + 1.5f, Offset(x, y + 1f))
+                            drawCircle(Color.White, knob, Offset(x, y))
+                        }
                     }
                 }
+            } else if (liquidGlassOn && dragMorph > 0.02f && wave == null) {
+                // 썸 없는 슬라이더에서도 드래그 시 손끝을 따라 투명 유리 렌즈 물방울 표시
+                val capW = 24.dp.toPx() * (0.78f + 0.22f * dragMorph)
+                val capH = maxOf(size.height + 7.dp.toPx(), 13.dp.toPx())
+                val left = (filled - capW * 0.5f).coerceIn(0f, (size.width - capW).coerceAtLeast(0f))
+                val top = size.height * 0.5f - capH * 0.5f
+                val corner = CornerRadius(capH * 0.5f)
+                drawRoundRect(
+                    Color.White.copy(alpha = 0.20f * dragMorph),
+                    Offset(left, top),
+                    Size(capW, capH),
+                    corner,
+                )
+                drawRoundRect(
+                    Brush.verticalGradient(
+                        0.0f to Color.White.copy(alpha = 0.72f * dragMorph),
+                        0.5f to Color.White.copy(alpha = 0.22f * dragMorph),
+                        1.0f to Color.White.copy(alpha = 0.45f * dragMorph),
+                        startY = top,
+                        endY = top + capH,
+                    ),
+                    Offset(left, top),
+                    Size(capW, capH),
+                    corner,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.05.dp.toPx()),
+                )
             }
         }
     }
@@ -1049,12 +1152,28 @@ internal fun ShuffleGlyph(shuffle: Boolean, smart: Boolean, modifier: Modifier =
 private fun ModeGlyph(icon: ImageVector, description: String, active: Boolean, badge: String? = null, state: String? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val haptics = rememberHaptics()
     val alpha by animateFloatAsState(if (active) 1f else 0.45f, label = "modeAlpha")
+    val interaction = remember { MutableInteractionSource() }
+    val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+    val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
     Box(
         modifier.size(44.dp)
+            .liquidGlassPress(interaction, scaleDown = 0.92f)
             .then(if (state != null) Modifier.semantics { stateDescription = state; selected = active } else Modifier)
-            .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = description) { haptics.tick(); onClick() },
+            .clickable(interaction, indication = null, onClickLabel = description) { haptics.tick(); onClick() },
         contentAlignment = Alignment.Center,
     ) {
+        if (active && glassOn) {
+            Box(
+                Modifier.size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = (0.14f * glassScale).coerceIn(0.08f, 0.22f)))
+                    .border(
+                        0.8.dp,
+                        com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = true, active = true, intensity = glassScale),
+                        CircleShape,
+                    ),
+            )
+        }
         Icon(icon, description, tint = Color.White.copy(alpha = alpha), modifier = Modifier.size(24.dp))
         if (badge != null) Text(
             badge, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Medium,
@@ -1072,21 +1191,44 @@ private fun ModeGlyph(icon: ImageVector, description: String, active: Boolean, b
 private fun PlayDisc(isPlaying: Boolean, isLoading: Boolean, filled: Boolean, size: Dp, onClick: () -> Unit) {
     val haptics = rememberHaptics()
     val pressed = remember { MutableInteractionSource() }
+    val isPressed by pressed.collectIsPressedAsState()
+    val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+    val playRing = com.prism.music.ui.theme.LocalAppSettings.current.view.playRing
     Box(
-        Modifier.size(size + 14.dp).testTag("playDisc").clickable(pressed, indication = null) { haptics.click(); onClick() },
+        Modifier.size(size + 14.dp).testTag("playDisc")
+            .liquidGlassPress(pressed, scaleDown = 0.93f)
+            .clickable(pressed, indication = null) { haptics.click(); onClick() },
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier.size(size).clip(CircleShape)
-                .background(if (filled) Color.White else Color.White.copy(alpha = 0.10f))
-                .then(if (com.prism.music.ui.theme.LocalAppSettings.current.view.playRing) Modifier.border(2.dp, com.prism.music.ui.theme.PrismTokens.spectrumRing(), CircleShape) else Modifier),
-            contentAlignment = Alignment.Center,
-        ) {
+        val discContent: @Composable () -> Unit = {
             val tint = if (filled) Color.Black else Color.White
             if (isLoading) CircularProgressIndicator(color = tint, strokeWidth = 1.5.dp, modifier = Modifier.size(size * 0.42f))
             else Crossfade(isPlaying, animationSpec = tween(160), label = "playDisc") { p ->
                 Icon(if (p) PrismIcons.Pause else PrismIcons.Play, if (p) tr(R.string.widget_pause) else tr(R.string.widget_play), tint = tint, modifier = Modifier.size(size * (if (filled) 0.56f else 0.46f)))
             }
+        }
+        if (!filled && glassOn) {
+            com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+                modifier = Modifier.size(size)
+                    .then(if (playRing) Modifier.border(2.dp, com.prism.music.ui.theme.PrismTokens.spectrumRing(), CircleShape) else Modifier),
+                shape = CircleShape,
+                active = isPlaying,
+                pressed = isPressed,
+                elevation = 10.dp,
+                fallbackBg = Color.White.copy(alpha = 0.12f),
+                fallbackBorder = Color.White.copy(alpha = 0.22f),
+            ) { discContent() }
+        } else {
+            Box(
+                Modifier.size(size).clip(CircleShape)
+                    .background(if (filled) Color.White else Color.White.copy(alpha = 0.10f))
+                    .then(
+                        if (playRing) Modifier.border(2.dp, com.prism.music.ui.theme.PrismTokens.spectrumRing(), CircleShape)
+                        else if (filled && glassOn) Modifier.border(0.75.dp, Color.White.copy(alpha = 0.55f), CircleShape)
+                        else Modifier,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) { discContent() }
         }
     }
 }
@@ -1132,13 +1274,30 @@ private fun TransportGlyph(
     val tap by rememberUpdatedState(onClick)
     val tapEnabled by rememberUpdatedState(enabled)
     val step by rememberUpdatedState(onHold)
+    val interaction = remember { MutableInteractionSource() }
+    val interactionPressed by interaction.collectIsPressedAsState()
+    var holdPressed by remember { mutableStateOf(false) }
+    val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+    val reduceMotion = LocalAppSettings.current.reduceMotion
+    val haloT by animateFloatAsState(
+        targetValue = if ((interactionPressed || holdPressed) && glassOn && enabled && !reduceMotion) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "transportHalo",
+    )
     Box(
-        modifier.size(touch).then(
+        modifier.size(touch)
+            .graphicsLayer {
+                if (haloT > 0.005f) {
+                    val s = 1f - 0.07f * haloT
+                    scaleX = s; scaleY = s
+                }
+            }
+            .then(
             if (onHold == null && onLongPress != null) Modifier.combinedClickable(
-                remember { MutableInteractionSource() }, indication = null, enabled = enabled,
+                interaction, indication = null, enabled = enabled,
                 onLongClickLabel = longPressLabel, onLongClick = { haptics.click(); onLongPress() },
             ) { haptics.click(); onClick() }
-            else if (onHold == null) Modifier.clickable(remember { MutableInteractionSource() }, indication = null, enabled = enabled) { haptics.click(); onClick() }
+            else if (onHold == null) Modifier.clickable(interaction, indication = null, enabled = enabled) { haptics.click(); onClick() }
             // A tap changes songs; holding seeks, one step at once and then again every moment it's held.
             // Holding works even when the tap can't (forward on the queue's last song).
             else Modifier
@@ -1146,23 +1305,45 @@ private fun TransportGlyph(
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         awaitFirstDown()
-                        var ended = false
-                        val up = withTimeoutOrNull(HOLD_TO_SEEK_MS) { waitForUpOrCancellation().also { ended = true } }
-                        if (ended) {
-                            if (up != null && tapEnabled) { up.consume(); haptics.click(); tap() }
-                            return@awaitEachGesture
+                        holdPressed = true
+                        try {
+                            var ended = false
+                            val up = withTimeoutOrNull(HOLD_TO_SEEK_MS) { waitForUpOrCancellation().also { ended = true } }
+                            if (ended) {
+                                if (up != null && tapEnabled) { up.consume(); haptics.click(); tap() }
+                                return@awaitEachGesture
+                            }
+                            do {
+                                haptics.tick()
+                                step?.invoke()
+                                ended = false
+                                withTimeoutOrNull(HOLD_SEEK_REPEAT_MS) { waitForUpOrCancellation()?.consume(); ended = true }
+                            } while (!ended)
+                        } finally {
+                            holdPressed = false
                         }
-                        do {
-                            haptics.tick()
-                            step?.invoke()
-                            ended = false
-                            withTimeoutOrNull(HOLD_SEEK_REPEAT_MS) { waitForUpOrCancellation()?.consume(); ended = true }
-                        } while (!ended)
                     }
                 }
         ),
         contentAlignment = Alignment.Center,
     ) {
+        if (haloT > 0.01f) {
+            Box(
+                Modifier.matchParentSize()
+                    .graphicsLayer {
+                        val s = 0.84f + 0.16f * haloT
+                        scaleX = s; scaleY = s
+                        this.alpha = haloT
+                    }
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.15f))
+                    .border(
+                        0.85.dp,
+                        com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = true, active = true),
+                        CircleShape,
+                    ),
+            )
+        }
         Icon(icon, description, tint = Color.White.copy(alpha = alpha), modifier = Modifier.size(size).graphicsLayer { scaleY = heightScale })
     }
 }
@@ -1492,24 +1673,32 @@ private fun EpisodeActionRow(queueOpen: Boolean, onToggleQueue: () -> Unit) {
     val speed by pc.episodeSpeed.collectAsState()
     val haptics = rememberHaptics()
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Row(
-            Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.10f)).border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape).padding(5.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
+        com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+            shape = CircleShape,
+            elevation = 8.dp,
+            fallbackBg = Color.White.copy(alpha = 0.10f),
+            fallbackBorder = Color.White.copy(alpha = 0.16f),
         ) {
-            val label = "${speed.toString().removeSuffix(".0")}×"
-            Box(
-                Modifier.height(BOTTOM_ACTION_SIZE).clip(CircleShape)
-                    .background(if (speed != 1f) Color.White.copy(alpha = 0.14f) else Color.Transparent)
-                    .clickable(onClickLabel = tr(R.string.playback_speed, label)) {
-                        haptics.tick()
-                        pc.setEpisodeSpeed(EPISODE_SPEEDS[(EPISODE_SPEEDS.indexOf(speed) + 1).mod(EPISODE_SPEEDS.size)])
-                    }
-                    .padding(horizontal = 18.dp),
-                contentAlignment = Alignment.Center,
+            Row(
+                Modifier.padding(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge)
+                val label = "${speed.toString().removeSuffix(".0")}×"
+                Box(
+                    Modifier.height(BOTTOM_ACTION_SIZE).clip(CircleShape)
+                        .background(if (speed != 1f) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+                        .clickable(onClickLabel = tr(R.string.playback_speed, label)) {
+                            haptics.tick()
+                            pc.setEpisodeSpeed(EPISODE_SPEEDS[(EPISODE_SPEEDS.indexOf(speed) + 1).mod(EPISODE_SPEEDS.size)])
+                        }
+                        .padding(horizontal = 18.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge)
+                }
+                BottomGlyph(PrismIcons.Queue, tr(R.string.up_next), queueOpen, onToggleQueue)
             }
-            BottomGlyph(PrismIcons.Queue, tr(R.string.up_next), queueOpen, onToggleQueue)
         }
     }
 }
@@ -1560,11 +1749,23 @@ private fun PillSegment(
     onClick: () -> Unit,
 ) {
     val haptics = rememberHaptics()
+    val interaction = remember { MutableInteractionSource() }
+    val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+    val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
+    val pillBgModifier = when {
+        highlighted && enabled && glassOn -> Modifier
+            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.12f))))
+            .border(0.8.dp, com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = true, active = true, intensity = glassScale), CircleShape)
+        highlighted && enabled -> Modifier.background(Color.White.copy(alpha = 0.16f))
+        else -> Modifier
+    }
     Box(
-        Modifier.width(width).height(BOTTOM_ACTION_SIZE).clip(CircleShape)
-            .background(if (highlighted && enabled) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+        Modifier.width(width).height(BOTTOM_ACTION_SIZE)
+            .liquidGlassPress(interaction, enabled = enabled, scaleDown = 0.94f)
+            .clip(CircleShape)
+            .then(pillBgModifier)
             .semantics { selected = highlighted; if (state != null) stateDescription = state }
-            .clickable(remember { MutableInteractionSource() }, indication = null, enabled = enabled) { haptics.tick(); onClick() },
+            .clickable(interaction, indication = null, enabled = enabled) { haptics.tick(); onClick() },
         contentAlignment = Alignment.Center,
     ) {
         val tint = Color.White.copy(alpha = when { !enabled -> 0.25f; highlighted -> 1f; else -> 0.7f })
@@ -1580,11 +1781,23 @@ private fun PillSegment(
 @Composable
 private fun BottomGlyph(icon: ImageVector, description: String, highlighted: Boolean, onClick: () -> Unit, width: Dp = 56.dp, enabled: Boolean = true, modifier: Modifier = Modifier) {
     val haptics = rememberHaptics()
+    val interaction = remember { MutableInteractionSource() }
+    val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+    val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
+    val glyphBgModifier = when {
+        highlighted && enabled && glassOn -> Modifier
+            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.12f))))
+            .border(0.8.dp, com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = true, active = true, intensity = glassScale), CircleShape)
+        highlighted && enabled -> Modifier.background(Color.White.copy(alpha = 0.16f))
+        else -> Modifier
+    }
     Box(
-        modifier.size(width = width, height = BOTTOM_ACTION_SIZE).clip(CircleShape)
-            .background(if (highlighted && enabled) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+        modifier.size(width = width, height = BOTTOM_ACTION_SIZE)
+            .liquidGlassPress(interaction, enabled = enabled, scaleDown = 0.94f)
+            .clip(CircleShape)
+            .then(glyphBgModifier)
             .semantics { selected = highlighted }
-            .clickable(remember { MutableInteractionSource() }, indication = null, enabled = enabled) { haptics.tick(); onClick() },
+            .clickable(interaction, indication = null, enabled = enabled) { haptics.tick(); onClick() },
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, description, tint = Color.White.copy(alpha = when { !enabled -> 0.25f; highlighted -> 1f; else -> 0.7f }), modifier = Modifier.size(25.dp))
@@ -1597,11 +1810,15 @@ private fun BottomGlyph(icon: ImageVector, description: String, highlighted: Boo
 fun CircleGlyph(icon: ImageVector, description: String, active: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val ink by animateFloatAsState(if (active) 1f else 0.8f, label = "glyphInk")
     val haptics = rememberHaptics()
+    val interaction = remember { MutableInteractionSource() }
+    val isPressed by interaction.collectIsPressedAsState()
     com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
         modifier = modifier.size(40.dp)
-            .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = description) { haptics.click(); onClick() },
+            .liquidGlassPress(interaction, scaleDown = 0.92f)
+            .clickable(interaction, indication = null, onClickLabel = description) { haptics.click(); onClick() },
         shape = CircleShape,
         active = active,
+        pressed = isPressed,
         elevation = 6.dp,
         fallbackBg = Color.White.copy(alpha = if (active) 0.22f else 0.13f),
         fallbackBorder = Color.White.copy(alpha = 0.16f),
@@ -1676,8 +1893,21 @@ fun SleepBadge(modifier: Modifier = Modifier) {
     LaunchedEffect(sleepAt, lifecycle) { if (sleepAt > 0) lifecycle.tickWhileShown(15_000) { now = System.currentTimeMillis() } }
     val left = if (endOfSong) tr(R.string.song_end) else tr(R.string.min, ((sleepAt - now) / 60_000).coerceAtLeast(0) + 1)
     var open by remember { mutableStateOf(false) }
+    val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+    val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
     Row(
-        modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.10f)).clickable { open = true }
+        modifier.clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.10f))
+            .then(
+                if (glassOn) {
+                    Modifier
+                        .background(com.prism.music.custom.CustomLiquidGlass.topMeniscusBrush(dark = true, intensity = glassScale))
+                        .border(0.75.dp, com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = true, intensity = glassScale), CircleShape)
+                } else {
+                    Modifier
+                },
+            )
+            .clickable { open = true }
             .padding(horizontal = 9.dp, vertical = 3.dp)
             .semantics(mergeDescendants = true) { contentDescription = tr(R.string.sleep_timer_tap_to_change_it, left) },
         verticalAlignment = Alignment.CenterVertically,
@@ -1964,6 +2194,8 @@ internal fun rendererHost(r: com.prism.music.connect.Renderer): String? =
 
 @Composable
 fun PlaybackOriginCaption(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+    val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
     Text(
         text,
         style = MaterialTheme.typography.labelSmall.copy(shadow = textShadow),
@@ -1971,7 +2203,20 @@ fun PlaybackOriginCaption(text: String, modifier: Modifier = Modifier, onClick: 
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         textAlign = TextAlign.Center,
-        modifier = modifier.clickable(onClick = onClick).padding(horizontal = PLAYER_GUTTER, vertical = 1.dp),
+        modifier = modifier
+            .then(
+                if (glassOn) {
+                    Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .background(com.prism.music.custom.CustomLiquidGlass.topMeniscusBrush(dark = true, intensity = glassScale))
+                        .border(0.65.dp, com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = true, intensity = glassScale * 0.85f), CircleShape)
+                        .clickable(onClick = onClick)
+                        .padding(horizontal = 10.dp, vertical = 2.dp)
+                } else {
+                    Modifier.clickable(onClick = onClick).padding(horizontal = PLAYER_GUTTER, vertical = 1.dp)
+                },
+            ),
     )
 }
 

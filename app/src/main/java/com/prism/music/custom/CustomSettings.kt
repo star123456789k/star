@@ -35,6 +35,19 @@ object CustomSettings {
     private const val KEY_MOOD_EFFECT_ENABLED = "mood_effect_enabled"
     private const val KEY_MOOD_EFFECT_INTENSITY = "mood_effect_intensity"
     private const val KEY_MOOD_EFFECT_OVERRIDE = "mood_effect_override"
+    private const val KEY_LIQUID_GLASS_TONE = "liquid_glass_tone"
+    private const val KEY_GLASS_COVER_SHEEN = "glass_cover_sheen"
+    private const val KEY_GLASS_VISUALIZER_OPTICS = "glass_visualizer_optics"
+    private const val KEY_GLASS_ISLAND_BLUR = "glass_island_blur"
+
+    const val DEFAULT_LIQUID_GLASS_TONE = 1 // 0: 은은하게, 1: 균형 (권장), 2: 선명하게
+    val LIQUID_GLASS_TONE_LABELS = listOf("은은하게", "균형 (권장)", "선명하게")
+
+    fun liquidGlassIntensityMultiplier(tone: Int): Float = when (tone) {
+        0 -> 0.72f
+        2 -> 1.32f
+        else -> 1.0f
+    }
 
     const val DEFAULT_BASS_STAR_SPEED_LEVEL = 2 // 0: 매우 느림, 1: 느림, 2: 보통, 3: 빠름, 4: 초고속
     val BASS_STAR_SPEED_LABELS = listOf("매우 느림", "느림", "보통", "빠름", "초고속")
@@ -91,6 +104,10 @@ object CustomSettings {
     private var _moodEffectEnabledFlow: MutableStateFlow<Boolean>? = null
     private var _moodEffectIntensityFlow: MutableStateFlow<Int>? = null
     private var _moodEffectOverrideFlow: MutableStateFlow<String>? = null
+    private var _liquidGlassToneFlow: MutableStateFlow<Int>? = null
+    private var _glassCoverSheenFlow: MutableStateFlow<Boolean>? = null
+    private var _glassVisualizerOpticsFlow: MutableStateFlow<Boolean>? = null
+    private var _glassIslandBlurFlow: MutableStateFlow<Boolean>? = null
 
     private fun getTranslationFlow(context: Context): MutableStateFlow<Boolean> {
         return _stripTranslationFlow ?: synchronized(this) {
@@ -293,6 +310,9 @@ object CustomSettings {
         getTitleTranslationScaleFlow(context).value = clamped
     }
 
+    fun observeExtendedLiquidGlass(context: Context): kotlinx.coroutines.flow.StateFlow<Boolean> =
+        getExtendedLiquidGlassFlow(context.applicationContext)
+
     fun isExtendedLiquidGlassEnabled(context: Context): Boolean {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return prefs.getBoolean(KEY_EXTENDED_LIQUID_GLASS, true)
@@ -302,6 +322,89 @@ object CustomSettings {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putBoolean(KEY_EXTENDED_LIQUID_GLASS, enabled).commit()
         getExtendedLiquidGlassFlow(context).value = enabled
+    }
+
+    private fun getLiquidGlassToneFlow(context: Context): MutableStateFlow<Int> {
+        return _liquidGlassToneFlow ?: synchronized(this) {
+            _liquidGlassToneFlow ?: MutableStateFlow(getLiquidGlassTone(context)).also {
+                _liquidGlassToneFlow = it
+            }
+        }
+    }
+
+    fun observeLiquidGlassTone(context: Context): kotlinx.coroutines.flow.StateFlow<Int> =
+        getLiquidGlassToneFlow(context.applicationContext)
+
+    fun getLiquidGlassTone(context: Context): Int {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getInt(KEY_LIQUID_GLASS_TONE, DEFAULT_LIQUID_GLASS_TONE).coerceIn(0, 2)
+    }
+
+    fun setLiquidGlassTone(context: Context, tone: Int) {
+        val clamped = tone.coerceIn(0, 2)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putInt(KEY_LIQUID_GLASS_TONE, clamped).commit()
+        getLiquidGlassToneFlow(context).value = clamped
+    }
+
+    private fun getGlassCoverSheenFlow(context: Context): MutableStateFlow<Boolean> {
+        return _glassCoverSheenFlow ?: synchronized(this) {
+            _glassCoverSheenFlow ?: MutableStateFlow(isGlassCoverSheenEnabled(context)).also {
+                _glassCoverSheenFlow = it
+            }
+        }
+    }
+
+    fun isGlassCoverSheenEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_GLASS_COVER_SHEEN, true)
+    }
+
+    fun setGlassCoverSheenEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_GLASS_COVER_SHEEN, enabled).commit()
+        getGlassCoverSheenFlow(context).value = enabled
+    }
+
+    private fun getGlassVisualizerOpticsFlow(context: Context): MutableStateFlow<Boolean> {
+        return _glassVisualizerOpticsFlow ?: synchronized(this) {
+            _glassVisualizerOpticsFlow ?: MutableStateFlow(isGlassVisualizerOpticsEnabled(context)).also {
+                _glassVisualizerOpticsFlow = it
+            }
+        }
+    }
+
+    fun isGlassVisualizerOpticsEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_GLASS_VISUALIZER_OPTICS, true)
+    }
+
+    fun setGlassVisualizerOpticsEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_GLASS_VISUALIZER_OPTICS, enabled).commit()
+        getGlassVisualizerOpticsFlow(context).value = enabled
+    }
+
+    private fun getGlassIslandBlurFlow(context: Context): MutableStateFlow<Boolean> {
+        return _glassIslandBlurFlow ?: synchronized(this) {
+            _glassIslandBlurFlow ?: MutableStateFlow(isGlassIslandBlurEnabled(context)).also {
+                _glassIslandBlurFlow = it
+            }
+        }
+    }
+
+    fun observeGlassIslandBlur(context: Context): kotlinx.coroutines.flow.StateFlow<Boolean> =
+        getGlassIslandBlurFlow(context.applicationContext)
+
+    fun isGlassIslandBlurEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_GLASS_ISLAND_BLUR, true)
+    }
+
+    fun setGlassIslandBlurEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_GLASS_ISLAND_BLUR, enabled).commit()
+        getGlassIslandBlurFlow(context).value = enabled
     }
 
     private fun getBassStarSpeedLevelFlow(context: Context): MutableStateFlow<Int> {
@@ -564,6 +667,10 @@ object CustomSettings {
         _moodEffectEnabledFlow?.value = isMoodEffectEnabled(context)
         _moodEffectIntensityFlow?.value = getMoodEffectIntensity(context)
         _moodEffectOverrideFlow?.value = getMoodEffectOverride(context)
+        _liquidGlassToneFlow?.value = getLiquidGlassTone(context)
+        _glassCoverSheenFlow?.value = isGlassCoverSheenEnabled(context)
+        _glassVisualizerOpticsFlow?.value = isGlassVisualizerOpticsEnabled(context)
+        _glassIslandBlurFlow?.value = isGlassIslandBlurEnabled(context)
     }
 
     @Composable
@@ -650,6 +757,38 @@ object CustomSettings {
     fun rememberExtendedLiquidGlass(): Boolean {
         val context = LocalContext.current
         val flow = remember(context) { getExtendedLiquidGlassFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberLiquidGlassTone(): Int {
+        val context = LocalContext.current
+        val flow = remember(context) { getLiquidGlassToneFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberGlassCoverSheen(): Boolean {
+        val context = LocalContext.current
+        val flow = remember(context) { getGlassCoverSheenFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberGlassVisualizerOptics(): Boolean {
+        val context = LocalContext.current
+        val flow = remember(context) { getGlassVisualizerOpticsFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberGlassIslandBlur(): Boolean {
+        val context = LocalContext.current
+        val flow = remember(context) { getGlassIslandBlurFlow(context) }
         val state by flow.collectAsState()
         return state
     }

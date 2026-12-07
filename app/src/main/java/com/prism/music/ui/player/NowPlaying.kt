@@ -1,7 +1,9 @@
 package com.prism.music.ui.player
 
 import com.prism.music.tr
+import com.prism.music.custom.CustomLiquidGlass.coverGlassOverlay
 import com.prism.music.custom.CustomLiquidGlass.extendedGlassRim
+import com.prism.music.custom.CustomLiquidGlass.liquidGlassPress
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import com.prism.music.data.prefs.CanvasPrefs
@@ -42,6 +44,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -1235,13 +1238,24 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
             Box(Modifier.fillMaxWidth().height(DISMISS_STRIP).then(dismissGesture).graphicsLayer { alpha = ctl() }.inked()) {
                 // Settings → Player → Show on the player → Handle at the top (Reddit, 1.7.9.1): off, the strip still
                 // takes the swipe down.
-                if (settings.player.handle) Box(
-                    Modifier.align(Alignment.TopCenter).testTag("playerHandle")
-                        .offset { IntOffset(0, lerp(6.dp, (DISMISS_STRIP - 5.dp) / 2, p()).roundToPx()) }
-                        .size(36.dp, 4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color.White.copy(alpha = 0.6f)),
-                )
+                if (settings.player.handle) {
+                    val handleGlass = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+                    Box(
+                        Modifier.align(Alignment.TopCenter).testTag("playerHandle")
+                            .offset { IntOffset(0, lerp(6.dp, (DISMISS_STRIP - 5.dp) / 2, p()).roundToPx()) }
+                            .size(width = if (handleGlass) 40.dp else 36.dp, height = 4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .then(
+                                if (handleGlass) {
+                                    Modifier
+                                        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.72f), Color.White.copy(alpha = 0.42f))))
+                                        .border(0.6.dp, Color.White.copy(alpha = 0.48f), RoundedCornerShape(2.dp))
+                                } else {
+                                    Modifier.background(Color.White.copy(alpha = 0.6f))
+                                },
+                            ),
+                    )
+                }
                 if (collapse.value < 0.999f && settings.showPlayingFrom && originAlbum != null) PlaybackOriginCaption(
                     // The song's own album, which needn't be what's playing (a playlist, a radio): not "Playing from".
                     tr(R.string.from_the_album_2, originAlbum.title),
@@ -1457,6 +1471,19 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                             }
                             if (!heroMode && !videoMode && !canvasBehind && !vinyl && !cassette && !coverAway) canvas?.takeIf { !collapsePastHalf }?.let { clip ->
                                 CanvasPlayer(clip, canvasSaved, isPlaying, Modifier.fillMaxSize(), presentationAlpha = { canvasBlendAlpha(blendState.value, song.id) }, onCoverChanged = { canvasCover = it })
+                            }
+                            if (!vinyl && !cassette && !videoMode && !heroMode && artLoaded && !coverAway) {
+                                Box(
+                                    Modifier
+                                        .matchParentSize()
+                                        .coverGlassOverlay(
+                                            shape = artShape,
+                                            energyProvider = { reactiveState?.let { (it.melodyHaloRms * 0.6f + it.melodyShimmer * 0.4f).coerceIn(0f, 1f) } ?: 0f },
+                                            swipeFractionProvider = { (swipe.value / 320f).coerceIn(-1f, 1f) },
+                                            accentTint = reactiveAccent,
+                                            visibility = { (1f - 2f * p()).coerceIn(0f, 1f) * ctl() },
+                                        ),
+                                )
                             }
                         }
                         seekFlash?.takeIf { !collapsePastHalf }?.let { f ->
@@ -1889,9 +1916,16 @@ internal fun AppearanceBackdrop(show: Float) {
 
 @Composable
 private fun VideoChip(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
-        modifier = Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onClick),
+        modifier = Modifier
+            .size(36.dp)
+            .liquidGlassPress(interaction, scaleDown = 0.93f)
+            .clip(CircleShape)
+            .clickable(interactionSource = interaction, indication = null, onClickLabel = description, onClick = onClick),
         shape = CircleShape,
+        pressed = pressed,
         elevation = 6.dp,
         fallbackBg = Color.Black.copy(alpha = 0.45f),
         fallbackBorder = Color.White.copy(alpha = 0.16f),
@@ -2374,17 +2408,21 @@ internal fun PlayerQuickPill(
     onClick: () -> Unit,
 ) {
     val haptics = com.prism.music.ui.theme.rememberHaptics()
+    val interaction = remember { MutableInteractionSource() }
+    val isPressed by interaction.collectIsPressedAsState()
     val bgAlpha by animateFloatAsState(if (active) 0.22f else 0.12f, label = "pillBg")
     val inkAlpha by animateFloatAsState(if (active) 1f else 0.90f, label = "pillInk")
     com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
         modifier = modifier
             .height(36.dp)
-            .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = contentDescription) {
+            .liquidGlassPress(interaction, scaleDown = 0.95f)
+            .clickable(interaction, indication = null, onClickLabel = contentDescription) {
                 haptics.click()
                 onClick()
             },
         shape = CircleShape,
         active = active,
+        pressed = isPressed,
         elevation = 6.dp,
         fallbackBg = Color.White.copy(alpha = bgAlpha),
         fallbackBorder = Color.White.copy(alpha = if (active) 0.24f else 0.14f),

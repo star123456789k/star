@@ -80,6 +80,7 @@ class FloatingLyricsController(
     private var permissionJob: Job? = null
     private var translateSettingJob: Job? = null
     private var visualizerJob: Job? = null
+    private var glassStyleJob: Job? = null
     private var moodJob: Job? = null
     private var loadJob: Job? = null
     private var translateJob: Job? = null
@@ -101,6 +102,10 @@ class FloatingLyricsController(
     private var moodEffectEnabled: Boolean = CustomSettings.isMoodEffectEnabled(context)
     private var moodEffectOverride: String = CustomSettings.getMoodEffectOverride(context)
     private var activeMoodTheme: MoodEffectTheme? = CustomMoodEffects.activeMoodFlow.value?.theme
+    private var liquidGlassEnabled: Boolean =
+        CustomSettings.isExtendedLiquidGlassEnabled(context) && CustomSettings.isGlassIslandBlurEnabled(context)
+    private var liquidGlassStrength: Float =
+        CustomSettings.liquidGlassIntensityMultiplier(CustomSettings.getLiquidGlassTone(context))
     private var edgeFadePending: Boolean = false
 
     private var config = FloatingLyricsSettings.get(context)
@@ -256,6 +261,21 @@ class FloatingLyricsController(
 
         onSongChanged()
         onPlaybackChanged()
+
+        glassStyleJob = scope.launch(Dispatchers.Main) {
+            combine(
+                CustomSettings.observeExtendedLiquidGlass(context),
+                CustomSettings.observeLiquidGlassTone(context),
+                CustomSettings.observeGlassIslandBlur(context),
+            ) { ext, tone, islandOn ->
+                (ext && islandOn) to CustomSettings.liquidGlassIntensityMultiplier(tone)
+            }.distinctUntilChanged().collect { (enabled, strength) ->
+                liquidGlassEnabled = enabled
+                liquidGlassStrength = strength
+                overlayView?.setLiquidGlassStyle(enabled, strength)
+                edgeOverlayView?.setLiquidGlassStyle(enabled, strength)
+            }
+        }
     }
 
     fun stop() {
@@ -264,6 +284,7 @@ class FloatingLyricsController(
         permissionJob?.cancel()
         translateSettingJob?.cancel()
         visualizerJob?.cancel()
+        glassStyleJob?.cancel()
         moodJob?.cancel()
         loadJob?.cancel()
         translateJob?.cancel()
@@ -673,6 +694,7 @@ class FloatingLyricsController(
         view.setArtwork(currentArtwork)
         view.setPalette(currentPalette.accent, currentPalette.c0, currentPalette.c1, currentPalette.c2)
         view.setMoodTheme(activeMoodTheme)
+        view.setLiquidGlassStyle(liquidGlassEnabled, liquidGlassStrength)
         view.setPlaying(player.isPlaying)
 
         try {
@@ -716,6 +738,7 @@ class FloatingLyricsController(
             setPalette(currentPalette.accent, currentPalette.c0, currentPalette.c1, currentPalette.c2)
             setMoodTheme(activeMoodTheme, moodEffectEnabled || config.effectOnlyMode)
             setIntensity(config.edgeVisualizerIntensity)
+            setLiquidGlassStyle(liquidGlassEnabled, liquidGlassStrength)
         }
         val params = buildEdgeLayoutParams()
         try {

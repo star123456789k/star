@@ -468,6 +468,10 @@ fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean =
             val also = glassAlsoToMerged(look.more, s.frostedPages)
             val glassContext = LocalContext.current
             val extendedLiquidGlass = com.prism.music.custom.CustomSettings.rememberExtendedLiquidGlass()
+            val liquidGlassTone = com.prism.music.custom.CustomSettings.rememberLiquidGlassTone()
+            val glassCoverSheen = com.prism.music.custom.CustomSettings.rememberGlassCoverSheen()
+            val glassVizOptics = com.prism.music.custom.CustomSettings.rememberGlassVisualizerOptics()
+            val glassIslandBlur = com.prism.music.custom.CustomSettings.rememberGlassIslandBlur()
             fun set(part: GlassAlso, on: Boolean) {
                 val (more, pages) = glassAlsoToStored(if (on) also + part else also - part)
                 if (more != look.more) prefs.setGlassMore(more)
@@ -481,9 +485,37 @@ fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean =
                     },
                 info = GlassAlso.MORE.label + ": " + tr(R.string.glass_on_more_of_the_screen_detail) + ". " + tr(R.string.glass_on_more_of_the_screen_info) +
                     "\n\n" + GlassAlso.PAGES.label + ": " + tr(R.string.artist_album_and_playlist_pages_sit) +
-                    "\n\n리퀴드 글래스 확장: 재생 화면 알약 버튼·하단 제어·가사 버튼, 상단 플로팅 버튼, 하단 메뉴 시트, 칩과 패널 등 앱 곳곳에 리퀴드 글래스 굴절·광택 효과를 확대 적용합니다.",
+                    "\n\n리퀴드 글래스 확장: 재생 화면 알약 버튼·하단 제어·가사 버튼, 표지 유리 광택, 비주얼라이저·아일랜드, 시트와 패널 등 앱 전반에 iOS 26 스타일 리퀴드 글래스 효과를 적용합니다.",
                 changed = look.more != d.view.glass.more || s.frostedPages != d.frostedPages || !extendedLiquidGlass,
             )
+            if (extendedLiquidGlass) {
+                ChoiceRow(
+                    "리퀴드 글래스 강도",
+                    listOf(0, 1, 2),
+                    liquidGlassTone,
+                    { com.prism.music.custom.CustomSettings.LIQUID_GLASS_TONE_LABELS[it] },
+                    info = "iOS 26 스타일 리퀴드 글래스의 반사광·테두리 베벨·광학 질감 강도를 조절합니다.",
+                    changed = liquidGlassTone != com.prism.music.custom.CustomSettings.DEFAULT_LIQUID_GLASS_TONE,
+                ) {
+                    com.prism.music.custom.CustomSettings.setLiquidGlassTone(glassContext, it)
+                }
+                ShowChipsRow(
+                    "리퀴드 글래스 세부 효과",
+                    listOf(
+                        ShowOption("표지 유리 광택", glassCoverSheen) {
+                            com.prism.music.custom.CustomSettings.setGlassCoverSheenEnabled(glassContext, it)
+                        },
+                        ShowOption("비주얼라이저 유리 질감", glassVizOptics) {
+                            com.prism.music.custom.CustomSettings.setGlassVisualizerOpticsEnabled(glassContext, it)
+                        },
+                        ShowOption("아일랜드 유리 질감", glassIslandBlur) {
+                            com.prism.music.custom.CustomSettings.setGlassIslandBlurEnabled(glassContext, it)
+                        },
+                    ),
+                    info = "표지 유리 베벨·스와이프 반사광, 비주얼라이저·분위기 광학 커스틱, 다이내믹 아일랜드·엣지 링 유리 광택을 개별 제어합니다.",
+                    changed = !glassCoverSheen || !glassVizOptics || !glassIslandBlur,
+                )
+            }
         }
 
         // Only while a Prism widget is on the home screen: each opens its own settings (the same screen as holding it).

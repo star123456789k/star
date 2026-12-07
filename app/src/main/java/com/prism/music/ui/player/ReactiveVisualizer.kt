@@ -889,6 +889,7 @@ internal fun ReactiveBackdropLayer(
     coverCenterYFraction: Float = 0.36f,
     modifier: Modifier = Modifier,
 ) {
+    val glassOptics = com.prism.music.custom.CustomLiquidGlass.visualizerOpticsStrength()
     Canvas(modifier.fillMaxSize()) {
         @Suppress("UNUSED_VARIABLE")
         val tick = state.frameTick.longValue
@@ -896,8 +897,8 @@ internal fun ReactiveBackdropLayer(
         if (vis <= 0.005f) return@Canvas
 
         when (style) {
-            VisualizerStyle.MELODY -> drawMelodyBackdrop(state, albumColors, accent, vis)
-            VisualizerStyle.BASS -> drawBassBackdrop(state, accent, coverCenterYFraction, vis)
+            VisualizerStyle.MELODY -> drawMelodyBackdrop(state, albumColors, accent, vis, glassOptics)
+            VisualizerStyle.BASS -> drawBassBackdrop(state, accent, coverCenterYFraction, vis, glassOptics = glassOptics)
             VisualizerStyle.AUTO -> {
                 val b = state.smoothSceneBlend()
                 val f = state.smoothClimaxFusion()
@@ -905,8 +906,8 @@ internal fun ReactiveBackdropLayer(
                 val mVis = vis * maxOf(1f - b, f * 0.86f)
                 val bStarVis = vis * maxOf(b, f)
                 val bNebulaWeight = if (f > 0.01f) (b * (1f - f * 0.70f) + f * 0.28f).coerceIn(0f, 1f) else 1f
-                if (mVis > 0.008f) drawMelodyBackdrop(state, albumColors, accent, mVis)
-                if (bStarVis > 0.008f) drawBassBackdrop(state, accent, coverCenterYFraction, bStarVis, nebulaWeight = bNebulaWeight)
+                if (mVis > 0.008f) drawMelodyBackdrop(state, albumColors, accent, mVis, glassOptics)
+                if (bStarVis > 0.008f) drawBassBackdrop(state, accent, coverCenterYFraction, bStarVis, nebulaWeight = bNebulaWeight, glassOptics = glassOptics)
             }
             VisualizerStyle.OFF -> {}
         }
@@ -918,9 +919,10 @@ private fun DrawScope.drawMelodyBackdrop(
     albumColors: AlbumThreeColors,
     accent: Color,
     vis: Float,
+    glassOptics: Float = 0f,
 ) {
     if (state.melodyClassicBuild42) {
-        drawMelodyBackdropBuild42(state, albumColors, accent, vis)
+        drawMelodyBackdropBuild42(state, albumColors, accent, vis, glassOptics)
         return
     }
     val rms = state.melodyHaloRms
@@ -943,6 +945,7 @@ private fun DrawScope.drawMelodyBackdrop(
                 c2 = albumColors.c2,
                 accent = accent,
                 alpha = vis,
+                glassOptics = glassOptics,
             ),
         )
     } else {
@@ -992,6 +995,15 @@ private fun DrawScope.drawMelodyBackdrop(
         )
 
         drawSoftEdgeFrameGlow(accent, (0.22f + rms * 0.12f + midHigh * 0.06f) * vis)
+        if (glassOptics > 0.05f) {
+            drawRect(
+                Brush.verticalGradient(
+                    0.0f to Color.White.copy(alpha = (0.042f * glassOptics * vis).coerceIn(0f, 0.07f)),
+                    0.26f to Color.Transparent,
+                ),
+                blendMode = BlendMode.Screen,
+            )
+        }
     }
 
     // 화려하고 깊이감 있는 28개 보케 오브 + 반짝이는 별빛 모트 (상단~최하단 전체 유영)
@@ -1060,6 +1072,7 @@ private fun DrawScope.drawMelodyBackdropBuild42(
     albumColors: AlbumThreeColors,
     accent: Color,
     vis: Float,
+    glassOptics: Float = 0f,
 ) {
     val rms = state.melodyHaloRms
     val bass = state.melodyBreath
@@ -1081,6 +1094,7 @@ private fun DrawScope.drawMelodyBackdropBuild42(
                 c2 = albumColors.c2,
                 accent = accent,
                 alpha = vis,
+                glassOptics = glassOptics,
             ),
         )
     } else {
@@ -1156,6 +1170,7 @@ private fun DrawScope.drawBassBackdrop(
     coverCenterYFraction: Float,
     vis: Float,
     nebulaWeight: Float = 1f,
+    glassOptics: Float = 0f,
 ) {
     val bass = state.bassBackdropPulse
     val midHigh = state.frame.midHighEnergy
@@ -1177,6 +1192,7 @@ private fun DrawScope.drawBassBackdrop(
                     rms = rms,
                     accent = accent,
                     alpha = nebVis,
+                    glassOptics = glassOptics,
                 ),
             )
         } else {
@@ -1441,6 +1457,7 @@ internal fun ReactiveCoverAura(
     val ptX = remember { FloatArray(MAX_PATH_PTS) }
     val ptY = remember { FloatArray(MAX_PATH_PTS) }
     val sampleOut = remember { FloatArray(4) }
+    val glassOptics = com.prism.music.custom.CustomLiquidGlass.visualizerOpticsStrength()
 
     Canvas(modifier) {
         @Suppress("UNUSED_VARIABLE")
@@ -1463,6 +1480,7 @@ internal fun ReactiveCoverAura(
                 ptX = ptX,
                 ptY = ptY,
                 sampleOut = sampleOut,
+                glassOptics = glassOptics,
             )
             VisualizerStyle.BASS -> drawBassSolidSpectrum(
                 state = state,
@@ -1476,6 +1494,7 @@ internal fun ReactiveCoverAura(
                 echoPath = echoPath,
                 ptX = ptX,
                 ptY = ptY,
+                glassOptics = glassOptics,
             )
             VisualizerStyle.AUTO -> {
                 val b = state.smoothSceneBlend()
@@ -1497,6 +1516,7 @@ internal fun ReactiveCoverAura(
                         ptX = ptX,
                         ptY = ptY,
                         sampleOut = sampleOut,
+                        glassOptics = glassOptics,
                     )
                 }
                 if (bVis > 0.008f) {
@@ -1512,6 +1532,7 @@ internal fun ReactiveCoverAura(
                         echoPath = echoPath,
                         ptX = ptX,
                         ptY = ptY,
+                        glassOptics = glassOptics,
                     )
                 }
                 // 클라이맥스 융합 시 표지 뒤쪽 은은한 듀얼 컬러 블룸
@@ -1574,6 +1595,7 @@ private fun DrawScope.drawMelodyCoverAura(
     ptX: FloatArray,
     ptY: FloatArray,
     sampleOut: FloatArray,
+    glassOptics: Float = 0f,
 ) {
     if (state.melodyClassicBuild42) {
         drawMelodyCoverAuraBuild42(
@@ -1588,6 +1610,7 @@ private fun DrawScope.drawMelodyCoverAura(
             ptX = ptX,
             ptY = ptY,
             sampleOut = sampleOut,
+            glassOptics = glassOptics,
         )
         return
     }
@@ -1733,6 +1756,14 @@ private fun DrawScope.drawMelodyCoverAura(
             color = strokeColor.copy(alpha = strokeAlpha),
             style = Stroke(width = widthPx, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
+        if (layer == 0 && glassOptics > 0.05f) {
+            drawPath(
+                path = silkPath,
+                color = Color.White.copy(alpha = ((0.28f + midHigh * 0.22f) * vis * glassOptics).coerceIn(0f, 0.56f)),
+                style = Stroke(width = 0.85.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                blendMode = BlendMode.Screen,
+            )
+        }
     }
 }
 
@@ -1749,6 +1780,7 @@ private fun DrawScope.drawMelodyCoverAuraBuild42(
     ptX: FloatArray,
     ptY: FloatArray,
     sampleOut: FloatArray,
+    glassOptics: Float = 0f,
 ) {
     val cx = size.width * 0.5f
     val cy = size.height * 0.5f
@@ -1840,6 +1872,14 @@ private fun DrawScope.drawMelodyCoverAuraBuild42(
             color = strokeColor.copy(alpha = strokeAlpha),
             style = Stroke(width = widthPx, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
+        if (layer == 0 && glassOptics > 0.05f) {
+            drawPath(
+                path = silkPath,
+                color = Color.White.copy(alpha = ((0.24f + midHigh * 0.18f) * vis * glassOptics).coerceIn(0f, 0.48f)),
+                style = Stroke(width = 0.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                blendMode = BlendMode.Screen,
+            )
+        }
     }
 }
 
@@ -1861,6 +1901,7 @@ private fun DrawScope.drawBassSolidSpectrum(
     echoPath: Path,
     ptX: FloatArray,
     ptY: FloatArray,
+    glassOptics: Float = 0f,
 ) {
     val w = size.width
     val h = size.height
@@ -1917,6 +1958,22 @@ private fun DrawScope.drawBassSolidSpectrum(
             color = brightAccent.copy(alpha = 0.62f * vis),
             style = Stroke(width = 1.3.dp.toPx(), join = StrokeJoin.Round),
         )
+        if (glassOptics > 0.05f) {
+            drawPath(
+                path = fillPath,
+                color = lerp(brightAccent, Color.White, 0.65f).copy(alpha = ((0.36f + state.bassBounce * 0.24f) * vis * glassOptics).coerceIn(0f, 0.65f)),
+                style = Stroke(width = 0.95.dp.toPx(), join = StrokeJoin.Round),
+                blendMode = BlendMode.Screen,
+            )
+            if (state.kickImpulse > 0.28f) {
+                drawPath(
+                    path = fillPath,
+                    color = Color(0xFF93C5FD).copy(alpha = (state.kickImpulse * 0.19f * vis * glassOptics).coerceIn(0f, 0.22f)),
+                    style = Stroke(width = 1.2.dp.toPx(), join = StrokeJoin.Round),
+                    blendMode = BlendMode.Screen,
+                )
+            }
+        }
         return
     }
 
@@ -1991,6 +2048,22 @@ private fun DrawScope.drawBassSolidSpectrum(
             color = brightAccent.copy(alpha = (0.48f + state.bassBounce * 0.26f) * vis),
             style = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
+        if (glassOptics > 0.05f) {
+            drawPath(
+                path = crestPath,
+                color = lerp(brightAccent, Color.White, 0.65f).copy(alpha = ((0.38f + state.bassBounce * 0.24f) * vis * glassOptics).coerceIn(0f, 0.68f)),
+                style = Stroke(width = 0.95.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                blendMode = BlendMode.Screen,
+            )
+            if (state.kickImpulse > 0.28f) {
+                drawPath(
+                    path = crestPath,
+                    color = Color(0xFF93C5FD).copy(alpha = (state.kickImpulse * 0.19f * vis * glassOptics).coerceIn(0f, 0.22f)),
+                    style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    blendMode = BlendMode.Screen,
+                )
+            }
+        }
     }
 }
 

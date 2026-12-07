@@ -78,6 +78,10 @@ class FloatingLyricsOverlayView(
     private val artBg = GradientDrawable()
 
     private var accentColorInt: Int = Color.rgb(167, 139, 250)
+    private var liquidGlassEnabled: Boolean =
+        CustomSettings.isExtendedLiquidGlassEnabled(context) && CustomSettings.isGlassIslandBlurEnabled(context)
+    private var liquidGlassStrength: Float =
+        CustomSettings.liquidGlassIntensityMultiplier(CustomSettings.getLiquidGlassTone(context))
 
     private var currentConfig = FloatingLyricsConfig()
     private var topCutoutClearancePx = 0
@@ -341,8 +345,10 @@ class FloatingLyricsOverlayView(
         topCutoutClearancePx = topCutoutPx
 
         val s = config.scale.coerceIn(FloatingLyricsConfig.SCALE_RANGE)
-        val alphaInt = (config.opacity * 255f).roundToInt().coerceIn(85, 255)
+        val glassFactor = if (liquidGlassEnabled) 0.86f else 1f
+        val alphaInt = (config.opacity * glassFactor * 255f).roundToInt().coerceIn(if (liquidGlassEnabled) 110 else 85, 255)
         islandBg.setColor(Color.argb(alphaInt, 10, 11, 16))
+        applyArtGlassRim()
         applyBorderTint(config)
 
         val bottomR = dp(22f * s).toFloat()
@@ -466,6 +472,28 @@ class FloatingLyricsOverlayView(
 
     fun setMoodTheme(theme: MoodEffectTheme?) {
         islandContainer.setMoodTheme(theme)
+    }
+
+    fun setLiquidGlassStyle(enabled: Boolean, strength: Float) {
+        val clamped = strength.coerceIn(0.5f, 1.4f)
+        if (liquidGlassEnabled == enabled && liquidGlassStrength == clamped) return
+        liquidGlassEnabled = enabled
+        liquidGlassStrength = clamped
+        val glassFactor = if (enabled) 0.86f else 1f
+        val alphaInt = (currentConfig.opacity * glassFactor * 255f).roundToInt().coerceIn(if (enabled) 110 else 85, 255)
+        islandBg.setColor(Color.argb(alphaInt, 10, 11, 16))
+        applyArtGlassRim()
+        islandContainer.setLiquidGlassStyle(enabled, clamped)
+        invalidate()
+    }
+
+    private fun applyArtGlassRim() {
+        if (liquidGlassEnabled) {
+            val a = (88f * liquidGlassStrength).roundToInt().coerceIn(48, 135)
+            artBg.setStroke((0.8f * density).roundToInt().coerceAtLeast(1), Color.argb(a, 255, 255, 255))
+        } else {
+            artBg.setStroke(0, Color.TRANSPARENT)
+        }
     }
 
     fun triggerColorRipple() {
@@ -906,6 +934,24 @@ class FloatingLyricsOverlayView(
         private var timeSec = 0f
         private var rippleProgress = 1f
 
+        private var liquidGlassEnabled: Boolean =
+            CustomSettings.isExtendedLiquidGlassEnabled(context) && CustomSettings.isGlassIslandBlurEnabled(context)
+        private var liquidGlassStrength: Float =
+            CustomSettings.liquidGlassIntensityMultiplier(CustomSettings.getLiquidGlassTone(context))
+        private var glassW = -1f
+        private var glassH = -1f
+        private var glassCachedPrimary = 0
+        private var glassCachedStrength = -1f
+        private var meniscusShader: LinearGradient? = null
+        private var bounceShader: LinearGradient? = null
+        private var bevelShader: LinearGradient? = null
+        private val glassMeniscusPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val innerBevelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
         private val washPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val particlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
@@ -954,6 +1000,48 @@ class FloatingLyricsOverlayView(
         fun triggerColorRipple() {
             rippleProgress = 0f
             invalidate()
+        }
+
+        fun setLiquidGlassStyle(enabled: Boolean, strength: Float) {
+            liquidGlassEnabled = enabled
+            liquidGlassStrength = strength.coerceIn(0.5f, 1.4f)
+            glassCachedStrength = -1f
+            invalidate()
+        }
+
+        private fun ensureGlassShaders(w: Float, h: Float, cPrimary: Int) {
+            if (glassW == w && glassH == h && glassCachedPrimary == cPrimary && glassCachedStrength == liquidGlassStrength &&
+                meniscusShader != null && bounceShader != null && bevelShader != null
+            ) return
+            glassW = w
+            glassH = h
+            glassCachedPrimary = cPrimary
+            glassCachedStrength = liquidGlassStrength
+            val topA = (36f * liquidGlassStrength).roundToInt().coerceIn(18, 56)
+            val midA = (10f * liquidGlassStrength).roundToInt().coerceIn(4, 18)
+            meniscusShader = LinearGradient(
+                0f, 0f, 0f, h * 0.44f,
+                intArrayOf(Color.argb(topA, 255, 255, 255), Color.argb(midA, 255, 255, 255), Color.TRANSPARENT),
+                floatArrayOf(0f, 0.36f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            val bounceCol = ColorUtils.blendARGB(cPrimary, Color.WHITE, 0.55f)
+            val bounceA = (20f * liquidGlassStrength).roundToInt().coerceIn(10, 34)
+            bounceShader = LinearGradient(
+                0f, h * 0.80f, 0f, h,
+                intArrayOf(Color.TRANSPARENT, ColorUtils.setAlphaComponent(bounceCol, bounceA)),
+                null,
+                Shader.TileMode.CLAMP,
+            )
+            val bevTopA = (86f * liquidGlassStrength).roundToInt().coerceIn(48, 128)
+            val bevMidA = (12f * liquidGlassStrength).roundToInt().coerceIn(6, 22)
+            val bevBotA = (36f * liquidGlassStrength).roundToInt().coerceIn(18, 56)
+            bevelShader = LinearGradient(
+                0f, 0f, 0f, h,
+                intArrayOf(Color.argb(bevTopA, 255, 255, 255), Color.argb(bevMidA, 255, 255, 255), Color.argb(bevBotA, 255, 255, 255)),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP,
+            )
         }
 
         fun setPalette(accent: Int, c0: Int, c1: Int, c2: Int) {
@@ -1276,6 +1364,14 @@ class FloatingLyricsOverlayView(
                     washPaint.shader = null
                 }
             }
+            if (liquidGlassEnabled) {
+                ensureGlassShaders(w, h, cPrimary)
+                glassMeniscusPaint.shader = meniscusShader
+                canvas.drawRect(0f, 0f, w, h * 0.44f, glassMeniscusPaint)
+                glassMeniscusPaint.shader = bounceShader
+                canvas.drawRect(0f, h * 0.80f, w, h, glassMeniscusPaint)
+                glassMeniscusPaint.shader = null
+            }
             particlePaint.style = Paint.Style.FILL
             canvas.restore()
         }
@@ -1329,6 +1425,24 @@ class FloatingLyricsOverlayView(
             rimPaint.strokeWidth = rimStroke * 1.15f
             rimPaint.alpha = ((0.52f + midHighSmooth * 0.32f) * opacitySetting * 255f).roundToInt().coerceIn(40, 225)
             canvas.drawPath(clipPath, rimPaint)
+
+            if (liquidGlassEnabled) {
+                ensureGlassShaders(w, h, cPrimary)
+                val bevelInset = rimStroke * 0.85f
+                rectF.set(bevelInset, bevelInset, w - bevelInset, h - bevelInset)
+                val brT = (topR - bevelInset).coerceAtLeast(0f)
+                val brB = (bottomR - bevelInset).coerceAtLeast(0f)
+                cornerRadii[0] = brT; cornerRadii[1] = brT
+                cornerRadii[2] = brT; cornerRadii[3] = brT
+                cornerRadii[4] = brB; cornerRadii[5] = brB
+                cornerRadii[6] = brB; cornerRadii[7] = brB
+                clipPath.rewind()
+                clipPath.addRoundRect(rectF, cornerRadii, Path.Direction.CW)
+                innerBevelPaint.shader = bevelShader
+                innerBevelPaint.strokeWidth = 0.85f * density
+                canvas.drawPath(clipPath, innerBevelPaint)
+                innerBevelPaint.shader = null
+            }
 
             outerRimPaint.shader = null
             rimPaint.shader = null
