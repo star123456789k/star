@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -185,6 +186,8 @@ fun GlassSurface(
      */
     refract: Boolean = true,
     enhancedOverlay: Boolean = true,
+    contentAlignment: Alignment = Alignment.TopStart,
+    chromeOverlay: Modifier? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val settings = LocalAppSettings.current
@@ -200,8 +203,9 @@ fun GlassSurface(
                 .clip(shape)
                 .background(if (tint.isSpecified) tint else if (onMedia) Color.Black.copy(alpha = 0.35f) else com.prism.music.ui.components.frostFill(if (extended) 1.55f else 1.4f))
                 .then(
-                    if (extended && refract && enhancedOverlay) {
-                        with(com.prism.music.custom.CustomLiquidGlass) {
+                    when {
+                        chromeOverlay != null -> chromeOverlay
+                        extended && refract && enhancedOverlay -> with(com.prism.music.custom.CustomLiquidGlass) {
                             Modifier.liquidGlassChrome(
                                 shape = shape,
                                 dark = dark || onMedia,
@@ -209,8 +213,10 @@ fun GlassSurface(
                                 crystal = crystal,
                             )
                         }
-                    } else Modifier.rim(Color.White.copy(alpha = if (dark || onMedia) 0.18f else 0.6f), Color.White.copy(alpha = 0.03f), shape, all = refract),
+                        else -> Modifier.rim(Color.White.copy(alpha = if (dark || onMedia) 0.18f else 0.6f), Color.White.copy(alpha = 0.03f), shape, all = refract)
+                    },
                 ),
+            contentAlignment = contentAlignment,
             content = content,
         )
     } else if (glassPath(android.os.Build.VERSION.SDK_INT, settings.liquidGlass, settings.frostedGlass, haze != null, refract) == GlassPath.LIQUID) {
@@ -260,8 +266,9 @@ fun GlassSurface(
                 .hazeGlass(input = HazeInput.Backdrop(haze), style = style)
                 .clip(shape)
                 .then(
-                    if (enhancedOverlay && extended && refract) {
-                        with(com.prism.music.custom.CustomLiquidGlass) {
+                    when {
+                        chromeOverlay != null -> chromeOverlay
+                        enhancedOverlay && extended && refract -> with(com.prism.music.custom.CustomLiquidGlass) {
                             Modifier.liquidGlassChrome(
                                 shape = shape,
                                 dark = dark || onMedia,
@@ -269,8 +276,10 @@ fun GlassSurface(
                                 crystal = crystal,
                             )
                         }
-                    } else Modifier,
+                        else -> Modifier
+                    },
                 ),
+            contentAlignment = contentAlignment,
             content = content,
         )
     } else if (glassPath(android.os.Build.VERSION.SDK_INT, settings.liquidGlass, settings.frostedGlass, haze != null, refract) == GlassPath.FROSTED) {
@@ -297,7 +306,8 @@ fun GlassSurface(
                 .shadow(elevation * 0.6f, shape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
                 .clip(shape)
                 .hazeBlur(input = HazeInput.Backdrop(haze), style = style, performanceMode = frostedInput(thin))
-                .rim(Color.White.copy(alpha = if (dark || onMedia) 0.18f else 0.55f), Color.White.copy(alpha = 0.03f), shape, all = refract),
+                .then(chromeOverlay ?: Modifier.rim(Color.White.copy(alpha = if (dark || onMedia) 0.18f else 0.55f), Color.White.copy(alpha = 0.03f), shape, all = refract)),
+            contentAlignment = contentAlignment,
             content = content,
         )
     } else {
@@ -311,7 +321,8 @@ fun GlassSurface(
                 .shadow(elevation, shape, ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f))
                 .clip(shape)
                 .background(if (tint.isSpecified) (if (noBlur) tint.copy(alpha = tint.alpha.coerceAtLeast(0.88f)) else tint) else fill)
-                .rim(Color.White.copy(alpha = if (dark || onMedia) 0.16f else 0.6f), Color.White.copy(alpha = 0.02f), shape, all = refract),
+                .then(chromeOverlay ?: Modifier.rim(Color.White.copy(alpha = if (dark || onMedia) 0.16f else 0.6f), Color.White.copy(alpha = 0.02f), shape, all = refract)),
+            contentAlignment = contentAlignment,
             content = content,
         )
     }

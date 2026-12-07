@@ -990,47 +990,6 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                 coverCenterYFraction = if (wide) 0.42f else 0.35f,
             )
         }
-        // 곡 분위기·가사 키워드 자동 매칭 이펙트 (42종 · 가사가 없는 곡은 앱 강조 색상 이펙트 · 베이스 모드 전용 워프 지원 · 가사 확장 화면에서도 유지)
-        val moodPanelHide by animateFloatAsState(
-            if (queueOpen || statsOpen) 1f else 0f,
-            tween(360, easing = FastOutSlowInEasing),
-            label = "moodPanelHide",
-        )
-        val moodLyricsScale by animateFloatAsState(
-            if (moodOnLyrics && !wide) 0.90f else 1f,
-            tween(360, easing = FastOutSlowInEasing),
-            label = "moodLyricsScale",
-        )
-        if (!inkLight && !videoBehind && !settings.reduceMotion && !settings.performancePauses(com.prism.music.data.prefs.PerformancePart.VISUALIZER)) {
-            com.prism.music.custom.MoodEffectOverlayLayer(
-                song = song,
-                lyricsLines = lyricsState.lines,
-                isPlaying = isPlaying,
-                visible = !covered && (!collapsePastHalf || moodOnLyrics),
-                inkLight = inkLight,
-                reduceMotion = settings.reduceMotion,
-                visibility = { if (wide) 1f else (1f - moodPanelHide).coerceIn(0f, 1f) * moodLyricsScale },
-                lyricsLoading = lyricsState.loading,
-                accentColor = reactiveAccent,
-                albumColors = listOf(reactiveAlbumColors.c0, reactiveAlbumColors.c1, reactiveAlbumColors.c2),
-                coverCenterYFraction = if (wide) 0.42f else 0.35f,
-                bassSpeedMultiplier = com.prism.music.custom.CustomSettings.bassStarSpeedMultiplier(bassStarSpeedLevel),
-                bassWeightProvider = {
-                    val st = reactiveState
-                    if (st == null || canvasBehind || videoBehind || (moodOnLyrics && !wide)) 0f
-                    else when (vizStyle) {
-                        com.prism.music.data.prefs.VisualizerStyle.BASS -> st.smoothPresence()
-                        com.prism.music.data.prefs.VisualizerStyle.AUTO ->
-                            maxOf(st.smoothSceneBlend(), st.smoothClimaxFusion()) * st.smoothPresence()
-                        else -> 0f
-                    }
-                },
-                bassBounceProvider = { reactiveState?.bassBounce ?: 0f },
-                kickImpulseProvider = { reactiveState?.kickImpulse ?: 0f },
-                rmsProvider = { reactiveState?.takeIf { mainHandlesAudio }?.let { maxOf(it.bassRmsSmooth, it.melodyHaloRms) } ?: auxVocalState?.rmsEnergy ?: 0f },
-                midHighProvider = { reactiveState?.takeIf { mainHandlesAudio }?.frame?.midHighEnergy ?: auxVocalState?.vocalEnergy ?: 0f },
-            )
-        }
         // Settings → Player → Background → "Animated cover fills the player" (1.7.4): the clip plays behind everything,
         // darkened under the type, and the cover itself shows the still picture (one clip playing, not two).
         if (canvasBehind) canvas?.takeIf { !collapsePastHalf }?.let { clip ->
@@ -1111,6 +1070,50 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
             inkLight = inkLight,
             visibility = { if (wide) 1f else (1f - fullBlur).coerceIn(0f, 1f) * (1f - 2f * p()).coerceIn(0f, 1f) },
         )
+        }
+        // 곡 분위기·가사 키워드 자동 매칭 이펙트 (hazeSource 외부에 배치하여 매 프레임 리퀴드 글래스 재캡처·블러 부하 원천 차단)
+        val moodPanelHide by animateFloatAsState(
+            if (queueOpen || statsOpen) 1f else 0f,
+            tween(360, easing = FastOutSlowInEasing),
+            label = "moodPanelHide",
+        )
+        val moodLyricsScale by animateFloatAsState(
+            if (moodOnLyrics && !wide) 0.90f else 1f,
+            tween(360, easing = FastOutSlowInEasing),
+            label = "moodLyricsScale",
+        )
+        val moodAlbumColors = remember(reactiveAlbumColors) {
+            listOf(reactiveAlbumColors.c0, reactiveAlbumColors.c1, reactiveAlbumColors.c2)
+        }
+        if (!inkLight && !videoBehind && !settings.reduceMotion && !settings.performancePauses(com.prism.music.data.prefs.PerformancePart.VISUALIZER)) {
+            com.prism.music.custom.MoodEffectOverlayLayer(
+                song = song,
+                lyricsLines = lyricsState.lines,
+                isPlaying = isPlaying,
+                visible = !covered && (!collapsePastHalf || moodOnLyrics),
+                inkLight = inkLight,
+                reduceMotion = settings.reduceMotion,
+                visibility = { if (wide) 1f else (1f - moodPanelHide).coerceIn(0f, 1f) * moodLyricsScale },
+                lyricsLoading = lyricsState.loading,
+                accentColor = reactiveAccent,
+                albumColors = moodAlbumColors,
+                coverCenterYFraction = if (wide) 0.42f else 0.35f,
+                bassSpeedMultiplier = com.prism.music.custom.CustomSettings.bassStarSpeedMultiplier(bassStarSpeedLevel),
+                bassWeightProvider = {
+                    val st = reactiveState
+                    if (st == null || canvasBehind || videoBehind || (moodOnLyrics && !wide)) 0f
+                    else when (vizStyle) {
+                        com.prism.music.data.prefs.VisualizerStyle.BASS -> st.smoothPresence()
+                        com.prism.music.data.prefs.VisualizerStyle.AUTO ->
+                            maxOf(st.smoothSceneBlend(), st.smoothClimaxFusion()) * st.smoothPresence()
+                        else -> 0f
+                    }
+                },
+                bassBounceProvider = { reactiveState?.bassBounce ?: 0f },
+                kickImpulseProvider = { reactiveState?.kickImpulse ?: 0f },
+                rmsProvider = { reactiveState?.takeIf { mainHandlesAudio }?.let { maxOf(it.bassRmsSmooth, it.melodyHaloRms) } ?: auxVocalState?.rmsEnergy ?: 0f },
+                midHighProvider = { reactiveState?.takeIf { mainHandlesAudio }?.frame?.midHighEnergy ?: auxVocalState?.vocalEnergy ?: 0f },
+            )
         }
 
         val dismissGesture = Modifier.pointerInput(Unit) {
@@ -1794,7 +1797,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                 onMore = { showActions = true },
                             )
                             val hasStripNext = settings.lyrics.onPlayer && com.prism.music.data.prefs.DeckPart.STRIP in settings.player.deck
-                            Spacer(Modifier.height(if (hasStripNext) stripTopGapDp.coerceAtLeast(4.dp) else if (tightDeck) 8.dp else 12.dp))
+                            Spacer(Modifier.height(if (hasStripNext) stripTopGapDp.coerceAtLeast(6.dp) else if (tightDeck) 8.dp else 12.dp))
                         }
                         // Minimal: play, and gestures for the rest (the lyrics and queue still have the whole deck).
                         if (layout == com.prism.music.data.prefs.PlayerLayout.MINIMAL && !lyricsOpen && !queueOpen && !statsOpen) {

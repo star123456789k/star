@@ -155,6 +155,17 @@ object CustomLiquidGlass {
                 crystal && !glassTint.isSpecified -> Color.White.copy(alpha = 0.05f)
                 else -> glassTint
             }
+            val chromeMod = if (enabled) {
+                Modifier.liquidGlassChrome(
+                    shape = rounded,
+                    dark = true,
+                    active = active,
+                    pressed = pressed,
+                    accentTint = accentTint,
+                    intensity = scale,
+                    crystal = crystal,
+                )
+            } else Modifier
             CompositionLocalProvider(LocalHazeState provides haze) {
                 GlassSurface(
                     modifier = modifier,
@@ -163,27 +174,10 @@ object CustomLiquidGlass {
                     onMedia = true,
                     elevation = elevation,
                     enhancedOverlay = false,
-                ) {
-                    Box(
-                        Modifier
-                            .matchParentSize()
-                            .then(
-                                if (enabled) {
-                                    Modifier.liquidGlassChrome(
-                                        shape = rounded,
-                                        dark = true,
-                                        active = active,
-                                        pressed = pressed,
-                                        accentTint = accentTint,
-                                        intensity = scale,
-                                        crystal = crystal,
-                                    )
-                                } else Modifier,
-                            ),
-                        contentAlignment = contentAlignment,
-                        content = content,
-                    )
-                }
+                    contentAlignment = contentAlignment,
+                    chromeOverlay = chromeMod,
+                    content = content,
+                )
             }
         } else {
             val bgResolved = if (crystal && !effectiveActive) lerp(fallbackBg, CrystalIce, 0.06f) else fallbackBg
@@ -233,6 +227,17 @@ object CustomLiquidGlass {
         val crystal = isCrystalTone()
         val rounded = shape as? RoundedCornerShape ?: RoundedCornerShape(22.dp)
         val scale = intensityScale().let { if (it <= 0f) 1f else it }
+        val chromeMod = if (enabled) {
+            Modifier.liquidGlassChrome(
+                shape = rounded,
+                dark = dark,
+                active = active,
+                pressed = pressed,
+                accentTint = accentTint,
+                intensity = scale,
+                crystal = crystal,
+            )
+        } else Modifier
         CompositionLocalProvider(LocalHazeState provides haze) {
             GlassSurface(
                 modifier = modifier,
@@ -241,27 +246,10 @@ object CustomLiquidGlass {
                 onMedia = false,
                 elevation = elevation,
                 enhancedOverlay = false,
-            ) {
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .then(
-                            if (enabled) {
-                                Modifier.liquidGlassChrome(
-                                    shape = rounded,
-                                    dark = dark,
-                                    active = active,
-                                    pressed = pressed,
-                                    accentTint = accentTint,
-                                    intensity = scale,
-                                    crystal = crystal,
-                                )
-                            } else Modifier,
-                        ),
-                    contentAlignment = contentAlignment,
-                    content = content,
-                )
-            }
+                contentAlignment = contentAlignment,
+                chromeOverlay = chromeMod,
+                content = content,
+            )
         }
     }
 

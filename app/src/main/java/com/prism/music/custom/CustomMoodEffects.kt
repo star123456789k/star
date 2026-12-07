@@ -1,14 +1,12 @@
 package com.prism.music.custom
 
 import android.content.Context
-import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,7 +17,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -977,6 +974,16 @@ Return pure JSON only:
     }
 }
 
+private class MoodAnimState {
+    var presence: Float = 0f
+    var timeSec: Float = 0f
+    var currentTheme: MoodEffectTheme? = null
+    var prevTheme: MoodEffectTheme? = null
+    var currentAccentActive: Boolean = false
+    var prevAccentActive: Boolean = false
+    var transitionProgress: Float = 1f
+}
+
 /**
  * 재생 화면 배경 위로 42종 곡 분위기 이펙트(가사 없는 곡은 앱 강조 색상 이펙트)를 출력하고,
  * 베이스 모드 활성 시 흰색 다가오는 빛을 대체해 테마별 전용 3D 워프 이펙트를 그리는 컴포저블.
@@ -1036,19 +1043,26 @@ fun MoodEffectOverlayLayer(
             resolvedAccentMode = false
             CustomMoodEffects.setNoLyricsAccentMode(false)
             val targetLang = c.settings.current.lyrics.translateTo
-            val transTitle = runCatching { CustomTitleTranslator.getBestCached(context, song, targetLang) }.getOrNull()
-            val quick = CustomMoodEffects.getCachedAiMatch(context, song.id)
-                ?: CustomMoodEffects.matchByKeywords(context, song, lyricsLines, transTitle)
+            val quick = withContext(Dispatchers.IO) {
+                val transTitle = runCatching { CustomTitleTranslator.getBestCached(context, song, targetLang) }.getOrNull()
+                val match = CustomMoodEffects.getCachedAiMatch(context, song.id)
+                    ?: CustomMoodEffects.matchByKeywords(context, song, lyricsLines, transTitle)
+                if (match != null) {
+                    CustomMoodEffects.recordResolvedMood(context, song, match)
+                }
+                match
+            }
             if (quick != null) {
                 resolvedMatch = quick
-                CustomMoodEffects.recordResolvedMood(context, song, quick)
                 CustomMoodEffects.updateActiveMood(quick)
             }
 
             val ai = CustomMoodEffects.classifyWithAiIfAvailable(context, c.http, song, lyricsLines)
             if (ai != null) {
                 resolvedMatch = ai
-                CustomMoodEffects.recordResolvedMood(context, song, ai)
+                withContext(Dispatchers.IO) {
+                    CustomMoodEffects.recordResolvedMood(context, song, ai)
+                }
                 CustomMoodEffects.updateActiveMood(ai)
             } else if (quick == null) {
                 resolvedMatch = null
@@ -1120,74 +1134,74 @@ fun MoodEffectOverlayLayer(
     val shapePath = remember { Path() }
     val auxPath = remember { Path() }
     val frameTick = remember { mutableLongStateOf(0L) }
-    var presence by remember { mutableFloatStateOf(0f) }
-    var timeSec by remember { mutableFloatStateOf(0f) }
-    var currentTheme by remember { mutableStateOf<MoodEffectTheme?>(null) }
-    var prevTheme by remember { mutableStateOf<MoodEffectTheme?>(null) }
-    var currentAccentActive by remember { mutableStateOf(false) }
-    var prevAccentActive by remember { mutableStateOf(false) }
-    var transitionProgress by remember { mutableFloatStateOf(1f) }
+    val anim = remember { MoodAnimState() }
+    var canvasMounted by remember { mutableStateOf(false) }
 
     LaunchedEffect(activeTheme, resolvedAccentMode) {
-        if (activeTheme != currentTheme || resolvedAccentMode != currentAccentActive) {
-            val hadPrevious = currentTheme != null || currentAccentActive
-            prevTheme = currentTheme
-            prevAccentActive = currentAccentActive
-            currentTheme = activeTheme
-            currentAccentActive = resolvedAccentMode
-            transitionProgress = if (!hadPrevious) 1f else 0f
+        if (activeTheme != anim.currentTheme || resolvedAccentMode != anim.currentAccentActive) {
+            val hadPrevious = anim.currentTheme != null || anim.currentAccentActive
+            anim.prevTheme = anim.currentTheme
+            anim.prevAccentActive = anim.currentAccentActive
+            anim.currentTheme = activeTheme
+            anim.currentAccentActive = resolvedAccentMode
+            anim.transitionProgress = if (!hadPrevious) 1f else 0f
         }
     }
 
-    val hasEffect = currentTheme != null || prevTheme != null || currentAccentActive || prevAccentActive
-    val activeAnim = visible && lifecycleStarted && (isPlaying || presence > 0.005f) && hasEffect
-    val view = LocalView.current
-    DisposableEffect(activeAnim && isPlaying) {
-        if (activeAnim && isPlaying && Build.VERSION.SDK_INT >= 35) {
-            val before = view.requestedFrameRate
-            view.requestedFrameRate = 120f
-            onDispose { view.requestedFrameRate = before }
-        } else {
-            onDispose { }
-        }
-    }
+    val hasEffect = activeTheme != null || resolvedAccentMode || anim.currentTheme != null || anim.prevTheme != null || anim.currentAccentActive || anim.prevAccentActive
+    val activeAnim = visible && lifecycleStarted && (isPlaying || canvasMounted) && hasEffect
 
-    LaunchedEffect(activeAnim, isPlaying, currentTheme, resolvedAccentMode, bassSpeedMultiplier) {
+    LaunchedEffect(activeAnim, isPlaying, activeTheme, resolvedAccentMode, bassSpeedMultiplier) {
         if (!activeAnim) {
             CustomMoodEffects.activeVisualPresence = 0f
+            anim.presence = 0f
+            canvasMounted = false
             return@LaunchedEffect
         }
+        if (!canvasMounted) canvasMounted = true
         var lastNanos = -1L
+        var lastEmitNanos = -1L
+        var accumDt = 0f
         while (true) {
             var keepRunning = true
             withFrameNanos { nowNanos ->
-                val dt = if (lastNanos < 0L) 0.016f else ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                val rawDt = if (lastNanos < 0L) 0.016f else ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 lastNanos = nowNanos
+                accumDt += rawDt
 
-                val wantOn = isPlaying && (currentTheme != null || currentAccentActive) && visible
-                presence = if (wantOn) {
-                    (presence + dt / 0.65f).coerceAtMost(1f)
+                // 60fps 상한 제한 (고주사율 디스플레이에서도 매 8ms 과도한 드로우 방지)
+                if (lastEmitNanos >= 0L && (nowNanos - lastEmitNanos) < 15_500_000L) {
+                    return@withFrameNanos
+                }
+                val dt = accumDt.coerceIn(0.001f, 0.05f)
+                accumDt = 0f
+                lastEmitNanos = nowNanos
+
+                val wantOn = isPlaying && (anim.currentTheme != null || anim.currentAccentActive) && visible
+                anim.presence = if (wantOn) {
+                    (anim.presence + dt / 0.65f).coerceAtMost(1f)
                 } else {
-                    (presence - dt / 0.85f).coerceAtLeast(0f)
+                    (anim.presence - dt / 0.85f).coerceAtLeast(0f)
                 }
 
-                if (transitionProgress < 1f) {
-                    transitionProgress = (transitionProgress + dt / 1.10f).coerceAtMost(1f)
-                    if (transitionProgress >= 1f) {
-                        prevTheme = null
-                        prevAccentActive = false
+                if (anim.transitionProgress < 1f) {
+                    anim.transitionProgress = (anim.transitionProgress + dt / 1.10f).coerceAtMost(1f)
+                    if (anim.transitionProgress >= 1f) {
+                        anim.prevTheme = null
+                        anim.prevAccentActive = false
                     }
                 }
 
-                val pEase = presence * presence * (3f - 2f * presence)
-                CustomMoodEffects.activeVisualPresence = if (currentTheme != null || currentAccentActive) pEase else 0f
+                val pEase = anim.presence * anim.presence * (3f - 2f * anim.presence)
+                CustomMoodEffects.activeVisualPresence = if (anim.currentTheme != null || anim.currentAccentActive) pEase else 0f
 
-                if (presence <= 0.002f && !wantOn) {
+                if (anim.presence <= 0.002f && !wantOn) {
                     CustomMoodEffects.activeVisualPresence = 0f
+                    canvasMounted = false
                     keepRunning = false
                 } else {
-                    timeSec += dt
-                    val activeT = currentTheme ?: prevTheme
+                    anim.timeSec += dt
+                    val activeT = anim.currentTheme ?: anim.prevTheme
                     stepMoodParticles(particles, dt, activeT)
                     val bw = bassWeightProvider()
                     if (bw > 0.005f) {
@@ -1200,7 +1214,7 @@ fun MoodEffectOverlayLayer(
         }
     }
 
-    if (presence <= 0.004f && !activeAnim) return
+    if (!canvasMounted && !activeAnim) return
 
     val intensityMul = when (intensityLevel) {
         0 -> 0.58f
@@ -1213,14 +1227,16 @@ fun MoodEffectOverlayLayer(
     Canvas(modifier.fillMaxSize()) {
         @Suppress("UNUSED_VARIABLE")
         val tick = frameTick.longValue
-        val pEase = presence * presence * (3f - 2f * presence)
+        val pEase = anim.presence * anim.presence * (3f - 2f * anim.presence)
         val vis = (visibility().coerceIn(0f, 1f) * pEase * intensityMul).coerceIn(0f, 1.45f)
         if (vis <= 0.006f) return@Canvas
 
-        val t = timeSec
-        val pT = transitionProgress.coerceIn(0f, 1f)
-        val oldT = prevTheme
-        val newT = currentTheme
+        val t = anim.timeSec
+        val pT = anim.transitionProgress.coerceIn(0f, 1f)
+        val oldT = anim.prevTheme
+        val newT = anim.currentTheme
+        val prevAcc = anim.prevAccentActive
+        val currAcc = anim.currentAccentActive
 
         val bw = bassWeightProvider().coerceIn(0f, 1f)
         val bb = bassBounceProvider().coerceIn(0f, 1.5f)
@@ -1233,7 +1249,7 @@ fun MoodEffectOverlayLayer(
         // 베이스 모드에서는 일반 파티클을 살짝 낮추고 테마 전용 3D 원근 워프가 주인공이 되도록 균형 조절
         val ambientFactor = if (bw > 0.1f) (1f - bw * 0.42f).coerceIn(0.45f, 1f) else 1f
 
-        if (pT < 0.99f && (oldT != null || prevAccentActive)) {
+        if (pT < 0.99f && (oldT != null || prevAcc)) {
             val ov = vis * (1f - pT)
             if (oldT != null) {
                 drawMoodAmbientTheme(oldT, particles, shapePath, auxPath, t, ov * ambientFactor, bb, rms, mh, accentColor, glassOptics, crystalBoost)
@@ -1256,7 +1272,7 @@ fun MoodEffectOverlayLayer(
             if (bw > 0.01f) {
                 drawMoodBassWarpTheme(newT, warpParticles, shapePath, t, nv, bw, bb, ki, bassSpeedMultiplier, ox, oy, accentColor)
             }
-        } else if (currentAccentActive) {
+        } else if (currAcc) {
             val nv = vis * pT
             val cA = accentColor
             val cB = albumColors.getOrNull(1) ?: lerp(accentColor, Color.White, 0.25f)

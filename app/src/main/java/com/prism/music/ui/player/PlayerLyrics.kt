@@ -31,6 +31,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
@@ -39,6 +40,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -117,12 +119,14 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.prism.music.custom.CustomLiquidGlass.liquidGlassPress
 import com.prism.music.data.lyrics.LyricLine
 import com.prism.music.data.lyrics.Lyrics
 import com.prism.music.data.lyrics.LyricsRepository
 import com.prism.music.data.model.Song
 import com.prism.music.data.prefs.LyricsSource
 import com.prism.music.ui.theme.LocalContainer
+import com.prism.music.ui.theme.rememberHaptics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -546,7 +550,7 @@ fun CurrentLyricStrip(
     val density = androidx.compose.ui.platform.LocalDensity.current
     val origHeight = with(density) { baseLineHeight.toDp() }
     val transHeight = if (stripTranslationEnabled) with(density) { transLineHeight.toDp() } + 2.dp else 0.dp
-    val fixedStripHeight = origHeight + transHeight + 10.dp
+    val fixedStripHeight = origHeight + transHeight + 22.dp
     val place = if (centered) Alignment.Center else Alignment.CenterStart
     BoxWithConstraints(
         Modifier
@@ -577,7 +581,7 @@ fun CurrentLyricStrip(
                 val rtl = !instrumental && isRtl(text)
                 val stripStyle = baseStyle.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content).withLyricsFont()
                 val sideIconsDp = if (centered) (if (instrumental) 44.dp else 40.dp) else (if (instrumental) 42.dp else 20.dp)
-                val textMaxWidthPx = with(density) { (stripWidth - sideIconsDp - 8.dp).coerceAtLeast(80.dp).toPx().toInt() }
+                val textMaxWidthPx = with(density) { (stripWidth - 28.dp - sideIconsDp - 8.dp).coerceAtLeast(80.dp).toPx().toInt() }
                 StripRow(onClick, note = instrumental, rtl = rtl, centered = centered) {
                     AnimatedContent(
                         index to text,
@@ -684,14 +688,42 @@ fun CurrentLyricStrip(
             state.unavailable -> {
                 var visible by remember(state.song.id) { mutableStateOf(true) }
                 LaunchedEffect(state.song.id) { delay(4000); visible = false }
-                val a by animateFloatAsState(if (visible) 0.55f else 0f, tween(900), label = "na")
-                Text(tr(R.string.lyrics_not_available), style = baseStyle, color = Color.White, maxLines = 1, textAlign = if (centered) TextAlign.Center else null,
-                    modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = a })
+                val a by animateFloatAsState(if (visible) 1f else 0f, tween(900), label = "na")
+                com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight().graphicsLayer { alpha = a },
+                    shape = RoundedCornerShape(18.dp),
+                    elevation = 6.dp,
+                    fallbackBg = Color.White.copy(alpha = 0.11f),
+                    fallbackBorder = Color.White.copy(alpha = 0.16f),
+                    contentAlignment = if (centered) Alignment.Center else Alignment.CenterStart,
+                ) {
+                    Text(
+                        tr(R.string.lyrics_not_available),
+                        style = baseStyle,
+                        color = Color.White.copy(alpha = 0.65f),
+                        maxLines = 1,
+                        textAlign = if (centered) TextAlign.Center else null,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                    )
+                }
             }
-            else -> Text(
-                tr(R.string.looking_for_lyrics), style = baseStyle, color = Color.White.copy(alpha = 0.55f), maxLines = 1, textAlign = if (centered) TextAlign.Center else null,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            else -> com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+                modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                shape = RoundedCornerShape(18.dp),
+                elevation = 6.dp,
+                fallbackBg = Color.White.copy(alpha = 0.11f),
+                fallbackBorder = Color.White.copy(alpha = 0.16f),
+                contentAlignment = if (centered) Alignment.Center else Alignment.CenterStart,
+            ) {
+                Text(
+                    tr(R.string.looking_for_lyrics),
+                    style = baseStyle,
+                    color = Color.White.copy(alpha = 0.65f),
+                    maxLines = 1,
+                    textAlign = if (centered) TextAlign.Center else null,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
         }
     }
 }
@@ -927,26 +959,47 @@ fun FullscreenVideoLyricsOverlay(
 
 @Composable
 private fun StripRow(onClick: () -> Unit, note: Boolean, rtl: Boolean = false, centered: Boolean = false, content: @Composable () -> Unit) {
-    // The strip follows the line's own direction, not the phone's: a right-to-left line starts at the right and
-    // its arrow (mirrored) follows it on the left.
-    CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(vertical = 4.dp),
-            horizontalArrangement = if (centered) Arrangement.Center else Arrangement.Start,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Centered, the words sit in the middle on their own (#164: the arrow after them pushed them left): the side
-            // with less beside the words gets the difference as empty room.
-            val before = if (note) STRIP_NOTE else 0.dp
-            if (centered && STRIP_ARROW > before) Spacer(Modifier.width(STRIP_ARROW - before))
-            if (note) {
-                Icon(PrismIcons.Song, null, tint = Color.White, modifier = Modifier.size(16.dp))
+    val haptics = rememberHaptics()
+    val interaction = remember { MutableInteractionSource() }
+    val isPressed by interaction.collectIsPressedAsState()
+    val shape = RoundedCornerShape(18.dp)
+    com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxHeight()
+            .liquidGlassPress(interaction, scaleDown = 0.985f)
+            .clickable(interaction, indication = null, onClickLabel = tr(R.string.open_lyrics)) {
+                haptics.click()
+                onClick()
+            },
+        shape = shape,
+        pressed = isPressed,
+        elevation = 6.dp,
+        fallbackBg = Color.White.copy(alpha = 0.11f),
+        fallbackBorder = Color.White.copy(alpha = 0.16f),
+        contentAlignment = if (centered) Alignment.Center else Alignment.CenterStart,
+    ) {
+        // The strip follows the line's own direction, not the phone's: a right-to-left line starts at the right and
+        // its arrow (mirrored) follows it on the left.
+        CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                horizontalArrangement = if (centered) Arrangement.Center else Arrangement.Start,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Centered, the words sit in the middle on their own (#164: the arrow after them pushed them left): the side
+                // with less beside the words gets the difference as empty room.
+                val before = if (note) STRIP_NOTE else 0.dp
+                if (centered && STRIP_ARROW > before) Spacer(Modifier.width(STRIP_ARROW - before))
+                if (note) {
+                    Icon(PrismIcons.Song, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                }
+                Box(Modifier.weight(1f, fill = false)) { content() }
                 Spacer(Modifier.width(6.dp))
+                Icon(PrismIcons.ChevronRight, null, tint = Color.White.copy(alpha = 0.62f), modifier = Modifier.size(14.dp))
+                if (centered && before > STRIP_ARROW) Spacer(Modifier.width(before - STRIP_ARROW))
             }
-            Box(Modifier.weight(1f, fill = false)) { content() }
-            Spacer(Modifier.width(6.dp))
-            Icon(PrismIcons.ChevronRight, null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(14.dp))
-            if (centered && before > STRIP_ARROW) Spacer(Modifier.width(before - STRIP_ARROW))
         }
     }
 }
