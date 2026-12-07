@@ -402,30 +402,66 @@ object CustomMoodEffects {
     fun hasActualLyrics(lines: List<LyricLine>): Boolean = cleanLyricTexts(lines).isNotEmpty()
 
     fun getCachedAiMatch(context: Context, songId: String): MoodMatchResult? {
-        val config = AiTranslationConfigStore.getConfig(context)
+        val appCtx = context.applicationContext
+        val config = AiTranslationConfigStore.getConfig(appCtx)
         val key = cacheKey(songId, config)
         synchronized(memCache) { memCache[key]?.let { return it } }
-        val file = File(cacheDir(context), "$key.json")
-        if (!file.exists()) return null
-        return runCatching {
-            val obj = JSONObject(file.readText(Charsets.UTF_8))
-            val theme = MoodEffectTheme.fromKey(obj.optString("theme")) ?: return@runCatching null
-            val keyword = obj.optString("keyword", theme.label).trim().ifBlank { theme.label }
-            val reason = obj.optString("reason", "").trim()
-            val res = MoodMatchResult(theme = theme, keyword = keyword, source = "AI 분석", reason = reason)
+        val dir = cacheDir(appCtx)
+        val exactFile = File(dir, "$key.json")
+        if (exactFile.exists()) {
+            parseAiCacheFile(exactFile)?.let { res ->
+                synchronized(memCache) { memCache[key] = res }
+                return res
+            }
+        }
+        // 모델/프로바이더 변경 후에도 같은 곡의 기존 AI 분석 캐시 파일을 재사용
+        val prefix = "${CACHE_VERSION}_${md5(songId)}_"
+        val altFiles = dir.listFiles { f -> f.isFile && f.name.startsWith(prefix) && f.name.endsWith(".json") }
+            ?.sortedByDescending { it.lastModified() }
+            .orEmpty()
+        for (f in altFiles) {
+            parseAiCacheFile(f)?.let { res ->
+                synchronized(memCache) { memCache[key] = res }
+                return res
+            }
+        }
+        // 백업 복원 직후 등 resolvedIndex에만 남아있는 AI 판별 결과 폴백
+        ensureIndexLoaded(appCtx)
+        val indexed = synchronized(indexLock) { resolvedIndex[songId] }
+        if (indexed != null && indexed.source.contains("AI", ignoreCase = true)) {
+            val res = MoodMatchResult(
+                theme = indexed.theme,
+                keyword = indexed.keyword.ifBlank { indexed.theme.label },
+                source = indexed.source,
+                reason = "",
+            )
             synchronized(memCache) { memCache[key] = res }
-            res
-        }.getOrNull()
+            return res
+        }
+        return null
     }
+
+    private fun parseAiCacheFile(file: File): MoodMatchResult? = runCatching {
+        val obj = JSONObject(file.readText(Charsets.UTF_8))
+        val theme = MoodEffectTheme.fromKey(obj.optString("theme")) ?: return@runCatching null
+        val keyword = obj.optString("keyword", theme.label).trim().ifBlank { theme.label }
+        val reason = obj.optString("reason", "").trim()
+        MoodMatchResult(theme = theme, keyword = keyword, source = "AI 분석", reason = reason)
+    }.getOrNull()
 
     private fun saveAiMatch(context: Context, key: String, song: Song, result: MoodMatchResult) {
         synchronized(memCache) { memCache[key] = result }
+        val shown = SongVersions.shownOf(song)
         runCatching {
             val obj = JSONObject().apply {
                 put("songId", song.id)
                 put("theme", result.theme.name)
                 put("keyword", result.keyword)
                 put("reason", result.reason)
+                put("title", shown.title)
+                put("artistText", shown.artistText)
+                put("thumbnail", shown.thumbnail ?: song.thumbnail ?: "")
+                put("durationSec", song.durationSec)
                 put("savedAt", System.currentTimeMillis())
             }
             File(cacheDir(context), "$key.json").writeText(obj.toString(), Charsets.UTF_8)
@@ -488,8 +524,32 @@ object CustomMoodEffects {
 
     fun flushToDisk(context: Context) {
         val appCtx = context.applicationContext
+        ensureIndexLoaded(appCtx)
+        val dir = cacheDir(appCtx)
+        val files = dir.listFiles { f -> f.isFile && f.name.startsWith("${CACHE_VERSION}_") && f.name.endsWith(".json") }
         synchronized(indexLock) {
-            if (!indexLoaded) return
+            // 아직 resolvedIndex에 반영되지 않았더라도 자체 메타데이터를 지닌 v3_*.json 항목을 함께 병합해 백업 보장
+            files?.forEach { f ->
+                runCatching {
+                    val obj = JSONObject(f.readText(Charsets.UTF_8))
+                    val songId = obj.optString("songId").trim()
+                    val title = obj.optString("title").trim()
+                    val theme = MoodEffectTheme.fromKey(obj.optString("theme")) ?: return@runCatching
+                    if (songId.isNotBlank() && songId !in resolvedIndex && title.isNotBlank()) {
+                        resolvedIndex[songId] = MoodCollectionEntry(
+                            songId = songId,
+                            theme = theme,
+                            title = title,
+                            artistText = obj.optString("artistText"),
+                            thumbnail = obj.optString("thumbnail").takeIf { it.isNotBlank() },
+                            durationSec = obj.optInt("durationSec", 0),
+                            keyword = obj.optString("keyword", theme.label).trim().ifBlank { theme.label },
+                            source = "AI 분석",
+                            updatedAt = obj.optLong("savedAt", f.lastModified()),
+                        )
+                    }
+                }
+            }
             writeIndexLocked(appCtx)
         }
     }
@@ -593,7 +653,16 @@ object CustomMoodEffects {
             return@withContext
         }
 
-        data class CachedDiskMood(val songId: String?, val theme: MoodEffectTheme, val keyword: String, val savedAt: Long)
+        data class CachedDiskMood(
+            val songId: String?,
+            val theme: MoodEffectTheme,
+            val keyword: String,
+            val savedAt: Long,
+            val title: String?,
+            val artistText: String,
+            val thumbnail: String?,
+            val durationSec: Int,
+        )
         val byMd5 = HashMap<String, CachedDiskMood>(files.size)
         for (f in files) {
             val parts = f.nameWithoutExtension.split('_')
@@ -604,9 +673,13 @@ object CustomMoodEffects {
                 val keyword = obj.optString("keyword", theme.label).trim().ifBlank { theme.label }
                 val savedAt = obj.optLong("savedAt", f.lastModified())
                 val songId = obj.optString("songId").trim().takeIf { it.isNotBlank() }
+                val title = obj.optString("title").trim().takeIf { it.isNotBlank() }
+                val artistText = obj.optString("artistText")
+                val thumbnail = obj.optString("thumbnail").trim().takeIf { it.isNotBlank() }
+                val durationSec = obj.optInt("durationSec", 0)
                 val prev = byMd5[hash]
                 if (prev == null || savedAt > prev.savedAt) {
-                    byMd5[hash] = CachedDiskMood(songId, theme, keyword, savedAt)
+                    byMd5[hash] = CachedDiskMood(songId, theme, keyword, savedAt, title, artistText, thumbnail, durationSec)
                 }
             }
         }
@@ -635,6 +708,19 @@ object CustomMoodEffects {
                             artistText = shown.artistText,
                             thumbnail = shown.thumbnail ?: song.thumbnail,
                             durationSec = song.durationSec,
+                            keyword = cached.keyword,
+                            source = "AI 분석",
+                            updatedAt = cached.savedAt,
+                        )
+                        added = true
+                    } else if (!cached.title.isNullOrBlank()) {
+                        resolvedIndex[directId] = MoodCollectionEntry(
+                            songId = directId,
+                            theme = cached.theme,
+                            title = cached.title,
+                            artistText = cached.artistText,
+                            thumbnail = cached.thumbnail,
+                            durationSec = cached.durationSec,
                             keyword = cached.keyword,
                             source = "AI 분석",
                             updatedAt = cached.savedAt,

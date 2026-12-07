@@ -1,13 +1,19 @@
 package com.prism.music.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -17,6 +23,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
@@ -30,8 +37,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
@@ -42,6 +51,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.prism.music.custom.CustomLiquidGlass
 import com.prism.music.ui.theme.LocalIsDark
 import com.prism.music.ui.theme.PrismTokens
 
@@ -83,13 +93,32 @@ fun PrismButton(
 ) {
     if (classic()) { Button(onClick, modifier, enabled, contentPadding = contentPadding, content = content); return }
     val s = MaterialTheme.colorScheme
+    val glassOn = CustomLiquidGlass.isEnabled()
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val dark = LocalIsDark.current
+    val btnMod = if (glassOn) {
+        with(CustomLiquidGlass) { modifier.liquidGlassPress(interactionSource, enabled = enabled, scaleDown = 0.96f) }
+    } else {
+        modifier
+    }
     Button(
-        onClick, modifier.heightIn(min = 46.dp), enabled, shape,
+        onClick,
+        btnMod.heightIn(min = 46.dp),
+        enabled,
+        shape,
         colors = ButtonDefaults.buttonColors(
             containerColor = s.onSurface, contentColor = s.surface,
             disabledContainerColor = s.onSurface.copy(alpha = 0.12f), disabledContentColor = s.onSurface.copy(alpha = 0.38f),
         ),
-        elevation = null, contentPadding = contentPadding, content = content,
+        border = if (glassOn && enabled) BorderStroke(
+            0.85.dp,
+            CustomLiquidGlass.specularRimBrush(dark = dark, active = pressed, intensity = CustomLiquidGlass.intensityScale() * 0.72f),
+        ) else null,
+        elevation = null,
+        interactionSource = interactionSource,
+        contentPadding = contentPadding,
+        content = content,
     )
 }
 
@@ -105,11 +134,32 @@ fun PrismOutlinedButton(
 ) {
     if (classic()) { OutlinedButton(onClick, modifier, enabled, contentPadding = contentPadding, content = content); return }
     val s = MaterialTheme.colorScheme
+    val glassOn = CustomLiquidGlass.isEnabled()
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val dark = LocalIsDark.current
+    val btnMod = if (glassOn) {
+        with(CustomLiquidGlass) { modifier.liquidGlassPress(interactionSource, enabled = enabled, scaleDown = 0.96f) }
+    } else {
+        modifier
+    }
     OutlinedButton(
-        onClick, modifier.heightIn(min = 46.dp), enabled, shape,
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = glassFill(1.3f), contentColor = s.onSurface, disabledContentColor = s.onSurface.copy(alpha = 0.38f)),
-        border = BorderStroke(1.dp, glassEdge()),
-        contentPadding = contentPadding, content = content,
+        onClick,
+        btnMod.heightIn(min = 46.dp),
+        enabled,
+        shape,
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = glassFill(if (glassOn) 1.45f else 1.3f),
+            contentColor = s.onSurface,
+            disabledContentColor = s.onSurface.copy(alpha = 0.38f),
+        ),
+        border = BorderStroke(
+            if (glassOn) 0.95.dp else 1.dp,
+            if (glassOn) CustomLiquidGlass.specularRimBrush(dark = dark, active = pressed, intensity = CustomLiquidGlass.intensityScale()) else glassEdge(),
+        ),
+        interactionSource = interactionSource,
+        contentPadding = contentPadding,
+        content = content,
     )
 }
 
@@ -125,13 +175,32 @@ fun PrismFilledTonalButton(
 ) {
     if (classic()) { FilledTonalButton(onClick, modifier, enabled, contentPadding = contentPadding, content = content); return }
     val s = MaterialTheme.colorScheme
+    val glassOn = CustomLiquidGlass.isEnabled()
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val dark = LocalIsDark.current
+    val btnMod = if (glassOn) {
+        with(CustomLiquidGlass) { modifier.liquidGlassPress(interactionSource, enabled = enabled, scaleDown = 0.96f) }
+    } else {
+        modifier
+    }
     FilledTonalButton(
-        onClick, modifier.heightIn(min = 46.dp), enabled, shape,
+        onClick,
+        btnMod.heightIn(min = 46.dp),
+        enabled,
+        shape,
         colors = ButtonDefaults.filledTonalButtonColors(
             containerColor = glassFill(2f), contentColor = s.onSurface,
             disabledContainerColor = glassFill(0.8f), disabledContentColor = s.onSurface.copy(alpha = 0.38f),
         ),
-        elevation = null, contentPadding = contentPadding, content = content,
+        border = if (glassOn && enabled) BorderStroke(
+            0.85.dp,
+            CustomLiquidGlass.specularRimBrush(dark = dark, active = pressed, intensity = CustomLiquidGlass.intensityScale() * 0.78f),
+        ) else null,
+        elevation = null,
+        interactionSource = interactionSource,
+        contentPadding = contentPadding,
+        content = content,
     )
 }
 
@@ -207,6 +276,13 @@ fun PrismSwitch(
     if (classic()) { androidx.compose.material3.Switch(checked, onCheckedChange, modifier, enabled = enabled); return }
     val s = MaterialTheme.colorScheme
     val dim = if (enabled) 1f else 0.4f
+    val glassOn = CustomLiquidGlass.isEnabled()
+    val glassScale = CustomLiquidGlass.intensityScale()
+    val dark = LocalIsDark.current
+    val switchInteraction = remember { MutableInteractionSource() }
+    val switchPressed by switchInteraction.collectIsPressedAsState()
+    val reduceMotion = com.prism.music.ui.theme.LocalAppSettings.current.reduceMotion
+    val stretchActive = glassOn && switchPressed && enabled && !reduceMotion
     val lit by animateFloatAsState(if (checked) 1f else 0f, tween(PrismTokens.Motion.STANDARD), label = "lit")
     // White light: the accent's track with its own ink for the knob (or, with a white accent, an ink track and the
     // page's color for the knob), so it still reads.
@@ -217,13 +293,22 @@ fun PrismSwitch(
         if (checked) (if (white) (if (accent) s.onPrimary else s.surface) else Color.White) else s.onSurface.copy(alpha = 0.6f),
         tween(PrismTokens.Motion.QUICK), label = "knob",
     )
-    val x by animateDpAsState(if (checked) 19.dp else 3.dp, tween(PrismTokens.Motion.STANDARD), label = "x")
+    val knobWidth by animateDpAsState(
+        if (stretchActive) 25.dp else 20.dp,
+        if (reduceMotion) snap() else spring(dampingRatio = 0.68f, stiffness = 460f),
+        label = "knobW",
+    )
+    val x by animateDpAsState(
+        if (checked) (if (stretchActive) 16.dp else 19.dp) else 3.dp,
+        if (glassOn && !reduceMotion) spring(dampingRatio = 0.72f, stiffness = 440f) else tween(PrismTokens.Motion.STANDARD),
+        label = "x",
+    )
     val off = glassFill(2.2f)
-    val offInk = switchOffInk(LocalIsDark.current, LocalFrosted.current, s.onSurface)
+    val offInk = switchOffInk(dark, LocalFrosted.current, s.onSurface)
     Box(
         modifier.then(
             if (onCheckedChange != null) Modifier.minimumInteractiveComponentSize()
-                .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+                .toggleable(checked, interactionSource = switchInteraction, indication = null, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
             else Modifier
         ),
         contentAlignment = Alignment.Center,
@@ -233,11 +318,24 @@ fun PrismSwitch(
                 .background(off, CircleShape)
                 .then(if (offInk != null) Modifier.background(offInk.first, CircleShape) else Modifier)
                 .then(if (white) Modifier.background(track.copy(alpha = lit * dim), CircleShape) else Modifier.background(PrismTokens.spectrum, CircleShape, alpha = lit * dim))
+                .then(if (glassOn) Modifier.background(CustomLiquidGlass.topMeniscusBrush(dark = dark, active = checked, pressed = switchPressed, intensity = glassScale * 0.75f), CircleShape) else Modifier)
                 .then(if (offInk != null) Modifier.border(1.dp, offInk.second.copy(alpha = offInk.second.alpha * (1f - lit) * dim), CircleShape) else Modifier)
-                .border(1.dp, glassEdge(), CircleShape),
+                .border(
+                    if (glassOn) 0.9.dp else 1.dp,
+                    if (glassOn) CustomLiquidGlass.specularRimBrush(dark = dark, active = checked, intensity = glassScale * 0.88f) else glassEdge(),
+                    CircleShape,
+                ),
             contentAlignment = Alignment.CenterStart,
         ) {
-            Box(Modifier.offset(x = x).size(20.dp).shadow(if (checked) 2.dp else 0.dp, CircleShape).background(knob.copy(alpha = knob.alpha * dim), CircleShape))
+            Box(
+                Modifier.offset(x = x)
+                    .size(width = knobWidth, height = 20.dp)
+                    .shadow(if (checked || stretchActive) 3.dp else 0.dp, CircleShape)
+                    .background(knob.copy(alpha = knob.alpha * dim), CircleShape)
+                    .then(
+                        if (glassOn) Modifier.border(0.75.dp, Color.White.copy(alpha = if (dark) 0.45f else 0.85f), CircleShape) else Modifier,
+                    ),
+            )
         }
     }
 }
@@ -268,15 +366,43 @@ fun PrismSlider(
     }
     val s = MaterialTheme.colorScheme
     val dark = LocalIsDark.current
+    val glassOn = CustomLiquidGlass.isEnabled()
+    val glassScale = CustomLiquidGlass.intensityScale()
+    val reduceMotion = com.prism.music.ui.theme.LocalAppSettings.current.reduceMotion
+    val sliderInteraction = remember { MutableInteractionSource() }
+    val dragged by sliderInteraction.collectIsDraggedAsState()
+    val pressed by sliderInteraction.collectIsPressedAsState()
+    val thumbActive = glassOn && enabled && (dragged || pressed)
+    val thumbW by animateDpAsState(if (thumbActive) 28.dp else 20.dp, if (reduceMotion) snap() else spring(dampingRatio = 0.65f, stiffness = 460f), label = "thumbW")
+    val thumbH by animateDpAsState(if (thumbActive) 22.dp else 20.dp, if (reduceMotion) snap() else spring(dampingRatio = 0.65f, stiffness = 460f), label = "thumbH")
     val track = s.onSurface.copy(alpha = 0.14f)
     val alpha = if (enabled) 1f else 0.4f
     Slider(
         value = value, onValueChange = onValueChange, modifier = modifier, enabled = enabled,
         valueRange = valueRange, steps = steps, onValueChangeFinished = onValueChangeFinished,
+        interactionSource = sliderInteraction,
         thumb = {
+            val thumbFill = if (thumbActive) {
+                Color.White.copy(alpha = if (dark) 0.42f else 0.68f)
+            } else {
+                Color.White.copy(alpha = alpha)
+            }
             Box(
-                Modifier.size(20.dp).shadow(3.dp, CircleShape).background(Color.White.copy(alpha = alpha), CircleShape)
-                    .border(1.dp, s.onSurface.copy(alpha = if (dark) 0f else 0.08f), CircleShape),
+                Modifier.size(width = thumbW, height = thumbH)
+                    .shadow(if (thumbActive) 5.dp else 3.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(thumbFill)
+                    .then(
+                        if (glassOn) Modifier.background(
+                            CustomLiquidGlass.topMeniscusBrush(dark = false, active = thumbActive, pressed = pressed, intensity = glassScale * 0.7f),
+                        ) else Modifier,
+                    )
+                    .border(
+                        if (thumbActive) 1.dp else if (dark) 0.dp else 1.dp,
+                        if (glassOn) CustomLiquidGlass.specularRimBrush(dark = false, active = thumbActive, intensity = glassScale)
+                        else s.onSurface.copy(alpha = if (dark) 0f else 0.08f),
+                        CircleShape,
+                    ),
             )
         },
         track = { state ->
@@ -286,9 +412,22 @@ fun PrismSlider(
                 val y = size.height / 2
                 val w = 4.dp.toPx()
                 drawLine(track, Offset(0f, y), Offset(size.width, y), w, StrokeCap.Round)
-                if (f > 0f) drawLine(
-                    PrismTokens.spectrum(dark, 0f, size.width), Offset(0f, y), Offset(size.width * f, y), w, StrokeCap.Round, alpha = alpha,
-                )
+                if (f > 0f) {
+                    val activeBrush = PrismTokens.spectrum(dark, 0f, size.width)
+                    if (glassOn) {
+                        drawLine(activeBrush, Offset(0f, y), Offset(size.width * f, y), w + 3.dp.toPx(), StrokeCap.Round, alpha = alpha * 0.20f * glassScale)
+                    }
+                    drawLine(activeBrush, Offset(0f, y), Offset(size.width * f, y), w, StrokeCap.Round, alpha = alpha)
+                    if (glassOn) {
+                        drawLine(
+                            Color.White.copy(alpha = (0.36f * glassScale * alpha).coerceIn(0f, 0.45f)),
+                            Offset(0f, y - w * 0.25f),
+                            Offset(size.width * f, y - w * 0.25f),
+                            0.85.dp.toPx(),
+                            StrokeCap.Round,
+                        )
+                    }
+                }
                 if (state.steps > 0) for (i in 0..state.steps + 1) {
                     val tx = size.width * i / (state.steps + 1)
                     if (tx > size.width * f) drawCircle(s.onSurface.copy(alpha = 0.3f), 1.5.dp.toPx(), Offset(tx, y))

@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -36,6 +37,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -61,6 +63,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -69,6 +72,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.prism.music.R
+import com.prism.music.custom.CustomLiquidGlass
+import com.prism.music.custom.LocalExtendedHazeState
 import com.prism.music.tr
 import com.prism.music.ui.LocalNavigator
 import com.prism.music.ui.components.LocalFrosted
@@ -82,6 +87,8 @@ import com.prism.music.ui.components.pageTitleStyle
 import com.prism.music.ui.theme.LocalUi
 import com.prism.music.ui.theme.PrismIcons
 import com.prism.music.ui.theme.PrismTokens
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -272,75 +279,86 @@ fun SettingsPageScaffold(
     var menuOpen by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
     val melts = LocalFrosted.current && LocalPageBackdrop.current != null
+    val settingsGlassOn = CustomLiquidGlass.shouldSampleBackdrop()
+    val settingsHaze = remember(settingsGlassOn) { if (settingsGlassOn) HazeState() else null }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         // On a wide window the page keeps a readable width in the middle.
         val side = 16.dp + ((maxWidth - SUBPAGE_MAX_WIDTH) / 2).coerceAtLeast(0.dp)
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize().testTag(SettingsTags.PAGE_LIST),
-            contentPadding = PaddingValues(start = side, end = side, top = statusTop + BAR, bottom = bottomPadding + 28.dp),
-        ) {
-            item(key = TITLE_KEY) {
-                Text(
-                    title, Modifier.padding(start = 4.dp, end = 4.dp, bottom = 14.dp).testTag(SettingsTags.PAGE_TITLE).semantics { heading() },
-                    style = pageTitleStyle(),
-                )
-            }
-            if (hasPreview) item(key = PREVIEW_KEY) { Spacer(Modifier.height(full + 12.dp)) }
-            if (showJump) item(key = JUMP_KEY) {
-                val chipScroll = rememberScrollState()
-                Row(
-                    Modifier.padding(bottom = 14.dp).fadeEndWhile { chipScroll.canScrollForward }
-                        .horizontalScroll(chipScroll).testTag(SettingsTags.JUMP_CHIPS),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+        CompositionLocalProvider(LocalExtendedHazeState provides null) {
+            Box(Modifier.fillMaxSize().let { m -> if (settingsHaze != null) m.hazeSource(settingsHaze) else m }) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().testTag(SettingsTags.PAGE_LIST),
+                    contentPadding = PaddingValues(start = side, end = side, top = statusTop + BAR, bottom = bottomPadding + 28.dp),
                 ) {
-                    jump.forEach { e ->
-                        val at = entries.indexOf(e)
-                        PrismChip(current.value == at, { goTo(at) }, e.title.orEmpty())
+                    item(key = TITLE_KEY) {
+                        Text(
+                            title, Modifier.padding(start = 4.dp, end = 4.dp, bottom = 14.dp).testTag(SettingsTags.PAGE_TITLE).semantics { heading() },
+                            style = pageTitleStyle(),
+                        )
+                    }
+                    if (hasPreview) item(key = PREVIEW_KEY) { Spacer(Modifier.height(full + 12.dp)) }
+                    if (showJump) item(key = JUMP_KEY) {
+                        val chipScroll = rememberScrollState()
+                        Row(
+                            Modifier.padding(bottom = 14.dp).fadeEndWhile { chipScroll.canScrollForward }
+                                .horizontalScroll(chipScroll).testTag(SettingsTags.JUMP_CHIPS),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            jump.forEach { e ->
+                                val at = entries.indexOf(e)
+                                PrismChip(current.value == at, { goTo(at) }, e.title.orEmpty())
+                            }
+                        }
+                    }
+                    items(entries.size, key = { "entry:" + entries[it].key }) { i ->
+                        val e = entries[i]
+                        Box(Modifier.padding(bottom = 18.dp)) {
+                            if (e.isGroup) SettingsGroup(e.title, info = e.info, highlight = mayGlow && found == i, content = e.content) else e.content()
+                        }
                     }
                 }
-            }
-            items(entries.size, key = { "entry:" + entries[it].key }) { i ->
-                val e = entries[i]
-                Box(Modifier.padding(bottom = 18.dp)) {
-                    if (e.isGroup) SettingsGroup(e.title, info = e.info, highlight = mayGlow && found == i, content = e.content) else e.content()
-                }
+                if (preview != null) PinnedPreview(previewOffset, listState, full, statusTop + BAR, side, pinned, preview)
             }
         }
-        if (melts) TopScrollEdge({ bar }, BAR)
-        if (preview != null) PinnedPreview(previewOffset, listState, full, statusTop + BAR, side, pinned, preview)
-        // On the ambient frost the content melts away under the bar; on a plain page the bar turns solid once scrolled
-        // (fully, while the preview is pinned under it).
-        // (Drawn, not composed: the bar's fade runs while a fling starts, and reading it here recomposed the page on
-        // every one of its frames.)
-        val barColor = scheme.surface
-        Box(
-            Modifier.fillMaxWidth()
-                .drawBehind { if (pinned) drawRect(barColor) else if (!melts) drawRect(barColor.copy(alpha = 0.92f * bar)) }
-                .statusBarsPadding().height(BAR),
-        ) {
-            if (showBack) RoundAction(PrismIcons.ArrowBack, tr(R.string.back), Modifier.align(Alignment.CenterStart).padding(start = 12.dp), glass = true) {
-                if (onBack != null) onBack() else nav?.back()
+        CompositionLocalProvider(LocalExtendedHazeState provides settingsHaze) {
+            if (melts && !pinned) {
+                if (settingsGlassOn) CustomLiquidGlass.TopStatusFeatherScrim({ bar }, statusTop + 36.dp)
+                else TopScrollEdge({ bar }, BAR)
             }
-            // The small title gets all the room the bar's buttons leave (not twice the wider side's).
-            val buttons = (if (onSearch != null) 1 else 0) + (if (reset != null || menu.isNotEmpty()) 1 else 0)
-            BarTitle(
-                title, this@BoxWithConstraints.maxWidth,
-                start = if (showBack) 12.dp + 42.dp + 8.dp else 16.dp,
-                end = if (buttons == 0) 16.dp else 12.dp + 42.dp * buttons + 8.dp * buttons,
-                modifier = Modifier.align(Alignment.CenterStart).graphicsLayer { alpha = bar },
-            )
-            Row(Modifier.align(Alignment.CenterEnd).padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (onSearch != null) RoundAction(PrismIcons.Search, tr(R.string.search_settings), Modifier.testTag(SettingsTags.PAGE_SEARCH), glass = true, onClick = onSearch)
-                if (reset != null || menu.isNotEmpty()) Box {
-                    RoundAction(PrismIcons.More, tr(R.string.more), Modifier.testTag(SettingsTags.PAGE_MORE), glass = true) { menuOpen = true }
-                    DropdownMenu(menuOpen, { menuOpen = false }) {
-                        if (reset != null) DropdownMenuItem(
-                            text = { Text(tr(R.string.reset_this_page)) }, enabled = reset.changes.isNotEmpty(),
-                            onClick = { menuOpen = false; asking = true }, modifier = Modifier.testTag(SettingsTags.RESET_ITEM),
-                        )
-                        menu.forEach { m -> DropdownMenuItem(text = { Text(m.label) }, onClick = { menuOpen = false; m.onClick() }) }
+            // On the ambient frost the content melts away under the bar; on a plain page the bar turns solid once scrolled
+            // (fully, while the preview is pinned under it).
+            // (Drawn, not composed: the bar's fade runs while a fling starts, and reading it here recomposed the page on
+            // every one of its frames.)
+            val barColor = scheme.surface
+            Box(
+                Modifier.fillMaxWidth()
+                    .drawBehind { if (pinned) drawRect(barColor) else if (!melts) drawRect(barColor.copy(alpha = 0.92f * bar)) }
+                    .statusBarsPadding().height(BAR),
+            ) {
+                if (showBack) RoundAction(PrismIcons.ArrowBack, tr(R.string.back), Modifier.align(Alignment.CenterStart).padding(start = 12.dp), glass = true) {
+                    if (onBack != null) onBack() else nav?.back()
+                }
+                // The small title gets all the room the bar's buttons leave (not twice the wider side's).
+                val buttons = (if (onSearch != null) 1 else 0) + (if (reset != null || menu.isNotEmpty()) 1 else 0)
+                BarTitle(
+                    title, this@BoxWithConstraints.maxWidth,
+                    start = if (showBack) 12.dp + 42.dp + 8.dp else 16.dp,
+                    end = if (buttons == 0) 16.dp else 12.dp + 42.dp * buttons + 8.dp * buttons,
+                    modifier = Modifier.align(Alignment.CenterStart).graphicsLayer { alpha = bar },
+                )
+                Row(Modifier.align(Alignment.CenterEnd).padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (onSearch != null) RoundAction(PrismIcons.Search, tr(R.string.search_settings), Modifier.testTag(SettingsTags.PAGE_SEARCH), glass = true, onClick = onSearch)
+                    if (reset != null || menu.isNotEmpty()) Box {
+                        RoundAction(PrismIcons.More, tr(R.string.more), Modifier.testTag(SettingsTags.PAGE_MORE), glass = true) { menuOpen = true }
+                        DropdownMenu(menuOpen, { menuOpen = false }) {
+                            if (reset != null) DropdownMenuItem(
+                                text = { Text(tr(R.string.reset_this_page)) }, enabled = reset.changes.isNotEmpty(),
+                                onClick = { menuOpen = false; asking = true }, modifier = Modifier.testTag(SettingsTags.RESET_ITEM),
+                            )
+                            menu.forEach { m -> DropdownMenuItem(text = { Text(m.label) }, onClick = { menuOpen = false; m.onClick() }) }
+                        }
                     }
                 }
             }
@@ -358,9 +376,11 @@ fun SettingsPageScaffold(
 @Composable
 private fun BarTitle(title: String, barWidth: Dp, start: Dp, end: Dp, modifier: Modifier = Modifier) {
     val style = MaterialTheme.typography.titleMedium
+    val glassOn = CustomLiquidGlass.isEnabled()
+    val pillPad = if (glassOn) 28.dp else 0.dp
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
-    val room = (barWidth - start - end).coerceAtLeast(0.dp)
+    val room = (barWidth - start - end - pillPad).coerceAtLeast(0.dp)
     val size = remember(title, style, density, room) {
         with(density) {
             val roomPx = room.toPx()
@@ -385,7 +405,30 @@ private fun BarTitle(title: String, barWidth: Dp, start: Dp, end: Dp, modifier: 
             layout(constraints.maxWidth, p.height) { p.placeRelative(x, 0) }
         },
     ) {
-        Text(title, Modifier.testTag(SettingsTags.PAGE_BAR_TITLE), style = style, fontSize = size, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        if (glassOn) {
+            val dark = com.prism.music.ui.theme.LocalIsDark.current
+            val scheme = MaterialTheme.colorScheme
+            CustomLiquidGlass.SurfaceGlassBox(
+                shape = RoundedCornerShape(999.dp),
+                baseContainerColor = scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.56f else 0.72f),
+                borderWidth = 0.85.dp,
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    title,
+                    Modifier.padding(horizontal = 14.dp, vertical = 5.dp).testTag(SettingsTags.PAGE_BAR_TITLE),
+                    style = style,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = size,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else {
+            Text(title, Modifier.testTag(SettingsTags.PAGE_BAR_TITLE), style = style, fontSize = size, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 

@@ -191,13 +191,16 @@ fun GlassSurface(
     val dark = LocalIsDark.current
     if (inPage && com.prism.music.ui.components.LocalFrosted.current) {
         val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+        val scale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
         Box(
             modifier
                 .shadow(elevation * 0.5f, shape, ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.22f))
                 .clip(shape)
                 .background(if (tint.isSpecified) tint else if (onMedia) Color.Black.copy(alpha = 0.35f) else com.prism.music.ui.components.frostFill(if (extended) 1.55f else 1.4f))
                 .then(
-                    if (extended && refract) Modifier.border(0.95.dp, com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = dark || onMedia), shape)
+                    if (extended && refract) Modifier
+                        .background(com.prism.music.custom.CustomLiquidGlass.topMeniscusBrush(dark = dark || onMedia, intensity = scale * 0.72f))
+                        .border(0.95.dp, com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = dark || onMedia, intensity = scale), shape)
                     else Modifier.rim(Color.White.copy(alpha = if (dark || onMedia) 0.18f else 0.6f), Color.White.copy(alpha = 0.03f), shape, all = refract),
                 ),
             content = content,

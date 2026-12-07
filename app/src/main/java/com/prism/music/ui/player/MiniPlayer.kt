@@ -14,6 +14,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
@@ -54,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.prism.music.custom.CustomLiquidGlass
 import com.prism.music.data.prefs.MiniPlayerStyle
 import com.prism.music.data.prefs.MiniProgress
 import com.prism.music.data.prefs.PlayerGesture
@@ -247,7 +250,21 @@ fun MiniPlayer(
                 .padding(start = if (style == MiniPlayerStyle.PILL) 6.dp else if (bar) 16.dp else 8.dp, end = if (style == MiniPlayerStyle.PILL) 8.dp else if (bar) 8.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Artwork(com.prism.music.data.PlaylistCovers.artOf(s), with(CoverFlight) { Modifier.size(artSize).miniCover().graphicsLayer { alpha = if (returning) 0f else 1f } }, artShape, size = 226)
+            val glassOn = CustomLiquidGlass.isEnabled()
+            val glassScale = CustomLiquidGlass.intensityScale()
+            val dark = com.prism.music.ui.theme.LocalIsDark.current
+            Artwork(
+                com.prism.music.data.PlaylistCovers.artOf(s),
+                with(CoverFlight) {
+                    Modifier.size(artSize).miniCover()
+                        .graphicsLayer { alpha = if (returning) 0f else 1f }
+                        .let { m ->
+                            if (glassOn) with(CustomLiquidGlass) { m.extendedGlassRim(artShape, dark = dark, width = 0.75.dp) } else m
+                        }
+                },
+                artShape,
+                size = 226,
+            )
             Spacer(Modifier.width(12.dp))
             AnimatedContent(
                 s,
@@ -302,8 +319,23 @@ fun MiniPlayer(
             if (!settings.view.miniPlayButton) {
                 if (!settings.miniSkipButtons) Spacer(Modifier.width(8.dp))
             } else if (style == MiniPlayerStyle.PILL) {
+                val playInteraction = remember { MutableInteractionSource() }
+                val playPressed by playInteraction.collectIsPressedAsState()
+                val pillInteractionMod = if (glassOn) {
+                    with(CustomLiquidGlass) { Modifier.liquidGlassPress(playInteraction, scaleDown = 0.92f) }
+                } else Modifier
+                val pillBorderMod = if (glassOn) {
+                    Modifier
+                        .background(CustomLiquidGlass.topMeniscusBrush(dark = !dark, active = true, pressed = playPressed, intensity = glassScale * 0.75f))
+                        .let { m -> with(CustomLiquidGlass) { m.extendedGlassRim(CircleShape, dark = dark, active = true, width = 0.85.dp) } }
+                } else Modifier
                 Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(scheme.onSurface).clickable { haptics.click(); pc.togglePlay() },
+                    Modifier.size(40.dp)
+                        .then(pillInteractionMod)
+                        .clip(CircleShape)
+                        .background(scheme.onSurface)
+                        .then(pillBorderMod)
+                        .clickable(interactionSource = playInteraction, indication = androidx.compose.foundation.LocalIndication.current) { haptics.click(); pc.togglePlay() },
                     contentAlignment = Alignment.Center,
                 ) { Icon(if (playing) PrismIcons.Pause else PrismIcons.Play, tr(R.string.play_pause), Modifier.size(24.dp), tint = scheme.surface) }
             } else {
@@ -316,13 +348,28 @@ fun MiniPlayer(
             }
         }
         if (settings.miniProgress == MiniProgress.LINE) {
-            Canvas(Modifier.fillMaxWidth().height(2.dp).align(Alignment.BottomCenter).padding(horizontal = if (style == MiniPlayerStyle.PILL) 28.dp else 18.dp)) {
+            val lineGlassOn = CustomLiquidGlass.isEnabled()
+            val lineGlow = (0.20f * CustomLiquidGlass.intensityScale()).coerceIn(0f, 0.28f)
+            Canvas(Modifier.fillMaxWidth().height(if (lineGlassOn) 3.dp else 2.dp).align(Alignment.BottomCenter).padding(horizontal = if (style == MiniPlayerStyle.PILL) 28.dp else 18.dp)) {
                 drawLine(scheme.onSurface.copy(alpha = 0.12f), Offset(0f, 0f), Offset(size.width, 0f), 2.5.dp.toPx(), StrokeCap.Round)
                 // Progress in split light (deeper on light glass).
                 val f = fraction()
-                if (f > 0f) drawLine(
-                    progressBrush ?: com.prism.music.ui.theme.PrismTokens.spectrum(dark, 0f, size.width), Offset(0f, 0f), Offset(size.width * f, 0f), 2.5.dp.toPx(), StrokeCap.Round,
-                )
+                if (f > 0f) {
+                    val activeBrush = progressBrush ?: com.prism.music.ui.theme.PrismTokens.spectrum(dark, 0f, size.width)
+                    if (lineGlassOn && lineGlow > 0.01f) {
+                        drawLine(
+                            activeBrush,
+                            Offset(0f, 0f),
+                            Offset(size.width * f, 0f),
+                            5.5.dp.toPx(),
+                            StrokeCap.Round,
+                            alpha = lineGlow,
+                        )
+                    }
+                    drawLine(
+                        activeBrush, Offset(0f, 0f), Offset(size.width * f, 0f), 2.5.dp.toPx(), StrokeCap.Round,
+                    )
+                }
             }
         }
     }

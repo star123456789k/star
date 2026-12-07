@@ -489,10 +489,18 @@ val LocalPageBackdrop = compositionLocalOf<PageBackdrop?> { null }
  */
 @Composable
 fun Modifier.pane(shape: Shape, fallback: Color = Color.Unspecified): Modifier {
+    val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+    val scale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
+    val dark = LocalIsDark.current
     if (LocalFrosted.current) {
-        val dark = LocalIsDark.current
         // #326, "Glass on more of the screen": a light falling on it from above and a brighter edge, no blur. Only the
         // page's own background passes behind a card, and that's soft already, so a live blur wouldn't show but would cost.
+        if (extended) {
+            return clip(shape)
+                .background(frostFill(1.08f))
+                .background(com.prism.music.custom.CustomLiquidGlass.topMeniscusBrush(dark = dark, intensity = scale * 0.78f))
+                .border(0.85.dp, com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = dark, intensity = scale * 0.88f), shape)
+        }
         if (com.prism.music.ui.theme.LocalAppSettings.current.glassEverywhere) return clip(shape)
             .background(frostFill())
             .background(Brush.verticalGradient(0f to Color.White.copy(alpha = if (dark) 0.09f else 0.30f), 0.55f to Color.Transparent))
@@ -503,7 +511,10 @@ fun Modifier.pane(shape: Shape, fallback: Color = Color.Unspecified): Modifier {
     // On a plain page (frosted pages off): a soft card with the same light top edge.
     val scheme = MaterialTheme.colorScheme
     return clip(shape).background(if (fallback != Color.Unspecified) fallback else scheme.surfaceContainerHigh)
-        .border(1.dp, glassEdge(), shape)
+        .let { m ->
+            if (extended) m.border(0.85.dp, com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = dark, intensity = scale * 0.72f), shape)
+            else m.border(1.dp, glassEdge(), shape)
+        }
 }
 
 /** The fill of a feature card (a session code, the account, a call to action): a [pane]. Text on it uses [featureInk]. */
@@ -559,13 +570,18 @@ fun FrostedPanel(
 ) {
     val dark = LocalIsDark.current
     val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+    val scale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
     val rim = if (extended) {
-        com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = dark)
+        com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = dark, intensity = scale)
     } else {
         Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) 0.16f else 0.7f), Color.White.copy(alpha = 0.02f)))
     }
     Column(
         modifier.clip(shape).background(frostFill(if (extended) 1.15f else 1f))
+            .let { m ->
+                if (extended) m.background(com.prism.music.custom.CustomLiquidGlass.topMeniscusBrush(dark = dark, intensity = scale * 0.72f))
+                else m
+            }
             .border(if (extended) 0.9.dp else 0.7.dp, rim, shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         content = content,

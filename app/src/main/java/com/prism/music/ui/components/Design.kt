@@ -4,12 +4,17 @@ import com.prism.music.R
 import com.prism.music.tr
 import com.prism.music.ui.theme.PrismIcons
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,11 +31,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import com.prism.music.custom.CustomLiquidGlass
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -117,15 +124,15 @@ fun FloatingDisc(modifier: Modifier = Modifier, content: @Composable androidx.co
     // A disc of glass that reads over any photo: dark glass with white ink, or milky white with near-black ink.
     val fill = if (dark) Color(0xFF140E16).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.78f)
     val ink = if (dark) Color.White else Color(0xFF1C1418)
-    if (com.prism.music.custom.CustomLiquidGlass.isHazeReady()) {
-        com.prism.music.custom.CustomLiquidGlass.SurfaceGlassBox(
+    if (CustomLiquidGlass.isHazeReady()) {
+        CustomLiquidGlass.SurfaceGlassBox(
             modifier = modifier.size(42.dp),
             shape = CircleShape,
             tint = if (dark) Color(0xFF140E16).copy(alpha = 0.28f) else Color.White.copy(alpha = 0.42f),
             elevation = 8.dp,
         ) { content(ink) }
     } else {
-        val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+        val extended = CustomLiquidGlass.isEnabled()
         Box(
             modifier.size(42.dp)
                 .shadow(8.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
@@ -143,18 +150,46 @@ fun FloatingDisc(modifier: Modifier = Modifier, content: @Composable androidx.co
 @Composable
 fun RoundAction(icon: ImageVector, description: String, modifier: Modifier = Modifier, glass: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val glassOn = CustomLiquidGlass.isEnabled()
+    val pressMod = if (glassOn) {
+        with(CustomLiquidGlass) { modifier.liquidGlassPress(interaction, enabled = enabled, scaleDown = 0.92f) }
+    } else {
+        modifier
+    }
     if (glass) {
-        FloatingDisc(modifier) { ink ->
-            Box(Modifier.fillMaxSize().clickable(enabled = enabled, onClickLabel = description, onClick = onClick), contentAlignment = Alignment.Center) {
+        FloatingDisc(pressMod) { ink ->
+            Box(
+                Modifier.fillMaxSize().clickable(
+                    interactionSource = interaction,
+                    indication = androidx.compose.foundation.LocalIndication.current,
+                    enabled = enabled,
+                    onClickLabel = description,
+                    onClick = onClick,
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
                 Icon(icon, description, Modifier.size(22.dp), tint = ink.copy(alpha = if (enabled) 1f else 0.38f))
             }
         }
     } else {
-        val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+        val dark = LocalIsDark.current
         Box(
-            modifier.size(42.dp).clip(CircleShape).background(glassFill(1.4f))
-                .then(if (extended) Modifier.extendedGlassRim(CircleShape) else Modifier.border(1.dp, glassEdge(), CircleShape))
-                .clickable(enabled = enabled, onClickLabel = description, onClick = onClick),
+            pressMod.size(42.dp).clip(CircleShape).background(glassFill(1.4f))
+                .then(
+                    if (glassOn) Modifier
+                        .background(CustomLiquidGlass.topMeniscusBrush(dark = dark, active = false, pressed = pressed, intensity = CustomLiquidGlass.intensityScale() * 0.7f))
+                        .extendedGlassRim(CircleShape, dark = dark, active = pressed)
+                    else Modifier.border(1.dp, glassEdge(), CircleShape),
+                )
+                .clickable(
+                    interactionSource = interaction,
+                    indication = androidx.compose.foundation.LocalIndication.current,
+                    enabled = enabled,
+                    onClickLabel = description,
+                    onClick = onClick,
+                ),
             contentAlignment = Alignment.Center,
         ) { Icon(icon, description, Modifier.size(22.dp), tint = tint) }
     }
@@ -225,7 +260,10 @@ fun SubPage(
             content()
         }
         }
-        if (melts) TopScrollEdge({ bar }, 60.dp)
+        if (melts) {
+            if (subGlassOn) CustomLiquidGlass.TopStatusFeatherScrim({ bar }, statusTop + 36.dp)
+            else TopScrollEdge({ bar }, 60.dp)
+        }
         // Pinned, the preview sits on the page's own color edge to edge, so the rows scrolling up don't show beside or
         // behind it (they did, through the title, on the owner's phone).
         if (pinned != null) androidx.compose.animation.AnimatedVisibility(
@@ -246,10 +284,18 @@ fun SubPage(
                     .height(60.dp),
             ) {
                 if (showBack) RoundAction(PrismIcons.ArrowBack, tr(R.string.back), Modifier.align(Alignment.CenterStart).padding(start = 12.dp), glass = true) { nav.back() }
-                Text(
-                    title, Modifier.align(Alignment.Center).padding(horizontal = 72.dp).graphicsLayer { alpha = bar },
-                    style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                if (com.prism.music.custom.CustomLiquidGlass.isEnabled()) {
+                    com.prism.music.custom.CustomLiquidGlass.FloatingTitlePill(
+                        title = title,
+                        alphaProvider = { bar },
+                        modifier = Modifier.align(Alignment.Center).padding(horizontal = 72.dp),
+                    )
+                } else {
+                    Text(
+                        title, Modifier.align(Alignment.Center).padding(horizontal = 72.dp).graphicsLayer { alpha = bar },
+                        style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Row(
                     Modifier.align(Alignment.CenterEnd).padding(end = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, content = actions,
@@ -266,24 +312,33 @@ fun PrismChip(
     idle: Color = Color.Unspecified, onLongClick: (() -> Unit)? = null, onLongClickLabel: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val dark = LocalIsDark.current
     val quiet = glassFill(1.2f)
     val lifted = glassFill(2.6f)
     val bg by animateColorAsState(if (selected) lifted else if (idle != Color.Unspecified) idle else quiet, tween(180), label = "chipBg")
     val fg by animateColorAsState(if (selected) scheme.onSurface else scheme.onSurfaceVariant, tween(180), label = "chipFg")
-    val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+    val extended = CustomLiquidGlass.isEnabled()
+    val scale = CustomLiquidGlass.intensityScale()
+    val chipInteraction = remember { MutableInteractionSource() }
+    val pressed by chipInteraction.collectIsPressedAsState()
+    val chipMod = if (extended) with(CustomLiquidGlass) { modifier.liquidGlassPress(chipInteraction, scaleDown = 0.955f) } else modifier
     Row(
-        modifier.height(36.dp).clip(CircleShape).background(bg)
+        chipMod.height(36.dp).clip(CircleShape).background(bg)
+            .then(
+                if (extended) Modifier.background(CustomLiquidGlass.topMeniscusBrush(dark = dark, active = selected, pressed = pressed, intensity = scale * 0.72f))
+                else Modifier,
+            )
             .then(
                 when {
                     selected -> Modifier.spectrumRing(CircleShape)
-                    extended -> Modifier.extendedGlassRim(CircleShape)
+                    extended -> Modifier.extendedGlassRim(CircleShape, dark = dark, active = pressed)
                     else -> Modifier.border(1.dp, glassEdge(), CircleShape)
                 },
             )
             .semantics { this.selected = selected }
             .then(
-                if (onLongClick == null) Modifier.clickable(onClick = onClick)
-                else Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = onLongClickLabel),
+                if (onLongClick == null) Modifier.clickable(interactionSource = chipInteraction, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick)
+                else Modifier.combinedClickable(interactionSource = chipInteraction, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick, onLongClick = onLongClick, onLongClickLabel = onLongClickLabel),
             ).padding(horizontal = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -312,7 +367,55 @@ fun <T> ChipRow(
 fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, modifier: Modifier = Modifier, onSelect: (T) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val lifted = glassFill(3f)
-    val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+    val extended = CustomLiquidGlass.isEnabled()
+    val scale = CustomLiquidGlass.intensityScale()
+    val dark = LocalIsDark.current
+    val reduceMotion = com.prism.music.ui.theme.LocalAppSettings.current.reduceMotion
+    if (extended && options.isNotEmpty()) {
+        val selectedIdx = options.indexOf(selected).coerceAtLeast(0)
+        val capsuleOffset by animateFloatAsState(
+            targetValue = selectedIdx.toFloat(),
+            animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.74f, stiffness = 430f),
+            label = "segLens",
+        )
+        BoxWithConstraints(
+            modifier.fillMaxWidth().height(44.dp).clip(CircleShape).background(glassFill(1.2f))
+                .extendedGlassRim(CircleShape, dark = dark)
+                .padding(3.dp),
+        ) {
+            val slotW = maxWidth / options.size
+            Box(
+                Modifier
+                    .offset(x = slotW * capsuleOffset)
+                    .width(slotW)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(lifted)
+                    .background(CustomLiquidGlass.topMeniscusBrush(dark = dark, active = true, pressed = false, intensity = scale * 0.85f))
+                    .spectrumRing(CircleShape, 1.2.dp),
+            )
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                options.forEach { o ->
+                    val on = o == selected
+                    val fg by animateColorAsState(if (on) scheme.onSurface else scheme.onSurfaceVariant, tween(180), label = "segInk")
+                    val segInteraction = remember { MutableInteractionSource() }
+                    Box(
+                        with(CustomLiquidGlass) { Modifier.weight(1f).fillMaxHeight().liquidGlassPress(segInteraction, scaleDown = 0.96f) }
+                            .clip(CircleShape)
+                            .semantics { this.selected = on }
+                            .clickable(interactionSource = segInteraction, indication = null) { onSelect(o) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            label(o), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = fg, modifier = Modifier.padding(horizontal = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
     Row(
         modifier.fillMaxWidth().height(44.dp).clip(CircleShape).background(glassFill(1.2f))
             .then(if (extended) Modifier.extendedGlassRim(CircleShape) else Modifier.border(1.dp, glassEdge(), CircleShape))

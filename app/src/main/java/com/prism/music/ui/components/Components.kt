@@ -109,6 +109,8 @@ fun Artwork(
     placeholderIcon: ImageVector = PrismIcons.Song,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+    val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
     Box(
         modifier
             .clip(shape)
@@ -123,6 +125,15 @@ fun Artwork(
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
+        if (glassOn) {
+            Box(
+                Modifier.matchParentSize().border(
+                    0.75.dp,
+                    com.prism.music.custom.CustomLiquidGlass.specularRimBrush(intensity = glassScale * 0.55f),
+                    shape,
+                ),
+            )
+        }
     }
 }
 
@@ -492,12 +503,30 @@ fun ItemCard(item: BrowseItem, modifier: Modifier = Modifier, width: Dp = Dp.Uns
 fun MoodTile(item: MoodItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val color = Color(item.color or 0xFF000000).lit()
     val ui = com.prism.music.ui.theme.LocalUi.current
+    val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+    val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
+    val tileInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by tileInteraction.collectIsPressedAsState()
+    val tileMod = if (glassOn) {
+        with(com.prism.music.custom.CustomLiquidGlass) { modifier.liquidGlassPress(tileInteraction, scaleDown = 0.96f) }
+    } else modifier
     // The mood's own color, deepening across the tile, with a soft sheen; its name set light.
     Box(
-        modifier
+        tileMod
             .clip(ui.tile)
             .background(Brush.linearGradient(listOf(color, color.copy(alpha = 0.55f).compositeOverBlack())))
-            .clickable(onClick = onClick),
+            .let { m ->
+                if (glassOn) {
+                    m.background(
+                        com.prism.music.custom.CustomLiquidGlass.topMeniscusBrush(dark = true, active = false, pressed = pressed, intensity = glassScale * 0.65f),
+                    ).border(
+                        0.9.dp,
+                        com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = true, active = pressed, accentTint = color, intensity = glassScale * 0.85f),
+                        ui.tile,
+                    )
+                } else m
+            }
+            .clickable(interactionSource = tileInteraction, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick),
     ) {
         Box(Modifier.matchParentSize().background(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.18f), Color.Transparent), radius = 260f, center = androidx.compose.ui.geometry.Offset(0f, 0f))))
         Text(
@@ -619,11 +648,15 @@ fun SearchField(query: String, hint: String, onChange: (String) -> Unit, modifie
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     // A glass pill (or the page's [container] fill).
     val extendedGlass = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+    val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
+    val dark = LocalIsDark.current
     Row(
         modifier.fillMaxWidth().height(48.dp).clip(CircleShape)
             .background(if (container != Color.Unspecified) container else glassFill(1.4f))
             .then(
-                if (extendedGlass) Modifier.border(0.9.dp, com.prism.music.custom.CustomLiquidGlass.specularRimBrush(), CircleShape)
+                if (extendedGlass) Modifier
+                    .background(com.prism.music.custom.CustomLiquidGlass.topMeniscusBrush(dark = dark, intensity = glassScale * 0.55f))
+                    .border(0.9.dp, com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = dark, intensity = glassScale), CircleShape)
                 else Modifier.border(1.dp, glassEdge(), CircleShape),
             )
             .padding(start = 16.dp, end = 4.dp),
@@ -662,7 +695,10 @@ fun PrismSheet(
     onDismiss: () -> Unit,
     containerColor: Color = androidx.compose.material3.BottomSheetDefaults.ContainerColor,
     contentColor: Color = androidx.compose.material3.contentColorFor(containerColor),
-    dragHandle: (@Composable () -> Unit)? = { androidx.compose.material3.BottomSheetDefaults.DragHandle() },
+    dragHandle: (@Composable () -> Unit)? = {
+        if (com.prism.music.custom.CustomLiquidGlass.isEnabled()) com.prism.music.custom.CustomLiquidGlass.GlassDragHandle()
+        else androidx.compose.material3.BottomSheetDefaults.DragHandle()
+    },
     content: @Composable androidx.compose.foundation.layout.ColumnScope.(close: (then: () -> Unit) -> Unit) -> Unit,
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -691,7 +727,21 @@ fun PrismSheet(
             scope.launch { try { state.hide() } finally { finish() } }
         }
     }
-    ModalBottomSheet(onDismissRequest = finish, sheetState = state, containerColor = containerColor, contentColor = contentColor, dragHandle = dragHandle) {
+    val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+    val resolvedContainer = if (glassOn && containerColor == androidx.compose.material3.BottomSheetDefaults.ContainerColor) {
+        com.prism.music.custom.CustomLiquidGlass.glassSheetContainerColor(containerColor)
+    } else {
+        containerColor
+    }
+    val sheetShape = if (glassOn) RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) else androidx.compose.material3.BottomSheetDefaults.ExpandedShape
+    ModalBottomSheet(
+        onDismissRequest = finish,
+        sheetState = state,
+        shape = sheetShape,
+        containerColor = resolvedContainer,
+        contentColor = contentColor,
+        dragHandle = dragHandle,
+    ) {
         val keep = remember { KeepFlingsOffSheet() }
         Column(Modifier.fillMaxWidth().nestedScroll(keep)) { content(close) }
     }

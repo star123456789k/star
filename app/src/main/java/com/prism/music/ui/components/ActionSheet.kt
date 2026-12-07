@@ -100,7 +100,7 @@ fun ActionSheet(
     ArtworkAccent(palette) {
         PrismSheet(
             onDismiss,
-            containerColor = if (frosted) palette?.settle(dark) ?: scheme.surfaceContainerLow else scheme.surfaceContainerLow,
+            containerColor = if (frosted) palette?.settle(dark) ?: scheme.surfaceContainerLow else com.prism.music.custom.CustomLiquidGlass.glassSheetContainerColor(scheme.surfaceContainerLow),
             contentColor = scheme.onSurface,
             dragHandle = null,
         ) { close ->
@@ -120,8 +120,12 @@ fun ActionSheet(
                     // extra rows) didn't follow the finger when pulled down, and stuck. Longer menus scroll inside.
                     val maxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.86f
                     Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).nestedScroll(KeepUpwardScroll).verticalScroll(rememberScrollState())) {
-                        Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 14.dp), contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(36.dp, 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)))
+                        if (com.prism.music.custom.CustomLiquidGlass.isEnabled()) {
+                            com.prism.music.custom.CustomLiquidGlass.GlassDragHandle()
+                        } else {
+                            Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 14.dp), contentAlignment = Alignment.Center) {
+                                Box(Modifier.size(36.dp, 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)))
+                            }
                         }
                         content(close)
                         Spacer(Modifier.height(22.dp))

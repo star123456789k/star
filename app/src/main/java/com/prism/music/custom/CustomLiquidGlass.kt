@@ -10,8 +10,15 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -28,6 +35,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.prism.music.data.prefs.PerformancePart
@@ -395,5 +404,126 @@ object CustomLiquidGlass {
                     }
                 }
             }
+    }
+
+    /**
+     * iOS 26 스타일 상단 상태바 페더 스크림:
+     * ScrollEdge(블러+마스킹으로 뒤에 지나가는 콘텐츠를 뿌옇게 지우던 효과) 대신
+     * 상태바 아이콘 가독성만 부드럽게 확보하고 스크롤 콘텐츠는 그대로 살려 플로팅 유리 버튼과 자연스럽게 어우러지게 합니다.
+     */
+    @Composable
+    fun TopStatusFeatherScrim(
+        alphaProvider: () -> Float,
+        height: Dp,
+        surfaceColor: Color = MaterialTheme.colorScheme.surface,
+    ) {
+        val scale = intensityScale().takeIf { it > 0f } ?: 1f
+        val topAlpha = (0.34f * min(1.1f, scale * 0.9f)).coerceIn(0.22f, 0.42f)
+        val midAlpha = topAlpha * 0.40f
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(height)
+                .graphicsLayer { alpha = alphaProvider().coerceIn(0f, 1f) }
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to surfaceColor.copy(alpha = topAlpha),
+                        0.55f to surfaceColor.copy(alpha = midAlpha),
+                        1.0f to Color.Transparent,
+                    ),
+                ),
+        )
+    }
+
+    /**
+     * 상단 플로팅 타이틀 글래스 필(Pill):
+     * 스크롤되어 타이틀이 올라오면 유리 버튼과 톤을 맞춘 반투명 굴절 캡슐 안에 타이틀을 담아 일체감을 줍니다.
+     */
+    @Composable
+    fun FloatingTitlePill(
+        title: String,
+        alphaProvider: () -> Float,
+        modifier: Modifier = Modifier,
+    ) {
+        val shape = RoundedCornerShape(999.dp)
+        val dark = LocalIsDark.current
+        val scheme = MaterialTheme.colorScheme
+        SurfaceGlassBox(
+            shape = shape,
+            modifier = modifier.graphicsLayer { alpha = alphaProvider().coerceIn(0f, 1f) },
+            baseContainerColor = scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.56f else 0.72f),
+            borderWidth = 0.85.dp,
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+        }
+    }
+
+    /** 바텀 시트용 iOS 26 반투명 유리 배경색 */
+    @Composable
+    fun glassSheetContainerColor(fallback: Color = MaterialTheme.colorScheme.surfaceContainerLow): Color {
+        if (!isEnabled()) return fallback
+        val dark = LocalIsDark.current
+        val scale = intensityScale().coerceIn(0.6f, 1.35f)
+        val base = if (dark) Color(0xFF151921) else Color(0xFFF6F8FC)
+        val tintMix = if (dark) 0.12f else 0.18f
+        val mixed = lerp(base, MaterialTheme.colorScheme.surfaceContainerHigh, tintMix)
+        val alpha = if (dark) (0.86f - (scale - 1f) * 0.04f).coerceIn(0.78f, 0.90f)
+        else (0.91f - (scale - 1f) * 0.04f).coerceIn(0.84f, 0.94f)
+        return mixed.copy(alpha = alpha)
+    }
+
+    /** 바텀 시트 상단 iOS 26 유리 드래그 핸들 */
+    @Composable
+    fun GlassDragHandle(modifier: Modifier = Modifier) {
+        val dark = LocalIsDark.current
+        val scheme = MaterialTheme.colorScheme
+        val glassOn = isEnabled()
+        val scale = intensityScale()
+        val fill = if (glassOn) {
+            if (dark) Color.White.copy(alpha = (0.34f * scale).coerceIn(0.24f, 0.44f))
+            else Color.Black.copy(alpha = (0.20f * scale).coerceIn(0.14f, 0.28f))
+        } else {
+            scheme.onSurfaceVariant.copy(alpha = 0.4f)
+        }
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp, bottom = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .size(width = 38.dp, height = 4.5.dp)
+                    .clip(CircleShape)
+                    .background(fill)
+                    .let { m ->
+                        if (glassOn) {
+                            m.border(0.6.dp, Color.White.copy(alpha = if (dark) 0.28f else 0.55f), CircleShape)
+                        } else {
+                            m
+                        }
+                    },
+            )
+        }
+    }
+
+    /** 바텀 시트 내부 최상단 유리 베벨 & 메니스커스 장식 Modifier */
+    @Composable
+    fun Modifier.glassSheetSurface(shape: Shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)): Modifier {
+        if (!isEnabled()) return this
+        val dark = LocalIsDark.current
+        val scale = intensityScale()
+        return this
+            .background(topMeniscusBrush(dark = dark, active = false, pressed = false, intensity = scale * 0.58f), shape)
+            .border(0.85.dp, specularRimBrush(dark = dark, active = false, intensity = scale * 0.72f), shape)
     }
 }

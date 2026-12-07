@@ -15,6 +15,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import com.prism.music.ui.components.pane
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.draw.alpha
@@ -63,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.prism.music.custom.CustomLiquidGlass
 import com.prism.music.data.LibraryRepository
 import com.prism.music.data.LibraryDownloaded
 import com.prism.music.data.SyncState
@@ -332,13 +335,15 @@ fun LibraryScreen(bottomPadding: Dp) {
         com.prism.music.custom.CustomMoodEffects.getMoodCollectionSummaries(libContext)
     }
     val localTracks by c.localMusic.tracks.collectAsState()
-    LaunchedEffect(liked.size, dls.size, prismLists.size, localTracks.size) {
+    val recentSongs by c.library.recent.collectAsState()
+    LaunchedEffect(liked.size, dls.size, prismLists.size, localTracks.size, recentSongs.size) {
         val known = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             buildList {
                 addAll(liked)
                 dls.values.forEach { d -> d.song?.let(::add) }
                 prismLists.forEach { l -> addAll(l.songs) }
                 addAll(localTracks.map { it.song })
+                addAll(recentSongs)
             }.distinctBy { it.id }
         }
         if (known.isNotEmpty()) {
@@ -807,20 +812,6 @@ fun LibraryScreen(bottomPadding: Dp) {
                             }
                             }
                         }
-                        if (!rearranging && !onlyMoods && !onlyFolders && !onlyHidden && !onlyDownloadedLists && moodSummaries.isNotEmpty()) {
-                            item(key = "mood-collections-strip", span = { GridItemSpan(maxLineSpan) }) {
-                                MoodCollectionsStrip(
-                                    summaries = moodSummaries,
-                                    onOpenMood = { theme -> nav.go(Routes.moodCollection(theme.name)) },
-                                    onSeeAll = {
-                                        showingMoods = true
-                                        showingFolders = false
-                                        showingHidden = false
-                                        showingDownloaded = false
-                                    },
-                                )
-                            }
-                        }
                         if (rearranging) item(span = { GridItemSpan(maxLineSpan) }) {
                             RearrangePlaylists(sortedPlaylists, ::saveOrder)
                         } else playlistRows()
@@ -832,15 +823,30 @@ fun LibraryScreen(bottomPadding: Dp) {
                           // Only what matches: the tiles, the sort and the buttons are back when the search is cleared.
                           playlistRows()
                           if (foundFolders.isEmpty() && foundMoodCollections.isEmpty() && foundPlaylists.isEmpty() && foundFollowed.isEmpty()) nothingFound(tr(R.string.playlists), playlistQuery)
-                      } else
-                      // Playlists above the tiles, or below them as Prism ships (Edit tiles → "Playlists first").
-                      if (settings.library.playlistsFirst && myPlaylists.isNotEmpty()) {
-                          playlistsPart()
-                          item(key = "tiles-gap", span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(8.dp)) }
-                          tilesPart()
                       } else {
-                          tilesPart()
-                          playlistsPart()
+                          // Playlists above the tiles, or below them as Prism ships (Edit tiles → "Playlists first").
+                          if (settings.library.playlistsFirst && myPlaylists.isNotEmpty()) {
+                              playlistsPart()
+                              item(key = "tiles-gap", span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(8.dp)) }
+                              tilesPart()
+                          } else {
+                              tilesPart()
+                              playlistsPart()
+                          }
+                          if (!rearranging && !onlyMoods && !onlyFolders && !onlyHidden && !onlyDownloadedLists && moodSummaries.isNotEmpty()) {
+                              item(key = "mood-collections-strip", span = { GridItemSpan(maxLineSpan) }) {
+                                  MoodCollectionsStrip(
+                                      summaries = moodSummaries,
+                                      onOpenMood = { theme -> nav.go(Routes.moodCollection(theme.name)) },
+                                      onSeeAll = {
+                                          showingMoods = true
+                                          showingFolders = false
+                                          showingHidden = false
+                                          showingDownloaded = false
+                                      },
+                                  )
+                              }
+                          }
                       }
                     }
                     LibTab.SONGS -> {
@@ -1476,21 +1482,49 @@ private fun MoodCollectionsStrip(
                 val sCol = Color(theme.secondaryColorInt)
                 val shape = RoundedCornerShape(16.dp)
                 val art = entries.firstOrNull()?.thumbnail
+                val cardInteraction = remember { MutableInteractionSource() }
+                val cardPressed by cardInteraction.collectIsPressedAsState()
+                val glassOn = CustomLiquidGlass.isEnabled()
+                val glassScale = CustomLiquidGlass.intensityScale()
+                val glassBorder = if (glassOn) {
+                    CustomLiquidGlass.specularRimBrush(
+                        active = cardPressed,
+                        accentTint = pCol,
+                        intensity = glassScale * 0.9f,
+                    )
+                } else {
+                    Brush.linearGradient(listOf(pCol.copy(alpha = 0.48f), pCol.copy(alpha = 0.48f)))
+                }
                 Row(
                     modifier = Modifier
                         .widthIn(min = 168.dp, max = 216.dp)
+                        .let { m -> if (glassOn) with(CustomLiquidGlass) { m.liquidGlassPress(cardInteraction, scaleDown = 0.965f) } else m }
                         .clip(shape)
                         .background(
                             Brush.linearGradient(
                                 listOf(
-                                    pCol.copy(alpha = 0.22f),
-                                    sCol.copy(alpha = 0.14f),
-                                    scheme.surfaceVariant.copy(alpha = 0.45f),
+                                    pCol.copy(alpha = if (glassOn) 0.20f else 0.22f),
+                                    sCol.copy(alpha = if (glassOn) 0.13f else 0.14f),
+                                    scheme.surfaceVariant.copy(alpha = if (glassOn) 0.36f else 0.45f),
                                 ),
                             ),
                         )
-                        .border(1.dp, pCol.copy(alpha = 0.48f), shape)
-                        .clickable { onOpenMood(theme) }
+                        .let { m ->
+                            if (glassOn) {
+                                m.background(
+                                    CustomLiquidGlass.topMeniscusBrush(
+                                        dark = com.prism.music.ui.theme.LocalIsDark.current,
+                                        active = false,
+                                        pressed = cardPressed,
+                                        intensity = glassScale * 0.6f,
+                                    ),
+                                )
+                            } else {
+                                m
+                            }
+                        }
+                        .border(if (glassOn) 0.95.dp else 1.dp, glassBorder, shape)
+                        .clickable(interactionSource = cardInteraction, indication = androidx.compose.foundation.LocalIndication.current) { onOpenMood(theme) }
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
