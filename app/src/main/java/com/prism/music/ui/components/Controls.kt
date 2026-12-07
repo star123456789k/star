@@ -397,11 +397,20 @@ fun PrismSlider(
                             CustomLiquidGlass.topMeniscusBrush(dark = false, active = thumbActive, pressed = pressed, intensity = glassScale * 0.7f),
                         ) else Modifier,
                     )
-                    .border(
-                        if (thumbActive) 1.dp else if (dark) 0.dp else 1.dp,
-                        if (glassOn) CustomLiquidGlass.specularRimBrush(dark = false, active = thumbActive, intensity = glassScale)
-                        else s.onSurface.copy(alpha = if (dark) 0f else 0.08f),
-                        CircleShape,
+                    .then(
+                        if (glassOn) {
+                            Modifier.border(
+                                if (thumbActive) 1.dp else 0.85.dp,
+                                CustomLiquidGlass.specularRimBrush(dark = false, active = thumbActive, intensity = glassScale),
+                                CircleShape,
+                            )
+                        } else {
+                            Modifier.border(
+                                1.dp,
+                                s.onSurface.copy(alpha = if (dark) 0f else 0.08f),
+                                CircleShape,
+                            )
+                        },
                     ),
             )
         },

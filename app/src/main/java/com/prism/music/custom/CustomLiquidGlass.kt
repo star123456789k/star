@@ -447,19 +447,24 @@ object CustomLiquidGlass {
     ) {
         val shape = RoundedCornerShape(999.dp)
         val dark = LocalIsDark.current
-        val scheme = MaterialTheme.colorScheme
+        val pillTint = if (isHazeReady()) {
+            if (dark) Color(0xFF140E16).copy(alpha = 0.28f) else Color.White.copy(alpha = 0.44f)
+        } else {
+            if (dark) Color(0xFF140E16).copy(alpha = 0.62f) else Color.White.copy(alpha = 0.80f)
+        }
+        val ink = if (dark) Color.White else Color(0xFF1C1418)
         SurfaceGlassBox(
             shape = shape,
             modifier = modifier.graphicsLayer { alpha = alphaProvider().coerceIn(0f, 1f) },
-            baseContainerColor = scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.56f else 0.72f),
-            borderWidth = 0.85.dp,
+            tint = pillTint,
+            elevation = 6.dp,
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = scheme.onSurface,
+                color = ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),

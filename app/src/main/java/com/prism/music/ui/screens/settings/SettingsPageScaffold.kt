@@ -407,11 +407,16 @@ private fun BarTitle(title: String, barWidth: Dp, start: Dp, end: Dp, modifier: 
     ) {
         if (glassOn) {
             val dark = com.prism.music.ui.theme.LocalIsDark.current
-            val scheme = MaterialTheme.colorScheme
+            val pillTint = if (CustomLiquidGlass.isHazeReady()) {
+                if (dark) Color(0xFF140E16).copy(alpha = 0.28f) else Color.White.copy(alpha = 0.44f)
+            } else {
+                if (dark) Color(0xFF140E16).copy(alpha = 0.62f) else Color.White.copy(alpha = 0.80f)
+            }
+            val ink = if (dark) Color.White else Color(0xFF1C1418)
             CustomLiquidGlass.SurfaceGlassBox(
                 shape = RoundedCornerShape(999.dp),
-                baseContainerColor = scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.56f else 0.72f),
-                borderWidth = 0.85.dp,
+                tint = pillTint,
+                elevation = 6.dp,
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -420,7 +425,7 @@ private fun BarTitle(title: String, barWidth: Dp, start: Dp, end: Dp, modifier: 
                     style = style,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = size,
-                    color = scheme.onSurface,
+                    color = ink,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
