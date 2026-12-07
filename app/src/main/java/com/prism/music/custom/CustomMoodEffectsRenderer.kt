@@ -269,6 +269,7 @@ internal fun DrawScope.drawMoodAmbientTheme(
     midHigh: Float,
     accentColor: Color = Color.Unspecified,
     glassOptics: Float = 0f,
+    crystalBoost: Float = 0f,
 ) {
     val w = size.width
     val h = size.height
@@ -1381,31 +1382,56 @@ internal fun DrawScope.drawMoodAmbientTheme(
         drawMoodCoverAccentPoints(particles, path, t, capped, rms, midHigh, accentColor)
     }
     if (glassOptics > 0.05f) {
-        drawMoodLiquidGlassCaustics(theme, particles, t, capped, rms, midHigh, accentColor, glassOptics)
+        drawMoodLiquidGlassCaustics(theme, particles, path, t, capped, rms, midHigh, accentColor, glassOptics, crystalBoost)
     }
 }
 
 private fun DrawScope.drawMoodLiquidGlassCaustics(
     theme: MoodEffectTheme,
     particles: Array<MoodParticle>,
+    path: Path,
     t: Float,
     capped: Float,
     rms: Float,
     midHigh: Float,
     accentColor: Color,
     glassOptics: Float,
+    crystalBoost: Float,
 ) {
     val w = size.width
     val h = size.height
-    val sheenAlpha = ((0.032f + rms * 0.018f) * capped * glassOptics).coerceIn(0f, 0.065f)
-    if (sheenAlpha > 0.004f) {
+    val crystalOn = crystalBoost > 0.05f
+    val sheenAlpha = ((if (crystalOn) 0.048f else 0.032f) + rms * 0.020f) * capped * glassOptics
+    val sheenCap = sheenAlpha.coerceIn(0f, if (crystalOn) 0.095f else 0.065f)
+    if (sheenCap > 0.004f) {
         drawRect(
             Brush.verticalGradient(
-                0.0f to Color.White.copy(alpha = sheenAlpha),
-                0.20f to Color.Transparent,
+                0.0f to (if (crystalOn) Color(0xFFE0F2FE) else Color.White).copy(alpha = sheenCap),
+                0.22f to Color.Transparent,
             ),
             blendMode = BlendMode.Screen,
         )
+    }
+    if (crystalOn) {
+        val tintCrystal = if (accentColor != Color.Unspecified) lerp(Color(0xFF99F6FF), accentColor, 0.25f) else Color(0xFF99F6FF)
+        for (k in 0 until 6) {
+            val p = particles[(k * 13 + 7) % particles.size]
+            val tw = 0.25f + 0.75f * ((sin(t * 3.1f + p.phase) + 1f) * 0.5f)
+            val a = ((0.14f + midHigh * 0.16f) * tw * capped * crystalBoost).coerceIn(0f, 0.34f)
+            if (a <= 0.014f) continue
+            val px = p.x * w
+            val py = p.y * h
+            val arm = (4.0f + p.size * 2.2f).dp.toPx()
+            val inner = arm * 0.22f
+            path.rewind()
+            path.moveTo(px, py - arm); path.lineTo(px + inner, py - inner)
+            path.lineTo(px + arm, py); path.lineTo(px + inner, py + inner)
+            path.lineTo(px, py + arm); path.lineTo(px - inner, py + inner)
+            path.lineTo(px - arm, py); path.lineTo(px - inner, py - inner)
+            path.close()
+            drawCircle(tintCrystal.copy(alpha = a * 0.28f), radius = arm * 1.45f, center = Offset(px, py), blendMode = BlendMode.Screen)
+            drawPath(path, Color.White.copy(alpha = a * 0.90f), blendMode = BlendMode.Screen)
+        }
     }
     val hasDropletOptics = when (theme) {
         MoodEffectTheme.RAIN,

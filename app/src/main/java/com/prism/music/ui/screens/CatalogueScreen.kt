@@ -388,7 +388,7 @@ private fun HeaderPictureRow(changed: Boolean) {
     val current = com.prism.music.ui.theme.Backdrop.parse(settings.home.headerPicture).first
     val photo = current == com.prism.music.ui.theme.Backdrop.PHOTO
     val designs = com.prism.music.ui.theme.Backdrop.entries.filter {
-        (it.group == com.prism.music.ui.theme.BackdropGroup.COLOR || it.group == com.prism.music.ui.theme.BackdropGroup.DESIGNS) &&
+        (it.group == com.prism.music.ui.theme.BackdropGroup.GLASS || it.group == com.prism.music.ui.theme.BackdropGroup.COLOR || it.group == com.prism.music.ui.theme.BackdropGroup.DESIGNS) &&
             (it.offeredOn(com.prism.music.data.looks.Seasons.today()) || it == current)
     }
     val choosePhoto = { picker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) }

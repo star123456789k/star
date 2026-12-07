@@ -349,7 +349,9 @@ fun MiniPlayer(
         }
         if (settings.miniProgress == MiniProgress.LINE) {
             val lineGlassOn = CustomLiquidGlass.isEnabled()
-            val lineGlow = (0.20f * CustomLiquidGlass.intensityScale()).coerceIn(0f, 0.28f)
+            val lineCrystal = CustomLiquidGlass.isCrystalTone()
+            val lineScale = CustomLiquidGlass.intensityScale()
+            val lineGlow = ((if (lineCrystal) 0.28f else 0.20f) * lineScale).coerceIn(0f, 0.36f)
             Canvas(Modifier.fillMaxWidth().height(if (lineGlassOn) 3.dp else 2.dp).align(Alignment.BottomCenter).padding(horizontal = if (style == MiniPlayerStyle.PILL) 28.dp else 18.dp)) {
                 drawLine(scheme.onSurface.copy(alpha = 0.12f), Offset(0f, 0f), Offset(size.width, 0f), 2.5.dp.toPx(), StrokeCap.Round)
                 // Progress in split light (deeper on light glass).
@@ -361,7 +363,7 @@ fun MiniPlayer(
                             activeBrush,
                             Offset(0f, 0f),
                             Offset(size.width * f, 0f),
-                            5.5.dp.toPx(),
+                            (if (lineCrystal) 6.5.dp else 5.5.dp).toPx(),
                             StrokeCap.Round,
                             alpha = lineGlow,
                         )
@@ -369,6 +371,16 @@ fun MiniPlayer(
                     drawLine(
                         activeBrush, Offset(0f, 0f), Offset(size.width * f, 0f), 2.5.dp.toPx(), StrokeCap.Round,
                     )
+                    if (lineGlassOn) {
+                        val coreAlpha = ((if (lineCrystal) 0.56f else 0.34f) * lineScale).coerceIn(0f, 0.65f)
+                        drawLine(
+                            Color.White.copy(alpha = coreAlpha),
+                            Offset(0f, -0.5.dp.toPx()),
+                            Offset(size.width * f, -0.5.dp.toPx()),
+                            0.65.dp.toPx(),
+                            StrokeCap.Round,
+                        )
+                    }
                 }
             }
         }

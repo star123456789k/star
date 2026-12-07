@@ -1119,6 +1119,9 @@ private fun NavRail(tabs: List<Tab>, route: String?, settings: AppSettings, onSe
                 val showLabel = settings.navLabels == NavLabels.ALWAYS || settings.navLabels == NavLabels.WORDS || (settings.navLabels == NavLabels.SELECTED && selected)
                 val railInteraction = remember { MutableInteractionSource() }
                 val railGlassOn = CustomLiquidGlass.isEnabled()
+                val railGlassScale = CustomLiquidGlass.intensityScale()
+                val railCrystal = CustomLiquidGlass.isCrystalTone()
+                val railDark = com.prism.music.ui.theme.LocalIsDark.current
                 val railShape = RoundedCornerShape(22.dp)
                 Column(
                     Modifier.fillMaxWidth()
@@ -1127,7 +1130,15 @@ private fun NavRail(tabs: List<Tab>, route: String?, settings: AppSettings, onSe
                         .background(indicator)
                         .let { m ->
                             if (railGlassOn && selected) with(CustomLiquidGlass) {
-                                m.extendedGlassRim(railShape, active = true, width = 0.75.dp, accentTint = scheme.primary)
+                                m.liquidGlassChrome(
+                                    shape = railShape,
+                                    dark = railDark,
+                                    active = true,
+                                    accentTint = scheme.primary,
+                                    intensity = railGlassScale * 0.90f,
+                                    crystal = railCrystal,
+                                    borderWidth = 0.85.dp,
+                                )
                             } else m
                         }
                         .then(tabMark(tab.route))
@@ -1176,12 +1187,14 @@ private fun TabBar(
             val height = lerp(full, full - 14.dp, compact)
             val glassOn = CustomLiquidGlass.isEnabled()
             val glassScale = CustomLiquidGlass.intensityScale()
+            val crystalOn = CustomLiquidGlass.isCrystalTone()
             val dark = com.prism.music.ui.theme.LocalIsDark.current
+            val navPrimary = MaterialTheme.colorScheme.primary
             val selectedIndex = tabs.indexOfFirst { isSelected(it, route) }
             val hasSelected = selectedIndex >= 0
             val lensIndex by animateFloatAsState(
                 targetValue = if (hasSelected) selectedIndex.toFloat() else 0f,
-                animationSpec = if (settings.reduceMotion) snap() else spring(dampingRatio = 0.74f, stiffness = 430f),
+                animationSpec = if (settings.reduceMotion) snap() else spring(dampingRatio = 0.72f, stiffness = 420f),
                 label = "tabLens",
             )
             val lensAlpha by animateFloatAsState(
@@ -1194,35 +1207,38 @@ private fun TabBar(
                     BoxWithConstraints(Modifier.fillMaxWidth().height(height).padding(lerp(6.dp, 4.dp, compact))) {
                         val slotW = maxWidth / tabs.size
                         val lensShape = RoundedCornerShape(26.dp)
+                        val travel = if (hasSelected) kotlin.math.abs(lensIndex - selectedIndex).coerceIn(0f, 1f) else 0f
                         if (lensAlpha > 0.01f) {
                             Box(
                                 Modifier
                                     .offset(x = slotW * lensIndex)
                                     .width(slotW)
                                     .fillMaxHeight()
-                                    .graphicsLayer { alpha = lensAlpha }
+                                    .graphicsLayer {
+                                        alpha = lensAlpha
+                                        if (!settings.reduceMotion && travel > 0.01f) {
+                                            scaleX = 1f + travel * 0.10f
+                                            scaleY = 1f - travel * 0.04f
+                                        }
+                                    }
                                     .clip(lensShape)
                                     .background(
-                                        if (dark) Color.White.copy(alpha = (0.14f * glassScale).coerceIn(0.08f, 0.21f))
-                                        else Color.White.copy(alpha = (0.64f * glassScale).coerceIn(0.45f, 0.78f)),
+                                        if (dark) Color.White.copy(alpha = (if (crystalOn) 0.16f else 0.14f) * glassScale)
+                                        else Color.White.copy(alpha = (if (crystalOn) 0.72f else 0.64f) * glassScale),
                                     )
-                                    .background(
-                                        CustomLiquidGlass.topMeniscusBrush(
-                                            dark = dark,
-                                            active = true,
-                                            pressed = false,
-                                            intensity = glassScale * 0.88f,
-                                        ),
-                                    )
-                                    .border(
-                                        0.85.dp,
-                                        CustomLiquidGlass.specularRimBrush(
-                                            dark = dark,
-                                            active = true,
-                                            intensity = glassScale * 0.92f,
-                                        ),
-                                        lensShape,
-                                    ),
+                                    .let { m ->
+                                        with(CustomLiquidGlass) {
+                                            m.liquidGlassChrome(
+                                                shape = lensShape,
+                                                dark = dark,
+                                                active = true,
+                                                accentTint = navPrimary,
+                                                intensity = glassScale * 0.95f,
+                                                crystal = crystalOn,
+                                                borderWidth = 0.95.dp,
+                                            )
+                                        }
+                                    },
                             )
                         }
                         Row(Modifier.testTag(NAV_TABS_TAG).fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
@@ -1447,6 +1463,7 @@ internal fun MinimalTab(tab: Tab, selected: Boolean, height: Dp = 44.dp, onClick
     val minInteraction = remember { MutableInteractionSource() }
     val minGlassOn = CustomLiquidGlass.isEnabled()
     val minGlassScale = CustomLiquidGlass.intensityScale()
+    val minCrystal = CustomLiquidGlass.isCrystalTone()
     val dark = com.prism.music.ui.theme.LocalIsDark.current
     Box(
         Modifier.size(54.dp, height)
@@ -1455,9 +1472,17 @@ internal fun MinimalTab(tab: Tab, selected: Boolean, height: Dp = 44.dp, onClick
             .background(bg)
             .let { m ->
                 if (minGlassOn && selected) {
-                    m.background(
-                        CustomLiquidGlass.topMeniscusBrush(dark = !dark, active = true, pressed = false, intensity = minGlassScale * 0.72f),
-                    ).let { r -> with(CustomLiquidGlass) { r.extendedGlassRim(CircleShape, dark = dark, active = true, width = 0.85.dp) } }
+                    with(CustomLiquidGlass) {
+                        m.liquidGlassChrome(
+                            shape = CircleShape,
+                            dark = !dark,
+                            active = true,
+                            accentTint = if (accent) scheme.primary else Color.Unspecified,
+                            intensity = minGlassScale * 0.82f,
+                            crystal = minCrystal,
+                            borderWidth = 0.9.dp,
+                        )
+                    }
                 } else m
             }
             .then(tabMark(tab.route))

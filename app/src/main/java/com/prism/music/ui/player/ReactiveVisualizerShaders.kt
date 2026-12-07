@@ -34,6 +34,7 @@ internal class MelodyAuroraShader {
         accent: Color,
         alpha: Float,
         glassOptics: Float = 0f,
+        crystal: Float = 0f,
     ): ShaderBrush {
         if (width != cachedW || height != cachedH) {
             cachedW = width
@@ -46,6 +47,7 @@ internal class MelodyAuroraShader {
         shader.setFloatUniform("uMidHigh", midHigh)
         shader.setFloatUniform("uAlpha", alpha)
         shader.setFloatUniform("uGlassOptics", glassOptics)
+        shader.setFloatUniform("uCrystal", crystal)
         shader.setFloatUniform("uC0", c0.red, c0.green, c0.blue)
         shader.setFloatUniform("uC1", c1.red, c1.green, c1.blue)
         shader.setFloatUniform("uC2", c2.red, c2.green, c2.blue)
@@ -62,6 +64,7 @@ internal class MelodyAuroraShader {
             uniform float uMidHigh;
             uniform float uAlpha;
             uniform float uGlassOptics;
+            uniform float uCrystal;
             uniform float3 uC0;
             uniform float3 uC1;
             uniform float3 uC2;
@@ -121,11 +124,16 @@ internal class MelodyAuroraShader {
                 float bloomGain = 0.84 + uRms * 0.28 + uBass * 0.10 + uMidHigh * 0.08;
                 col *= bloomGain;
 
-                // iOS 26 리퀴드 글래스: 오디오에 반응해 유려하게 일렁이는 은은한 유리 커스틱 반사광
+                // iOS 26 리퀴드 글래스: 오디오에 반응해 유려하게 일렁이는 은은한 유리 커스틱 반사광 + 크리스탈 프리즘 색분산
                 if (uGlassOptics > 0.02) {
                     float caustA = sin(p.x * 5.8 + p.y * 4.2 + uTime * 0.55) * cos(p.x * 4.1 - p.y * 5.3 - uTime * 0.42);
                     float caustic = pow(abs(caustA), 4.5) * (0.045 + uMidHigh * 0.035) * uGlassOptics;
                     col += mix(uAccent, float3(1.0), 0.58) * caustic;
+                    if (uCrystal > 0.02) {
+                        float caustR = pow(abs(sin(p.x * 6.0 + p.y * 4.4 + uTime * 0.57) * cos(p.x * 4.2 - p.y * 5.2 - uTime * 0.41)), 5.0);
+                        float caustB = pow(abs(sin(p.x * 5.6 + p.y * 4.0 + uTime * 0.53) * cos(p.x * 4.0 - p.y * 5.4 - uTime * 0.43)), 5.0);
+                        col += float3(0.45 * caustB, 0.85 * caustic, 0.95 * caustR) * (0.045 + uMidHigh * 0.035) * uCrystal;
+                    }
                 }
 
                 // 소프트 롤오프(눈뽕 방지하면서 훨씬 화려하고 생동감 있게)
@@ -162,6 +170,7 @@ internal class MelodyAuroraClassicShader {
         accent: Color,
         alpha: Float,
         glassOptics: Float = 0f,
+        crystal: Float = 0f,
     ): ShaderBrush {
         if (width != cachedW || height != cachedH) {
             cachedW = width
@@ -174,6 +183,7 @@ internal class MelodyAuroraClassicShader {
         shader.setFloatUniform("uMidHigh", midHigh)
         shader.setFloatUniform("uAlpha", alpha)
         shader.setFloatUniform("uGlassOptics", glassOptics)
+        shader.setFloatUniform("uCrystal", crystal)
         shader.setFloatUniform("uC0", c0.red, c0.green, c0.blue)
         shader.setFloatUniform("uC1", c1.red, c1.green, c1.blue)
         shader.setFloatUniform("uC2", c2.red, c2.green, c2.blue)
@@ -190,6 +200,7 @@ internal class MelodyAuroraClassicShader {
             uniform float uMidHigh;
             uniform float uAlpha;
             uniform float uGlassOptics;
+            uniform float uCrystal;
             uniform float3 uC0;
             uniform float3 uC1;
             uniform float3 uC2;
@@ -245,6 +256,9 @@ internal class MelodyAuroraClassicShader {
                     float caustA = sin(p.x * 5.2 + p.y * 3.8 + uTime * 0.45) * cos(p.x * 3.6 - p.y * 4.9 - uTime * 0.35);
                     float caustic = pow(abs(caustA), 4.8) * (0.032 + uMidHigh * 0.028) * uGlassOptics;
                     col += mix(uAccent, float3(1.0), 0.60) * caustic;
+                    if (uCrystal > 0.02) {
+                        col += float3(0.55, 0.92, 1.0) * caustic * 0.45 * uCrystal;
+                    }
                 }
 
                 col = col / (1.0 + col * 1.15);
@@ -276,6 +290,7 @@ internal class BassPulseBackdropShader {
         accent: Color,
         alpha: Float,
         glassOptics: Float = 0f,
+        crystal: Float = 0f,
     ): ShaderBrush {
         if (width != cachedW || height != cachedH) {
             cachedW = width
@@ -289,6 +304,7 @@ internal class BassPulseBackdropShader {
         shader.setFloatUniform("uAccent", accent.red, accent.green, accent.blue)
         shader.setFloatUniform("uAlpha", alpha)
         shader.setFloatUniform("uGlassOptics", glassOptics)
+        shader.setFloatUniform("uCrystal", crystal)
         return cachedBrush
     }
 
@@ -302,6 +318,7 @@ internal class BassPulseBackdropShader {
             uniform float3 uAccent;
             uniform float uAlpha;
             uniform float uGlassOptics;
+            uniform float uCrystal;
 
             float hash12(float2 p) {
                 float3 p3 = fract(float3(p.xyx) * 0.1031);
@@ -334,6 +351,10 @@ internal class BassPulseBackdropShader {
                 if (uGlassOptics > 0.02) {
                     float caustic = pow(abs(sin(uv.x * 11.0 + uTime * 0.7) * cos(uv.y * 9.0 - uTime * 0.5)), 5.0) * perimeterGlow * (0.06 + uBass * 0.05) * uGlassOptics;
                     col += mix(uAccent, float3(1.0), 0.52) * caustic;
+                    if (uCrystal > 0.02) {
+                        float prismEdge = pow(abs(sin(uv.x * 14.0 - uTime * 0.8) * cos(uv.y * 12.0 + uTime * 0.6)), 5.5) * perimeterGlow;
+                        col += float3(0.45, 0.94, 1.0) * prismEdge * (0.065 + uBass * 0.05) * uCrystal;
+                    }
                 }
                 col = col / (1.0 + col * 0.72);
 

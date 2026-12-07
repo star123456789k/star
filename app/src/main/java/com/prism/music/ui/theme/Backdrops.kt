@@ -79,10 +79,18 @@ enum class BackdropKind {
     CONSTELLATION, CONTOURS, MOSAIC, BOKEH, SILK, HORIZON,
     /** The seasonal scenes (1.8.0, [SeasonalDesigns]): Thanksgiving's harvest and Christmas. */
     HARVEST, HOLIDAY,
+    /** Liquid Glass & Crystal Tone dedicated AGSL optical backdrops. */
+    LIQUID_GLASS,
 }
 
 /** Which row of the picker a background sits in. */
-enum class BackdropGroup(val label: String) { YOURS(tr(R.string.yours)), COLOR(tr(R.string.color_2)), SIMPLE(tr(R.string.simple)), DESIGNS(tr(R.string.designs)) }
+enum class BackdropGroup(val label: String) {
+    YOURS(tr(R.string.yours)),
+    GLASS("리퀴드 글래스"),
+    COLOR(tr(R.string.color_2)),
+    SIMPLE(tr(R.string.simple)),
+    DESIGNS(tr(R.string.designs)),
+}
 
 /**
  * Ready-made backgrounds. Each has a dark and a light version (base color first, then its light
@@ -105,6 +113,20 @@ enum class Backdrop(
     PHOTO(tr(R.string.your_photo), BackdropKind.SPECIAL, BackdropGroup.YOURS),
     /** #413 (1.8.4): one color of your own, flat. Saved with the color ("COLOR|#RRGGBB"), as a photo is with its file. */
     COLOR(tr(R.string.solid_color), BackdropKind.SPECIAL, BackdropGroup.YOURS),
+
+    /** Liquid Glass optical backdrops: clean dark/light glass lighting, refraction caustics, and album prism. */
+    LIQUID_SILK("리퀴드 실크", BackdropKind.LIQUID_GLASS, BackdropGroup.GLASS,
+        listOf(0xFF070910, 0xFF38BDF8, 0xFF818CF8, 0xFFC084FC), listOf(0xFFF5F8FC, 0xFF7DD3FC, 0xFFA5B4FC, 0xFFD8B4FE)),
+    CRYSTAL_PRISM("크리스탈 프리즘", BackdropKind.LIQUID_GLASS, BackdropGroup.GLASS,
+        listOf(0xFF060A14, 0xFF22D3EE, 0xFFA78BFA, 0xFFF472B6), listOf(0xFFF4F9FF, 0xFF67E8F9, 0xFFC4B5FD, 0xFFF9A8D4)),
+    GLASS_CAUSTICS("글래스 커스틱", BackdropKind.LIQUID_GLASS, BackdropGroup.GLASS,
+        listOf(0xFF05111B, 0xFF06B6D4, 0xFF3B82F6, 0xFF34D399), listOf(0xFFF1FAFD, 0xFF67E8F9, 0xFF93C5FD, 0xFF6EE7B7)),
+    OPTICAL_AURORA("옵티컬 오로라", BackdropKind.LIQUID_GLASS, BackdropGroup.GLASS,
+        listOf(0xFF060E1A, 0xFF2DD4BF, 0xFF60A5FA, 0xFFA855F7), listOf(0xFFF2FBF9, 0xFF5EEAD4, 0xFF93C5FD, 0xFFD8B4FE)),
+    PEARL_NOIR("펄 누아르", BackdropKind.LIQUID_GLASS, BackdropGroup.GLASS,
+        listOf(0xFF090B10, 0xFF64748B, 0xFF94A3B8, 0xFF475569), listOf(0xFFF7F8FB, 0xFFCBD5E1, 0xFFE2E8F0, 0xFF94A3B8)),
+    ALBUM_PRISM("앨범 프리즘", BackdropKind.LIQUID_GLASS, BackdropGroup.GLASS,
+        listOf(0xFF070910, 0xFF38BDF8, 0xFFA78BFA, 0xFFF472B6), listOf(0xFFF5F8FC, 0xFF7DD3FC, 0xFFC4B5FD, 0xFFF9A8D4)),
 
     /** The prism's split light as three slow fields: red, green and violet (1.7). */
     SPECTRUM(tr(R.string.spectrum), BackdropKind.FIELDS, BackdropGroup.COLOR,
@@ -313,21 +335,29 @@ fun ScreenBackdrop(screen: BackdropScreen, content: @Composable BoxScope.() -> U
     val solid = if (style == Backdrop.COLOR) Backdrop.solidColor(photo) else null
     val motion = s.backdropMotion && !s.reduceMotion
     val frosted = ambientFrostShown(s, LocalIsDark.current)
+    val liveLiquidAmbient = com.prism.music.custom.CustomLiquidGlass.isEnabled() &&
+        com.prism.music.custom.CustomSettings.rememberLiquidAmbientBackdrop()
+    val sharedClock = if ((style == Backdrop.DEFAULT && frosted && liveLiquidAmbient) || style.kind == BackdropKind.LIQUID_GLASS) {
+        drift(motion, 26_000, 0.18f)
+    } else null
     val density = LocalDensity.current
     var height by remember { mutableStateOf(0.dp) }
     val draw: @Composable (Modifier) -> Unit = { m ->
-        when {
-            solid != null -> Box(m.fillMaxSize().drawBehind { drawSolid(solid) })
-            style != Backdrop.DEFAULT -> BackdropLayer(style, photo, s.backdropDim, motion, m)
-            frosted -> AmbientFrost(m)
-            else -> Box(m.fillMaxSize().background(MaterialTheme.colorScheme.background))
+        CompositionLocalProvider(com.prism.music.custom.LocalBackdropClock provides sharedClock) {
+            when {
+                solid != null -> Box(m.fillMaxSize().drawBehind { drawSolid(solid) })
+                style != Backdrop.DEFAULT -> BackdropLayer(style, photo, s.backdropDim, motion, m)
+                frosted -> AmbientFrost(m)
+                else -> Box(m.fillMaxSize().background(MaterialTheme.colorScheme.background))
+            }
         }
     }
-    val page = remember(style, photo, frosted, height, s.backdropDim, motion) { PageBackdrop(height, draw) }
+    val page = remember(style, photo, frosted, height, s.backdropDim, motion, liveLiquidAmbient) { PageBackdrop(height, draw) }
     Box(Modifier.fillMaxSize().onSizeChanged { height = with(density) { it.height.toDp() } }) {
         // The frost only changes with the song, so it's kept as a picture in a layer: drawn afresh, its gradients and grain
         // over the whole screen cost a Galaxy A16's GPU about 15 ms of every frame, even a blinking cursor's (#355).
         if (style != Backdrop.DEFAULT) draw(Modifier.fillMaxSize())
+        else if (frosted && liveLiquidAmbient && motion) draw(Modifier.fillMaxSize())
         else if (frosted) draw(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen })
         // The background reaches under the navigation rail (wide windows); the page itself starts beside it.
         Box(Modifier.fillMaxSize().padding(start = LocalChromeStart.current)) {
@@ -383,6 +413,7 @@ fun BackdropLayer(style: Backdrop, photo: String?, dim: Float, motion: Boolean, 
             // and the player, which darkens whatever it's given with [dim]).
             Backdrop.COLOR -> { val solid = Backdrop.solidColor(photo) ?: bg; Box(Modifier.fillMaxSize().drawBehind { drawSolid(solid) }) }
             else -> when (style.kind) {
+                BackdropKind.LIQUID_GLASS -> com.prism.music.custom.LiquidGlassBackdrop(style, palette, dark, black, motion, dim, Modifier.fillMaxSize())
                 BackdropKind.FIELDS -> Fields(palette, dark, motion, if (black) 0.45f else 1f)
                 BackdropKind.BLEND -> style.colors(dark).map { Color(it) }.map { if (black) androidx.compose.ui.graphics.lerp(Color.Black, it, 0.45f) else it }.let { (top, bottom) ->
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(top, bottom))))
@@ -396,7 +427,8 @@ fun BackdropLayer(style: Backdrop, photo: String?, dim: Float, motion: Boolean, 
         val base = if (dark) dim else dim * 0.85f
         val wash = if (style.group == BackdropGroup.SIMPLE) base * 0.5f else base
         // A solid color asked for as it is (no softness) gets nothing over it: the wash's foot would grey it.
-        if (style != Backdrop.COLOR || dim > 0f) Box(
+        // Liquid Glass backdrops handle contrast and softness cleanly inside their own optical shader.
+        if (style.kind != BackdropKind.LIQUID_GLASS && (style != Backdrop.COLOR || dim > 0f)) Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(listOf(bg.copy(alpha = wash * 0.7f), bg.copy(alpha = wash), bg.copy(alpha = (wash + 0.25f).coerceAtMost(0.95f))))
             ),

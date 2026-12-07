@@ -39,6 +39,8 @@ object CustomSettings {
     private const val KEY_GLASS_COVER_SHEEN = "glass_cover_sheen"
     private const val KEY_GLASS_VISUALIZER_OPTICS = "glass_visualizer_optics"
     private const val KEY_GLASS_ISLAND_BLUR = "glass_island_blur"
+    private const val KEY_LIQUID_GLASS_CRYSTAL = "liquid_glass_crystal"
+    private const val KEY_LIQUID_AMBIENT_BACKDROP = "liquid_ambient_backdrop"
 
     const val DEFAULT_LIQUID_GLASS_TONE = 1 // 0: 은은하게, 1: 균형 (권장), 2: 선명하게
     val LIQUID_GLASS_TONE_LABELS = listOf("은은하게", "균형 (권장)", "선명하게")
@@ -108,6 +110,8 @@ object CustomSettings {
     private var _glassCoverSheenFlow: MutableStateFlow<Boolean>? = null
     private var _glassVisualizerOpticsFlow: MutableStateFlow<Boolean>? = null
     private var _glassIslandBlurFlow: MutableStateFlow<Boolean>? = null
+    private var _liquidGlassCrystalFlow: MutableStateFlow<Boolean>? = null
+    private var _liquidAmbientBackdropFlow: MutableStateFlow<Boolean>? = null
 
     private fun getTranslationFlow(context: Context): MutableStateFlow<Boolean> {
         return _stripTranslationFlow ?: synchronized(this) {
@@ -407,6 +411,47 @@ object CustomSettings {
         getGlassIslandBlurFlow(context).value = enabled
     }
 
+    private fun getLiquidGlassCrystalFlow(context: Context): MutableStateFlow<Boolean> {
+        return _liquidGlassCrystalFlow ?: synchronized(this) {
+            _liquidGlassCrystalFlow ?: MutableStateFlow(isLiquidGlassCrystalEnabled(context)).also {
+                _liquidGlassCrystalFlow = it
+            }
+        }
+    }
+
+    fun observeLiquidGlassCrystal(context: Context): kotlinx.coroutines.flow.StateFlow<Boolean> =
+        getLiquidGlassCrystalFlow(context.applicationContext)
+
+    fun isLiquidGlassCrystalEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_LIQUID_GLASS_CRYSTAL, false)
+    }
+
+    fun setLiquidGlassCrystalEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_LIQUID_GLASS_CRYSTAL, enabled).commit()
+        getLiquidGlassCrystalFlow(context).value = enabled
+    }
+
+    private fun getLiquidAmbientBackdropFlow(context: Context): MutableStateFlow<Boolean> {
+        return _liquidAmbientBackdropFlow ?: synchronized(this) {
+            _liquidAmbientBackdropFlow ?: MutableStateFlow(isLiquidAmbientBackdropEnabled(context)).also {
+                _liquidAmbientBackdropFlow = it
+            }
+        }
+    }
+
+    fun isLiquidAmbientBackdropEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_LIQUID_AMBIENT_BACKDROP, true)
+    }
+
+    fun setLiquidAmbientBackdropEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_LIQUID_AMBIENT_BACKDROP, enabled).commit()
+        getLiquidAmbientBackdropFlow(context).value = enabled
+    }
+
     private fun getBassStarSpeedLevelFlow(context: Context): MutableStateFlow<Int> {
         return _bassStarSpeedLevelFlow ?: synchronized(this) {
             _bassStarSpeedLevelFlow ?: MutableStateFlow(getBassStarSpeedLevel(context)).also {
@@ -671,6 +716,8 @@ object CustomSettings {
         _glassCoverSheenFlow?.value = isGlassCoverSheenEnabled(context)
         _glassVisualizerOpticsFlow?.value = isGlassVisualizerOpticsEnabled(context)
         _glassIslandBlurFlow?.value = isGlassIslandBlurEnabled(context)
+        _liquidGlassCrystalFlow?.value = isLiquidGlassCrystalEnabled(context)
+        _liquidAmbientBackdropFlow?.value = isLiquidAmbientBackdropEnabled(context)
     }
 
     @Composable
@@ -789,6 +836,22 @@ object CustomSettings {
     fun rememberGlassIslandBlur(): Boolean {
         val context = LocalContext.current
         val flow = remember(context) { getGlassIslandBlurFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberLiquidGlassCrystal(): Boolean {
+        val context = LocalContext.current
+        val flow = remember(context) { getLiquidGlassCrystalFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberLiquidAmbientBackdrop(): Boolean {
+        val context = LocalContext.current
+        val flow = remember(context) { getLiquidAmbientBackdropFlow(context) }
         val state by flow.collectAsState()
         return state
     }

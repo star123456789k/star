@@ -1208,6 +1208,7 @@ fun MoodEffectOverlayLayer(
         else -> 1.0f
     }
     val glassOptics = CustomLiquidGlass.visualizerOpticsStrength()
+    val crystalBoost = CustomLiquidGlass.crystalVisualizerStrength()
 
     Canvas(modifier.fillMaxSize()) {
         @Suppress("UNUSED_VARIABLE")
@@ -1235,7 +1236,7 @@ fun MoodEffectOverlayLayer(
         if (pT < 0.99f && (oldT != null || prevAccentActive)) {
             val ov = vis * (1f - pT)
             if (oldT != null) {
-                drawMoodAmbientTheme(oldT, particles, shapePath, auxPath, t, ov * ambientFactor, bb, rms, mh, accentColor, glassOptics)
+                drawMoodAmbientTheme(oldT, particles, shapePath, auxPath, t, ov * ambientFactor, bb, rms, mh, accentColor, glassOptics, crystalBoost)
                 if (bw > 0.01f) {
                     drawMoodBassWarpTheme(oldT, warpParticles, shapePath, t, ov, bw, bb, ki, bassSpeedMultiplier, ox, oy, accentColor)
                 }
@@ -1251,7 +1252,7 @@ fun MoodEffectOverlayLayer(
         }
         if (newT != null) {
             val nv = vis * pT
-            drawMoodAmbientTheme(newT, particles, shapePath, auxPath, t, nv * ambientFactor, bb, rms, mh, accentColor, glassOptics)
+            drawMoodAmbientTheme(newT, particles, shapePath, auxPath, t, nv * ambientFactor, bb, rms, mh, accentColor, glassOptics, crystalBoost)
             if (bw > 0.01f) {
                 drawMoodBassWarpTheme(newT, warpParticles, shapePath, t, nv, bw, bb, ki, bassSpeedMultiplier, ox, oy, accentColor)
             }

@@ -56,9 +56,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import com.prism.music.custom.CustomLiquidGlass.extendedGlassRim
-import com.prism.music.custom.LocalExtendedHazeState
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -900,11 +897,7 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
     val pull = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
 
     ArtworkAccent(palette) {
-        val pageHaze = remember { HazeState() }
-        val pageGlassOn = com.prism.music.custom.CustomLiquidGlass.shouldSampleBackdrop()
         Box(Modifier.fillMaxSize().onSizeChanged { with(density) { pageHeight = it.height.toDp(); pageWidth = it.width.toDp() } }) {
-            CompositionLocalProvider(LocalExtendedHazeState provides null) {
-            Box(Modifier.fillMaxSize().then(if (pageGlassOn) Modifier.hazeSource(pageHaze) else Modifier)) {
             FrostedBackdrop(frost, palette, heroHeight, heroScroll, parallax = if (hero) 0.5f else 0.35f, bleed = true)
             val header: @Composable () -> Unit = {
                 if (hero) HeroHeader(type, shown, art, { if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset else 0 }, heroHeight)
@@ -1116,14 +1109,11 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                 }
             } }
             }
-            }
-            }
 
             if (likedRefresh) androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
                 pull, likesSyncing, Modifier.align(Alignment.TopCenter).padding(top = statusTop + 60.dp),
             )
 
-            CompositionLocalProvider(LocalExtendedHazeState provides (if (pageGlassOn) pageHaze else null)) {
             // Long playlists get a slider on the right to jump through them (1.7.9, Reddit), saying which song it's at.
             if (!rearranging && !groupByGenre) com.prism.music.ui.components.FastScroller(
                 listState, Modifier.align(Alignment.CenterEnd).padding(top = statusTop + 60.dp, bottom = bottomPadding),
@@ -1137,13 +1127,8 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                 bottomPadding = bottomPadding, topInset = statusTop + 60.dp,
             ) { songRows.of(playingRowId, playingAt) }
 
-            // iOS 26 리퀴드 글래스 활성화 시 블러로 배경을 뭉개는 ScrollEdge 대신 상태바 페더 스크림만 유지해 유리 버튼과의 위화감을 해소합니다.
-            if (CustomLiquidGlass.shouldSampleBackdrop()) {
-                CustomLiquidGlass.TopStatusFeatherScrim({ solid }, statusTop + 36.dp)
-            } else {
-                ScrollEdge({ solid }, statusTop + 60.dp + 34.dp, pageHeight) { m ->
-                    FrostedBackdrop(frost, palette, heroHeight, heroScroll, m, parallax = if (hero) 0.5f else 0.35f, bleed = true)
-                }
+            ScrollEdge({ solid }, statusTop + 60.dp + 34.dp, pageHeight) { m ->
+                FrostedBackdrop(frost, palette, heroHeight, heroScroll, m, parallax = if (hero) 0.5f else 0.35f, bleed = true)
             }
             CollectionTopBar(
                 title, { solid },
@@ -1157,7 +1142,6 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                 onShare = { sharing = true },
                 onMore = { pageMenu = true },
             )
-            }
         }
 
         // The page's ⋯ is the same sheet as a long press on its card (play, shuffle, play next, queue, DJ set), with
@@ -1421,16 +1405,10 @@ private fun CollectionTopBar(
     Box(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().height(60.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             com.prism.music.ui.components.RoundAction(PrismIcons.ArrowBack, tr(R.string.back), glass = true) { nav.back() }
-            if (CustomLiquidGlass.isEnabled()) {
-                Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-                    CustomLiquidGlass.FloatingTitlePill(title = title, alphaProvider = solid)
-                }
-            } else {
-                Text(
-                    title, Modifier.weight(1f).padding(horizontal = 12.dp).graphicsLayer { alpha = solid() },
-                    style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                title, Modifier.weight(1f).padding(horizontal = 12.dp).graphicsLayer { alpha = solid() },
+                style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (downloadIcon != null) {
                     if (downloading) com.prism.music.ui.components.FloatingDisc { ink ->

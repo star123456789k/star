@@ -184,24 +184,32 @@ fun GlassSurface(
      * everything behind it across the tabs and showed its edges at the screen's sides (#273, 1.7.9.3).
      */
     refract: Boolean = true,
+    enhancedOverlay: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val settings = LocalAppSettings.current
     val haze = LocalHazeState.current.takeUnless { inPage }
     val dark = LocalIsDark.current
+    val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+    val crystal = com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
+    val scale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
     if (inPage && com.prism.music.ui.components.LocalFrosted.current) {
-        val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
-        val scale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
         Box(
             modifier
                 .shadow(elevation * 0.5f, shape, ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.22f))
                 .clip(shape)
                 .background(if (tint.isSpecified) tint else if (onMedia) Color.Black.copy(alpha = 0.35f) else com.prism.music.ui.components.frostFill(if (extended) 1.55f else 1.4f))
                 .then(
-                    if (extended && refract) Modifier
-                        .background(com.prism.music.custom.CustomLiquidGlass.topMeniscusBrush(dark = dark || onMedia, intensity = scale * 0.72f))
-                        .border(0.95.dp, com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = dark || onMedia, intensity = scale), shape)
-                    else Modifier.rim(Color.White.copy(alpha = if (dark || onMedia) 0.18f else 0.6f), Color.White.copy(alpha = 0.03f), shape, all = refract),
+                    if (extended && refract && enhancedOverlay) {
+                        with(com.prism.music.custom.CustomLiquidGlass) {
+                            Modifier.liquidGlassChrome(
+                                shape = shape,
+                                dark = dark || onMedia,
+                                intensity = scale * 0.90f,
+                                crystal = crystal,
+                            )
+                        }
+                    } else Modifier.rim(Color.White.copy(alpha = if (dark || onMedia) 0.18f else 0.6f), Color.White.copy(alpha = 0.03f), shape, all = refract),
                 ),
             content = content,
         )
@@ -209,18 +217,31 @@ fun GlassSurface(
         val clear = onMedia || settings.glassKind == GlassKind.CLEAR
         val look = settings.view.glass
         val phoneDark = (androidx.compose.ui.platform.LocalConfiguration.current.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-        val style = remember(shape, tint, clear, dark, phoneDark, onMedia, look.blur, look.frost) {
+        val style = remember(shape, tint, clear, dark, phoneDark, onMedia, look.blur, look.frost, extended, crystal, scale) {
             val baseStyle = if (clear) GlassStyle.clear else GlassStyle.regular
+            val baseVals = glassValues(dark, clear)
             baseStyle.then {
                 shape(shape)
                 // Prism's theme, where the phone's dark mode says otherwise.
-                if (dark != phoneDark) glassValues(dark, clear).let { v ->
+                if (dark != phoneDark) baseVals.let { v ->
                     specularIntensity(v.specular)
                     edgeShadow(Color.Black.copy(alpha = v.edgeShadow))
                     ambientResponse(v.ambient)
                     contrast(v.contrast)
                     whitePoint(v.whitePoint)
                     chromaMultiplier(v.chroma)
+                }
+                if (extended) {
+                    if (crystal) {
+                        val boost = scale.coerceAtLeast(0.85f)
+                        specularIntensity((baseVals.specular * (1.35f * boost)).coerceIn(0.35f, 0.96f))
+                        ambientResponse((baseVals.ambient * 1.24f).coerceIn(0.08f, 0.58f))
+                        chromaMultiplier((baseVals.chroma * 1.26f).coerceIn(1.0f, 1.85f))
+                        contrast((baseVals.contrast + 0.04f).coerceIn(0f, 0.24f))
+                    } else {
+                        specularIntensity((baseVals.specular * (1f + 0.14f * scale)).coerceIn(0.30f, 0.80f))
+                        chromaMultiplier((baseVals.chroma * 1.08f).coerceIn(1.0f, 1.65f))
+                    }
                 }
                 if (tint.isSpecified) tint(tint)
                 else if (onMedia) tint(Color.Black.copy(alpha = 0.12f))
@@ -237,7 +258,19 @@ fun GlassSurface(
             modifier
                 .shadow(elevation * 0.6f, shape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
                 .hazeGlass(input = HazeInput.Backdrop(haze), style = style)
-                .clip(shape),
+                .clip(shape)
+                .then(
+                    if (enhancedOverlay && extended && refract) {
+                        with(com.prism.music.custom.CustomLiquidGlass) {
+                            Modifier.liquidGlassChrome(
+                                shape = shape,
+                                dark = dark || onMedia,
+                                intensity = scale * 0.92f,
+                                crystal = crystal,
+                            )
+                        }
+                    } else Modifier,
+                ),
             content = content,
         )
     } else if (glassPath(android.os.Build.VERSION.SDK_INT, settings.liquidGlass, settings.frostedGlass, haze != null, refract) == GlassPath.FROSTED) {

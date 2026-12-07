@@ -507,6 +507,7 @@ fun MoodTile(item: MoodItem, modifier: Modifier = Modifier, onClick: () -> Unit)
     val ui = com.prism.music.ui.theme.LocalUi.current
     val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
+    val crystal = com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
     val tileInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by tileInteraction.collectIsPressedAsState()
     val tileMod = if (glassOn) {
@@ -519,13 +520,17 @@ fun MoodTile(item: MoodItem, modifier: Modifier = Modifier, onClick: () -> Unit)
             .background(Brush.linearGradient(listOf(color, color.copy(alpha = 0.55f).compositeOverBlack())))
             .let { m ->
                 if (glassOn) {
-                    m.background(
-                        com.prism.music.custom.CustomLiquidGlass.topMeniscusBrush(dark = true, active = false, pressed = pressed, intensity = glassScale * 0.65f),
-                    ).border(
-                        0.9.dp,
-                        com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = true, active = pressed, accentTint = color, intensity = glassScale * 0.85f),
-                        ui.tile,
-                    )
+                    with(com.prism.music.custom.CustomLiquidGlass) {
+                        m.liquidGlassChrome(
+                            shape = ui.tile,
+                            dark = true,
+                            pressed = pressed,
+                            accentTint = color,
+                            intensity = glassScale * 0.80f,
+                            crystal = crystal,
+                            borderWidth = if (crystal) 1.0.dp else 0.9.dp,
+                        )
+                    }
                 } else m
             }
             .clickable(interactionSource = tileInteraction, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick),
@@ -651,15 +656,23 @@ fun SearchField(query: String, hint: String, onChange: (String) -> Unit, modifie
     // A glass pill (or the page's [container] fill).
     val extendedGlass = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
+    val crystal = com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
     val dark = LocalIsDark.current
     Row(
         modifier.fillMaxWidth().height(48.dp).clip(CircleShape)
             .background(if (container != Color.Unspecified) container else glassFill(1.4f))
             .then(
-                if (extendedGlass) Modifier
-                    .background(com.prism.music.custom.CustomLiquidGlass.topMeniscusBrush(dark = dark, intensity = glassScale * 0.55f))
-                    .border(0.9.dp, com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = dark, intensity = glassScale), CircleShape)
-                else Modifier.border(1.dp, glassEdge(), CircleShape),
+                if (extendedGlass) {
+                    with(com.prism.music.custom.CustomLiquidGlass) {
+                        Modifier.liquidGlassChrome(
+                            shape = CircleShape,
+                            dark = dark,
+                            intensity = glassScale * 0.80f,
+                            crystal = crystal,
+                            borderWidth = if (crystal) 1.0.dp else 0.9.dp,
+                        )
+                    }
+                } else Modifier.border(1.dp, glassEdge(), CircleShape),
             )
             .padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

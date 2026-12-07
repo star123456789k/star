@@ -278,6 +278,7 @@ fun PrismSwitch(
     val dim = if (enabled) 1f else 0.4f
     val glassOn = CustomLiquidGlass.isEnabled()
     val glassScale = CustomLiquidGlass.intensityScale()
+    val crystal = CustomLiquidGlass.isCrystalTone()
     val dark = LocalIsDark.current
     val switchInteraction = remember { MutableInteractionSource() }
     val switchPressed by switchInteraction.collectIsPressedAsState()
@@ -333,7 +334,12 @@ fun PrismSwitch(
                     .shadow(if (checked || stretchActive) 3.dp else 0.dp, CircleShape)
                     .background(knob.copy(alpha = knob.alpha * dim), CircleShape)
                     .then(
-                        if (glassOn) Modifier.border(0.75.dp, Color.White.copy(alpha = if (dark) 0.45f else 0.85f), CircleShape) else Modifier,
+                        if (glassOn) Modifier.border(
+                            if (crystal) 0.9.dp else 0.75.dp,
+                            if (crystal) Color(0xFF99F6FF).copy(alpha = if (dark) 0.65f else 0.90f)
+                            else Color.White.copy(alpha = if (dark) 0.48f else 0.88f),
+                            CircleShape,
+                        ) else Modifier,
                     ),
             )
         }
@@ -368,6 +374,7 @@ fun PrismSlider(
     val dark = LocalIsDark.current
     val glassOn = CustomLiquidGlass.isEnabled()
     val glassScale = CustomLiquidGlass.intensityScale()
+    val crystal = CustomLiquidGlass.isCrystalTone()
     val reduceMotion = com.prism.music.ui.theme.LocalAppSettings.current.reduceMotion
     val sliderInteraction = remember { MutableInteractionSource() }
     val dragged by sliderInteraction.collectIsDraggedAsState()
@@ -400,8 +407,8 @@ fun PrismSlider(
                     .then(
                         if (glassOn) {
                             Modifier.border(
-                                if (thumbActive) 1.dp else 0.85.dp,
-                                CustomLiquidGlass.specularRimBrush(dark = false, active = thumbActive, intensity = glassScale),
+                                if (thumbActive) 1.05.dp else 0.85.dp,
+                                CustomLiquidGlass.specularRimBrush(dark = false, active = thumbActive || crystal, intensity = glassScale, crystal = crystal),
                                 CircleShape,
                             )
                         } else {
@@ -424,12 +431,12 @@ fun PrismSlider(
                 if (f > 0f) {
                     val activeBrush = PrismTokens.spectrum(dark, 0f, size.width)
                     if (glassOn) {
-                        drawLine(activeBrush, Offset(0f, y), Offset(size.width * f, y), w + 3.dp.toPx(), StrokeCap.Round, alpha = alpha * 0.20f * glassScale)
+                        drawLine(activeBrush, Offset(0f, y), Offset(size.width * f, y), w + (if (crystal) 4.dp else 3.dp).toPx(), StrokeCap.Round, alpha = alpha * (if (crystal) 0.30f else 0.20f) * glassScale)
                     }
                     drawLine(activeBrush, Offset(0f, y), Offset(size.width * f, y), w, StrokeCap.Round, alpha = alpha)
                     if (glassOn) {
                         drawLine(
-                            Color.White.copy(alpha = (0.36f * glassScale * alpha).coerceIn(0f, 0.45f)),
+                            (if (crystal) Color(0xFFE0F2FE) else Color.White).copy(alpha = ((if (crystal) 0.56f else 0.36f) * glassScale * alpha).coerceIn(0f, 0.68f)),
                             Offset(0f, y - w * 0.25f),
                             Offset(size.width * f, y - w * 0.25f),
                             0.85.dp.toPx(),

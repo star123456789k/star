@@ -178,6 +178,7 @@ fun BackgroundsScreen(bottomPadding: Dp, forPlayer: Boolean = false) {
                     Text(group.label, style = MaterialTheme.typography.titleLarge)
                     Text(
                         when (group) {
+                            com.prism.music.ui.theme.BackdropGroup.GLASS -> "리퀴드 글래스와 크리스탈 굴절에 최적화된 선명하고 맑은 광학 배경"
                             com.prism.music.ui.theme.BackdropGroup.COLOR -> tr(R.string.glowing_in_dark_mode_soft_pastels)
                             com.prism.music.ui.theme.BackdropGroup.DESIGNS -> tr(R.string.detailed_scenes_that_fade_away_behind)
                             else -> tr(R.string.quiet_patterns_in_your_accent_color)

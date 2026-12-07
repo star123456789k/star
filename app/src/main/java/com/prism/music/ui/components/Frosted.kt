@@ -462,6 +462,10 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFrostedBackdro
  */
 @Composable
 fun AmbientFrost(modifier: Modifier = Modifier) {
+    if (com.prism.music.custom.CustomLiquidGlass.isEnabled() && com.prism.music.custom.CustomSettings.rememberLiquidAmbientBackdrop()) {
+        com.prism.music.custom.LiquidAmbientBackdrop(modifier)
+        return
+    }
     val c = com.prism.music.ui.theme.LocalContainer.current
     val current by c.player.currentSong.collectAsState()
     val recent by c.library.recent.collectAsState()
@@ -491,15 +495,25 @@ val LocalPageBackdrop = compositionLocalOf<PageBackdrop?> { null }
 fun Modifier.pane(shape: Shape, fallback: Color = Color.Unspecified): Modifier {
     val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     val scale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
+    val crystal = com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
     val dark = LocalIsDark.current
     if (LocalFrosted.current) {
         // #326, "Glass on more of the screen": a light falling on it from above and a brighter edge, no blur. Only the
         // page's own background passes behind a card, and that's soft already, so a live blur wouldn't show but would cost.
         if (extended) {
             return clip(shape)
-                .background(frostFill(1.08f))
-                .background(com.prism.music.custom.CustomLiquidGlass.topMeniscusBrush(dark = dark, intensity = scale * 0.78f))
-                .border(0.85.dp, com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = dark, intensity = scale * 0.88f), shape)
+                .background(frostFill(if (crystal) 1.02f else 1.08f))
+                .let { m ->
+                    with(com.prism.music.custom.CustomLiquidGlass) {
+                        m.liquidGlassChrome(
+                            shape = shape,
+                            dark = dark,
+                            intensity = scale * 0.85f,
+                            crystal = crystal,
+                            borderWidth = if (crystal) 0.95.dp else 0.85.dp,
+                        )
+                    }
+                }
         }
         if (com.prism.music.ui.theme.LocalAppSettings.current.glassEverywhere) return clip(shape)
             .background(frostFill())
@@ -571,18 +585,29 @@ fun FrostedPanel(
     val dark = LocalIsDark.current
     val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     val scale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
+    val crystal = com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
     val rim = if (extended) {
-        com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = dark, intensity = scale)
+        com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = dark, intensity = scale, crystal = crystal)
     } else {
         Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) 0.16f else 0.7f), Color.White.copy(alpha = 0.02f)))
     }
     Column(
-        modifier.clip(shape).background(frostFill(if (extended) 1.15f else 1f))
+        modifier.clip(shape).background(frostFill(if (extended) (if (crystal) 1.06f else 1.15f) else 1f))
             .let { m ->
-                if (extended) m.background(com.prism.music.custom.CustomLiquidGlass.topMeniscusBrush(dark = dark, intensity = scale * 0.72f))
-                else m
+                if (extended) {
+                    with(com.prism.music.custom.CustomLiquidGlass) {
+                        m.liquidGlassChrome(
+                            shape = shape,
+                            dark = dark,
+                            intensity = scale * 0.86f,
+                            crystal = crystal,
+                            borderWidth = if (crystal) 1.0.dp else 0.9.dp,
+                        )
+                    }
+                } else {
+                    m.border(0.7.dp, rim, shape)
+                }
             }
-            .border(if (extended) 0.9.dp else 0.7.dp, rim, shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         content = content,
     )

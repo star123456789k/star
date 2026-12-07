@@ -51,10 +51,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
-import com.prism.music.custom.CustomLiquidGlass.extendedGlassRim
-import com.prism.music.custom.LocalExtendedHazeState
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -124,72 +120,28 @@ fun FloatingDisc(modifier: Modifier = Modifier, content: @Composable androidx.co
     // A disc of glass that reads over any photo: dark glass with white ink, or milky white with near-black ink.
     val fill = if (dark) Color(0xFF140E16).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.78f)
     val ink = if (dark) Color.White else Color(0xFF1C1418)
-    if (CustomLiquidGlass.isHazeReady()) {
-        CustomLiquidGlass.SurfaceGlassBox(
-            modifier = modifier.size(42.dp),
-            shape = CircleShape,
-            tint = if (dark) Color(0xFF140E16).copy(alpha = 0.28f) else Color.White.copy(alpha = 0.42f),
-            elevation = 8.dp,
-        ) { content(ink) }
-    } else {
-        val extended = CustomLiquidGlass.isEnabled()
-        Box(
-            modifier.size(42.dp)
-                .shadow(8.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
-                .clip(CircleShape).background(fill)
-                .then(
-                    if (extended) Modifier.extendedGlassRim(CircleShape, dark = dark)
-                    else Modifier.border(1.dp, glassEdge(), CircleShape),
-                ),
-            contentAlignment = Alignment.Center,
-        ) { content(ink) }
-    }
+    Box(
+        modifier.size(42.dp)
+            .shadow(8.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
+            .clip(CircleShape).background(fill).border(1.dp, glassEdge(), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { content(ink) }
 }
 
 /** A header action: a round of glass (a floating disc, [FloatingDisc], when it floats over a photo or artwork). */
 @Composable
 fun RoundAction(icon: ImageVector, description: String, modifier: Modifier = Modifier, glass: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f)
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val glassOn = CustomLiquidGlass.isEnabled()
-    val pressMod = if (glassOn) {
-        with(CustomLiquidGlass) { modifier.liquidGlassPress(interaction, enabled = enabled, scaleDown = 0.92f) }
-    } else {
-        modifier
-    }
     if (glass) {
-        FloatingDisc(pressMod) { ink ->
-            Box(
-                Modifier.fillMaxSize().clickable(
-                    interactionSource = interaction,
-                    indication = androidx.compose.foundation.LocalIndication.current,
-                    enabled = enabled,
-                    onClickLabel = description,
-                    onClick = onClick,
-                ),
-                contentAlignment = Alignment.Center,
-            ) {
+        FloatingDisc(modifier) { ink ->
+            Box(Modifier.fillMaxSize().clickable(enabled = enabled, onClickLabel = description, onClick = onClick), contentAlignment = Alignment.Center) {
                 Icon(icon, description, Modifier.size(22.dp), tint = ink.copy(alpha = if (enabled) 1f else 0.38f))
             }
         }
     } else {
-        val dark = LocalIsDark.current
         Box(
-            pressMod.size(42.dp).clip(CircleShape).background(glassFill(1.4f))
-                .then(
-                    if (glassOn) Modifier
-                        .background(CustomLiquidGlass.topMeniscusBrush(dark = dark, active = false, pressed = pressed, intensity = CustomLiquidGlass.intensityScale() * 0.7f))
-                        .extendedGlassRim(CircleShape, dark = dark, active = pressed)
-                    else Modifier.border(1.dp, glassEdge(), CircleShape),
-                )
-                .clickable(
-                    interactionSource = interaction,
-                    indication = androidx.compose.foundation.LocalIndication.current,
-                    enabled = enabled,
-                    onClickLabel = description,
-                    onClick = onClick,
-                ),
+            modifier.size(42.dp).clip(CircleShape).background(glassFill(1.4f)).border(1.dp, glassEdge(), CircleShape)
+                .clickable(enabled = enabled, onClickLabel = description, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) { Icon(icon, description, Modifier.size(22.dp), tint = tint) }
     }
@@ -239,15 +191,12 @@ fun SubPage(
     // On a frosted page the content melts away under the bar into the page's own backdrop, as
     // on the artist and album pages; elsewhere the bar turns solid.
     val melts = LocalFrosted.current && LocalPageBackdrop.current != null
-    val subHaze = remember { HazeState() }
-    val subGlassOn = com.prism.music.custom.CustomLiquidGlass.shouldSampleBackdrop()
     BoxWithConstraints(modifier.fillMaxSize()) {
         // On a wide window the page keeps a readable width in the middle (it still scrolls from anywhere).
         val gutter = ((maxWidth - SUBPAGE_MAX_WIDTH) / 2).coerceAtLeast(0.dp)
-        CompositionLocalProvider(LocalExtendedHazeState provides null) {
         LazyColumn(
             state = state,
-            modifier = Modifier.fillMaxSize().then(if (subGlassOn) Modifier.hazeSource(subHaze) else Modifier),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = horizontalPadding + gutter, end = horizontalPadding + gutter, top = statusTop + 60.dp, bottom = bottomPadding + 28.dp),
             verticalArrangement = Arrangement.spacedBy(spacing),
         ) {
@@ -259,11 +208,7 @@ fun SubPage(
             }
             content()
         }
-        }
-        if (melts) {
-            if (subGlassOn) CustomLiquidGlass.TopStatusFeatherScrim({ bar }, statusTop + 36.dp)
-            else TopScrollEdge({ bar }, 60.dp)
-        }
+        if (melts) TopScrollEdge({ bar }, 60.dp)
         // Pinned, the preview sits on the page's own color edge to edge, so the rows scrolling up don't show beside or
         // behind it (they did, through the title, on the owner's phone).
         if (pinned != null) androidx.compose.animation.AnimatedVisibility(
@@ -276,31 +221,21 @@ fun SubPage(
         }
         // On the ambient frost the content melts away under the bar; on a plain page the bar turns solid once scrolled
         // (fully, while a preview is pinned under it).
-        CompositionLocalProvider(LocalExtendedHazeState provides (if (subGlassOn) subHaze else null)) {
-            Box(
-                Modifier.fillMaxWidth()
-                    .background(if (showPinned) scheme.surface else if (melts) Color.Transparent else scheme.surface.copy(alpha = 0.92f * bar))
-                    .statusBarsPadding()
-                    .height(60.dp),
-            ) {
-                if (showBack) RoundAction(PrismIcons.ArrowBack, tr(R.string.back), Modifier.align(Alignment.CenterStart).padding(start = 12.dp), glass = true) { nav.back() }
-                if (com.prism.music.custom.CustomLiquidGlass.isEnabled()) {
-                    com.prism.music.custom.CustomLiquidGlass.FloatingTitlePill(
-                        title = title,
-                        alphaProvider = { bar },
-                        modifier = Modifier.align(Alignment.Center).padding(horizontal = 72.dp),
-                    )
-                } else {
-                    Text(
-                        title, Modifier.align(Alignment.Center).padding(horizontal = 72.dp).graphicsLayer { alpha = bar },
-                        style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Row(
-                    Modifier.align(Alignment.CenterEnd).padding(end = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, content = actions,
-                )
-            }
+        Box(
+            Modifier.fillMaxWidth()
+                .background(if (showPinned) scheme.surface else if (melts) Color.Transparent else scheme.surface.copy(alpha = 0.92f * bar))
+                .statusBarsPadding()
+                .height(60.dp),
+        ) {
+            if (showBack) RoundAction(PrismIcons.ArrowBack, tr(R.string.back), Modifier.align(Alignment.CenterStart).padding(start = 12.dp), glass = true) { nav.back() }
+            Text(
+                title, Modifier.align(Alignment.Center).padding(horizontal = 72.dp).graphicsLayer { alpha = bar },
+                style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                Modifier.align(Alignment.CenterEnd).padding(end = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, content = actions,
+            )
         }
     }
 }
@@ -369,15 +304,17 @@ fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, modifier:
     val lifted = glassFill(3f)
     val extended = CustomLiquidGlass.isEnabled()
     val scale = CustomLiquidGlass.intensityScale()
+    val crystal = CustomLiquidGlass.isCrystalTone()
     val dark = LocalIsDark.current
     val reduceMotion = com.prism.music.ui.theme.LocalAppSettings.current.reduceMotion
     if (extended && options.isNotEmpty()) {
         val selectedIdx = options.indexOf(selected).coerceAtLeast(0)
         val capsuleOffset by animateFloatAsState(
             targetValue = selectedIdx.toFloat(),
-            animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.74f, stiffness = 430f),
+            animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.72f, stiffness = 420f),
             label = "segLens",
         )
+        val segTravel = kotlin.math.abs(capsuleOffset - selectedIdx).coerceIn(0f, 1f)
         BoxWithConstraints(
             modifier.fillMaxWidth().height(44.dp).clip(CircleShape).background(glassFill(1.2f))
                 .extendedGlassRim(CircleShape, dark = dark)
@@ -389,9 +326,26 @@ fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, modifier:
                     .offset(x = slotW * capsuleOffset)
                     .width(slotW)
                     .fillMaxHeight()
+                    .graphicsLayer {
+                        if (!reduceMotion && segTravel > 0.01f) {
+                            scaleX = 1f + segTravel * 0.09f
+                            scaleY = 1f - segTravel * 0.04f
+                        }
+                    }
                     .clip(CircleShape)
                     .background(lifted)
-                    .background(CustomLiquidGlass.topMeniscusBrush(dark = dark, active = true, pressed = false, intensity = scale * 0.85f))
+                    .let { m ->
+                        with(CustomLiquidGlass) {
+                            m.liquidGlassChrome(
+                                shape = CircleShape,
+                                dark = dark,
+                                active = true,
+                                intensity = scale * 0.90f,
+                                crystal = crystal,
+                                borderWidth = 0.9.dp,
+                            )
+                        }
+                    }
                     .spectrumRing(CircleShape, 1.2.dp),
             )
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {

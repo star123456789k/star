@@ -46,9 +46,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import com.prism.music.custom.CustomLiquidGlass.extendedGlassRim
-import com.prism.music.custom.LocalExtendedHazeState
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -360,11 +357,7 @@ private fun ArtistContent(opened: ArtistOpened, bottomPadding: Dp) {
     val ownColor = ownColors[page.id]?.let { Color(it) }
 
     ArtworkAccent(palette, override = ownColor) {
-        val artistHaze = remember { HazeState() }
-        val artistGlassOn = com.prism.music.custom.CustomLiquidGlass.shouldSampleBackdrop()
         Box(Modifier.fillMaxSize().onSizeChanged { with(density) { pageHeight = it.height.toDp(); pageWidth = it.width.toDp() } }) {
-            CompositionLocalProvider(LocalExtendedHazeState provides null) {
-            Box(Modifier.fillMaxSize().then(if (artistGlassOn) Modifier.hazeSource(artistHaze) else Modifier)) {
             FrostedBackdrop(frost, palette, heroHeight, heroScroll, bleed = true)
             LazyColumn(state = list, contentPadding = PaddingValues(bottom = bottomPadding + 32.dp)) {
                 item("hero") {
@@ -434,20 +427,11 @@ private fun ArtistContent(opened: ArtistOpened, bottomPadding: Dp) {
                 bio?.let { b -> item("bio") { ArtistBioPanel(b) } }
                 item("about") { AboutCard(page, genre) { showInfo = true } }
             }
-            }
-            }
 
-            // iOS 26 리퀴드 글래스 활성화 시 상단 블러 제거 -> 상태바 페더 스크림으로 전환해 스크롤 목록과 유리 버튼의 조화를 유지합니다.
-            if (artistGlassOn) {
-                CustomLiquidGlass.TopStatusFeatherScrim({ solid }, statusTop + 36.dp)
-            } else {
-                ScrollEdge({ solid }, statusTop + 60.dp + 34.dp, pageHeight) { m -> FrostedBackdrop(frost, palette, heroHeight, heroScroll, m, bleed = true) }
-            }
-            CompositionLocalProvider(LocalExtendedHazeState provides (if (artistGlassOn) artistHaze else null)) {
-                ArtistTopBar(page, { solid }, hasMix = page.radioPlaylistId != null && !offline, favorite = favorite,
-                    onMix = mix, onShare = { sharing = true }, onSignature = { showSignature = true }, onFavorite = toggleFavorite,
-                    onColor = { pageColor = true }, shareable = !uploads)
-            }
+            ScrollEdge({ solid }, statusTop + 60.dp + 34.dp, pageHeight) { m -> FrostedBackdrop(frost, palette, heroHeight, heroScroll, m, bleed = true) }
+            ArtistTopBar(page, { solid }, hasMix = page.radioPlaylistId != null && !offline, favorite = favorite,
+                onMix = mix, onShare = { sharing = true }, onSignature = { showSignature = true }, onFavorite = toggleFavorite,
+                onColor = { pageColor = true }, shareable = !uploads)
         }
 
         if (showInfo) InfoSheet(page, genre, favorite, onFavorite = toggleFavorite, onShare = { showInfo = false; sharing = true }) { showInfo = false }
@@ -612,18 +596,10 @@ internal fun ArtistTopBar(
     }
     Box(Modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().statusBarsPadding().height(60.dp)) {
-            if (CustomLiquidGlass.isEnabled()) {
-                CustomLiquidGlass.FloatingTitlePill(
-                    title = page.name,
-                    alphaProvider = solid,
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 108.dp),
-                )
-            } else {
-                Text(
-                    page.name, Modifier.align(Alignment.Center).padding(horizontal = 112.dp).graphicsLayer { alpha = solid() },
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                page.name, Modifier.align(Alignment.Center).padding(horizontal = 112.dp).graphicsLayer { alpha = solid() },
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
             com.prism.music.ui.components.RoundAction(PrismIcons.ArrowBack, tr(R.string.back), Modifier.align(Alignment.CenterStart).padding(start = 12.dp), glass = true) { nav.back() }
             Row(Modifier.align(Alignment.CenterEnd).padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (hasMix) com.prism.music.ui.components.RoundAction(PrismIcons.Radio, tr(R.string.start_mix, page.name), glass = true, onClick = onMix)

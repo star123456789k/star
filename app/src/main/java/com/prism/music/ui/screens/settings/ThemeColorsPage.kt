@@ -469,9 +469,11 @@ fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean =
             val glassContext = LocalContext.current
             val extendedLiquidGlass = com.prism.music.custom.CustomSettings.rememberExtendedLiquidGlass()
             val liquidGlassTone = com.prism.music.custom.CustomSettings.rememberLiquidGlassTone()
+            val crystalTone = com.prism.music.custom.CustomSettings.rememberLiquidGlassCrystal()
             val glassCoverSheen = com.prism.music.custom.CustomSettings.rememberGlassCoverSheen()
             val glassVizOptics = com.prism.music.custom.CustomSettings.rememberGlassVisualizerOptics()
             val glassIslandBlur = com.prism.music.custom.CustomSettings.rememberGlassIslandBlur()
+            val liquidAmbientBackdrop = com.prism.music.custom.CustomSettings.rememberLiquidAmbientBackdrop()
             fun set(part: GlassAlso, on: Boolean) {
                 val (more, pages) = glassAlsoToStored(if (on) also + part else also - part)
                 if (more != look.more) prefs.setGlassMore(more)
@@ -499,6 +501,15 @@ fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean =
                 ) {
                     com.prism.music.custom.CustomSettings.setLiquidGlassTone(glassContext, it)
                 }
+                SwitchRow(
+                    "크리스탈 톤 확장",
+                    crystalTone,
+                    value = "선명한 프리즘 색분산 광택과 고투명 커트 크리스탈 질감",
+                    info = "리퀴드 글래스를 선명하고 화려한 크리스탈 톤으로 확장합니다. 유리 테두리에 다이아몬드 프리즘 분산 광택, 대각선 커트 패싯 반사, 고선명 굴절 효과를 적용합니다.",
+                    changed = crystalTone,
+                ) {
+                    com.prism.music.custom.CustomSettings.setLiquidGlassCrystalEnabled(glassContext, it)
+                }
                 ShowChipsRow(
                     "리퀴드 글래스 세부 효과",
                     listOf(
@@ -511,9 +522,12 @@ fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean =
                         ShowOption("아일랜드 유리 질감", glassIslandBlur) {
                             com.prism.music.custom.CustomSettings.setGlassIslandBlurEnabled(glassContext, it)
                         },
+                        ShowOption("리퀴드 앰비언트 배경", liquidAmbientBackdrop) {
+                            com.prism.music.custom.CustomSettings.setLiquidAmbientBackdropEnabled(glassContext, it)
+                        },
                     ),
-                    info = "표지 유리 베벨·스와이프 반사광, 비주얼라이저·분위기 광학 커스틱, 다이내믹 아일랜드·엣지 링 유리 광택을 개별 제어합니다.",
-                    changed = !glassCoverSheen || !glassVizOptics || !glassIslandBlur,
+                    info = "표지 유리 베벨·스와이프 반사광, 비주얼라이저·분위기 광학 커스틱, 다이내믹 아일랜드·엣지 링 유리 광택, 그리고 홈/페이지의 앰비언트 배경을 리퀴드 글래스 전용 광학 배경으로 전환할지 개별 제어합니다.",
+                    changed = !glassCoverSheen || !glassVizOptics || !glassIslandBlur || !liquidAmbientBackdrop,
                 )
             }
         }
@@ -727,7 +741,7 @@ val themeColorsIndex: List<SettingEntry> by lazy {
             SettingEntry(page, glass, tr(R.string.glass), tr(R.string.blur_transparent) + " " + tr(R.string.liquid_glass) + " " + tr(R.string.frosted_glass) + " " + tr(R.string.glass_style)),
             SettingEntry(page, glass, tr(R.string.glass_blur), tr(R.string.glass_blur_info), needs = turnOn(tr(R.string.frosted_glass)) { (it.frostedGlass || it.liquidGlass) && !(it.liquidGlass && it.glassKind == GlassKind.CLEAR) }),
             SettingEntry(page, glass, tr(R.string.glass_frost), tr(R.string.glass_frost_info), needs = turnOn(tr(R.string.frosted_glass)) { it.frostedGlass || it.liquidGlass }),
-            SettingEntry(page, glass, tr(R.string.tl_glass_also_on), listOf(R.string.glass_on_more_of_the_screen, R.string.glass_on_more_of_the_screen_detail, R.string.frosted_pages, R.string.blur_artist_album_playlist).joinToString(" ") { tr(it) }),
+            SettingEntry(page, glass, tr(R.string.tl_glass_also_on), listOf(R.string.glass_on_more_of_the_screen, R.string.glass_on_more_of_the_screen_detail, R.string.frosted_pages, R.string.blur_artist_album_playlist).joinToString(" ") { tr(it) } + " 리퀴드 글래스 확장 크리스탈 톤 앰비언트 배경"),
             SettingEntry(page, tr(R.string.home_screen_widgets), tr(R.string.home_screen_widgets), tr(R.string.widget_background_transparent_see_through_color)),
         )
     }

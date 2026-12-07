@@ -106,6 +106,8 @@ class FloatingLyricsController(
         CustomSettings.isExtendedLiquidGlassEnabled(context) && CustomSettings.isGlassIslandBlurEnabled(context)
     private var liquidGlassStrength: Float =
         CustomSettings.liquidGlassIntensityMultiplier(CustomSettings.getLiquidGlassTone(context))
+    private var liquidGlassCrystal: Boolean =
+        CustomSettings.isLiquidGlassCrystalEnabled(context)
     private var edgeFadePending: Boolean = false
 
     private var config = FloatingLyricsSettings.get(context)
@@ -267,13 +269,15 @@ class FloatingLyricsController(
                 CustomSettings.observeExtendedLiquidGlass(context),
                 CustomSettings.observeLiquidGlassTone(context),
                 CustomSettings.observeGlassIslandBlur(context),
-            ) { ext, tone, islandOn ->
-                (ext && islandOn) to CustomSettings.liquidGlassIntensityMultiplier(tone)
-            }.distinctUntilChanged().collect { (enabled, strength) ->
+                CustomSettings.observeLiquidGlassCrystal(context),
+            ) { ext, tone, islandOn, crystal ->
+                Triple(ext && islandOn, CustomSettings.liquidGlassIntensityMultiplier(tone), ext && crystal)
+            }.distinctUntilChanged().collect { (enabled, strength, crystal) ->
                 liquidGlassEnabled = enabled
                 liquidGlassStrength = strength
-                overlayView?.setLiquidGlassStyle(enabled, strength)
-                edgeOverlayView?.setLiquidGlassStyle(enabled, strength)
+                liquidGlassCrystal = crystal
+                overlayView?.setLiquidGlassStyle(enabled, strength, crystal)
+                edgeOverlayView?.setLiquidGlassStyle(enabled, strength, crystal)
             }
         }
     }
@@ -694,7 +698,7 @@ class FloatingLyricsController(
         view.setArtwork(currentArtwork)
         view.setPalette(currentPalette.accent, currentPalette.c0, currentPalette.c1, currentPalette.c2)
         view.setMoodTheme(activeMoodTheme)
-        view.setLiquidGlassStyle(liquidGlassEnabled, liquidGlassStrength)
+        view.setLiquidGlassStyle(liquidGlassEnabled, liquidGlassStrength, liquidGlassCrystal)
         view.setPlaying(player.isPlaying)
 
         try {
@@ -738,7 +742,7 @@ class FloatingLyricsController(
             setPalette(currentPalette.accent, currentPalette.c0, currentPalette.c1, currentPalette.c2)
             setMoodTheme(activeMoodTheme, moodEffectEnabled || config.effectOnlyMode)
             setIntensity(config.edgeVisualizerIntensity)
-            setLiquidGlassStyle(liquidGlassEnabled, liquidGlassStrength)
+            setLiquidGlassStyle(liquidGlassEnabled, liquidGlassStrength, liquidGlassCrystal)
         }
         val params = buildEdgeLayoutParams()
         try {

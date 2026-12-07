@@ -890,6 +890,7 @@ internal fun ReactiveBackdropLayer(
     modifier: Modifier = Modifier,
 ) {
     val glassOptics = com.prism.music.custom.CustomLiquidGlass.visualizerOpticsStrength()
+    val crystalBoost = com.prism.music.custom.CustomLiquidGlass.crystalVisualizerStrength()
     Canvas(modifier.fillMaxSize()) {
         @Suppress("UNUSED_VARIABLE")
         val tick = state.frameTick.longValue
@@ -897,8 +898,8 @@ internal fun ReactiveBackdropLayer(
         if (vis <= 0.005f) return@Canvas
 
         when (style) {
-            VisualizerStyle.MELODY -> drawMelodyBackdrop(state, albumColors, accent, vis, glassOptics)
-            VisualizerStyle.BASS -> drawBassBackdrop(state, accent, coverCenterYFraction, vis, glassOptics = glassOptics)
+            VisualizerStyle.MELODY -> drawMelodyBackdrop(state, albumColors, accent, vis, glassOptics, crystalBoost)
+            VisualizerStyle.BASS -> drawBassBackdrop(state, accent, coverCenterYFraction, vis, glassOptics = glassOptics, crystalBoost = crystalBoost)
             VisualizerStyle.AUTO -> {
                 val b = state.smoothSceneBlend()
                 val f = state.smoothClimaxFusion()
@@ -906,8 +907,8 @@ internal fun ReactiveBackdropLayer(
                 val mVis = vis * maxOf(1f - b, f * 0.86f)
                 val bStarVis = vis * maxOf(b, f)
                 val bNebulaWeight = if (f > 0.01f) (b * (1f - f * 0.70f) + f * 0.28f).coerceIn(0f, 1f) else 1f
-                if (mVis > 0.008f) drawMelodyBackdrop(state, albumColors, accent, mVis, glassOptics)
-                if (bStarVis > 0.008f) drawBassBackdrop(state, accent, coverCenterYFraction, bStarVis, nebulaWeight = bNebulaWeight, glassOptics = glassOptics)
+                if (mVis > 0.008f) drawMelodyBackdrop(state, albumColors, accent, mVis, glassOptics, crystalBoost)
+                if (bStarVis > 0.008f) drawBassBackdrop(state, accent, coverCenterYFraction, bStarVis, nebulaWeight = bNebulaWeight, glassOptics = glassOptics, crystalBoost = crystalBoost)
             }
             VisualizerStyle.OFF -> {}
         }
@@ -920,9 +921,10 @@ private fun DrawScope.drawMelodyBackdrop(
     accent: Color,
     vis: Float,
     glassOptics: Float = 0f,
+    crystalBoost: Float = 0f,
 ) {
     if (state.melodyClassicBuild42) {
-        drawMelodyBackdropBuild42(state, albumColors, accent, vis, glassOptics)
+        drawMelodyBackdropBuild42(state, albumColors, accent, vis, glassOptics, crystalBoost)
         return
     }
     val rms = state.melodyHaloRms
@@ -946,6 +948,7 @@ private fun DrawScope.drawMelodyBackdrop(
                 accent = accent,
                 alpha = vis,
                 glassOptics = glassOptics,
+                crystal = crystalBoost,
             ),
         )
     } else {
@@ -1073,6 +1076,7 @@ private fun DrawScope.drawMelodyBackdropBuild42(
     accent: Color,
     vis: Float,
     glassOptics: Float = 0f,
+    crystalBoost: Float = 0f,
 ) {
     val rms = state.melodyHaloRms
     val bass = state.melodyBreath
@@ -1095,6 +1099,7 @@ private fun DrawScope.drawMelodyBackdropBuild42(
                 accent = accent,
                 alpha = vis,
                 glassOptics = glassOptics,
+                crystal = crystalBoost,
             ),
         )
     } else {
@@ -1171,6 +1176,7 @@ private fun DrawScope.drawBassBackdrop(
     vis: Float,
     nebulaWeight: Float = 1f,
     glassOptics: Float = 0f,
+    crystalBoost: Float = 0f,
 ) {
     val bass = state.bassBackdropPulse
     val midHigh = state.frame.midHighEnergy
@@ -1193,6 +1199,7 @@ private fun DrawScope.drawBassBackdrop(
                     accent = accent,
                     alpha = nebVis,
                     glassOptics = glassOptics,
+                    crystal = crystalBoost,
                 ),
             )
         } else {

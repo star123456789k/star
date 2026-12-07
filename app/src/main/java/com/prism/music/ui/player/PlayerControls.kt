@@ -235,6 +235,7 @@ fun ThinSlider(
     )
     val liquidGlassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
+    val crystalGlassOn = com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
     val dragMorph by animateFloatAsState(
         if (dragging) 1f else 0f,
         spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium),
@@ -361,10 +362,10 @@ fun ThinSlider(
                     else drawRoundRect(Color.White.copy(alpha = 0.92f), size = played, cornerRadius = r)
                     if (liquidGlassOn && played.width > size.height * 1.2f) {
                         drawLine(
-                            Color.White.copy(alpha = (0.28f * glassScale).coerceAtMost(0.45f)),
+                            (if (crystalGlassOn) Color(0xFF99F6FF) else Color.White).copy(alpha = ((if (crystalGlassOn) 0.48f else 0.28f) * glassScale).coerceAtMost(0.62f)),
                             Offset(r.x * 0.6f, 0.5.dp.toPx()),
                             Offset((played.width - r.x * 0.6f).coerceAtLeast(r.x), 0.5.dp.toPx()),
-                            strokeWidth = 0.7.dp.toPx(),
+                            strokeWidth = (if (crystalGlassOn) 0.9.dp else 0.7.dp).toPx(),
                             cap = StrokeCap.Round,
                         )
                     }
@@ -467,17 +468,28 @@ fun ThinSlider(
                                 )
                             }
                             drawRoundRect(
-                                Brush.verticalGradient(
-                                    0.0f to Color.White.copy(alpha = (0.78f + 0.16f * dragMorph).coerceAtMost(0.98f)),
-                                    0.5f to Color.White.copy(alpha = 0.22f + 0.18f * dragMorph),
-                                    1.0f to Color.White.copy(alpha = 0.42f + 0.24f * dragMorph),
-                                    startY = top,
-                                    endY = top + capH,
-                                ),
+                                if (crystalGlassOn) {
+                                    Brush.verticalGradient(
+                                        0.0f to Color.White.copy(alpha = (0.90f + 0.08f * dragMorph).coerceAtMost(1f)),
+                                        0.38f to Color(0xFF99F6FF).copy(alpha = 0.45f + 0.25f * dragMorph),
+                                        0.72f to Color(0xFFD8B4FE).copy(alpha = 0.40f + 0.25f * dragMorph),
+                                        1.0f to Color(0xFFE0F2FE).copy(alpha = 0.62f + 0.24f * dragMorph),
+                                        startY = top,
+                                        endY = top + capH,
+                                    )
+                                } else {
+                                    Brush.verticalGradient(
+                                        0.0f to Color.White.copy(alpha = (0.78f + 0.16f * dragMorph).coerceAtMost(0.98f)),
+                                        0.5f to Color.White.copy(alpha = 0.22f + 0.18f * dragMorph),
+                                        1.0f to Color.White.copy(alpha = 0.42f + 0.24f * dragMorph),
+                                        startY = top,
+                                        endY = top + capH,
+                                    )
+                                },
                                 Offset(left, top),
                                 Size(capW, capH),
                                 corner,
-                                style = androidx.compose.ui.graphics.drawscope.Stroke((0.85f + 0.40f * dragMorph).dp.toPx()),
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(((if (crystalGlassOn) 1.0f else 0.85f) + 0.40f * dragMorph).dp.toPx()),
                             )
                         } else {
                             drawCircle(Color.Black.copy(alpha = 0.18f), knob + 1.5f, Offset(x, y + 1f))
