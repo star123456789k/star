@@ -79,11 +79,14 @@ import com.prism.music.ui.theme.LocalAppSettings
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -92,11 +95,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -109,6 +114,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.graphics.SolidColor
@@ -118,6 +124,7 @@ import com.prism.music.ui.components.pane
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.prism.music.custom.CustomLiquidGlass.liquidGlassPress
@@ -135,6 +142,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.exp
 
 // Moving from the first frame and easing out (#258, 1.7.9.1): the old curve (0.41, 0, 0.12, 0.99) over 400 ms barely
 // moved for its first ~100 ms and then rushed, so a slower phone (a Moto E7 Plus at ~15 frames a second) drew a line
@@ -555,14 +563,13 @@ fun CurrentLyricStrip(
     val transHeight = if (stripTranslationEnabled) with(density) { transLineHeight.toDp() } + 2.dp else 0.dp
     val fixedStripHeight = origHeight + transHeight + 22.dp
     val place = if (centered) Alignment.Center else Alignment.CenterStart
-    BoxWithConstraints(
+    Box(
         Modifier
             .fillMaxWidth()
             .height(fixedStripHeight)
             .padding(bottom = 4.dp),
         contentAlignment = place,
     ) {
-        val stripWidth = maxWidth
         when {
             // A podcast episode has no lyrics to look for: keeps the exact fixed room, empty.
             state.song.isEpisode -> Spacer(Modifier.fillMaxWidth())
@@ -583,8 +590,6 @@ fun CurrentLyricStrip(
                 // A right-to-left line (Arabic, Hebrew…) runs from the right of the strip, its arrow at its end on the left.
                 val rtl = !instrumental && isRtl(text)
                 val stripStyle = baseStyle.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content).withLyricsFont()
-                val sideIconsDp = if (centered) (if (instrumental) 44.dp else 40.dp) else (if (instrumental) 42.dp else 20.dp)
-                val textMaxWidthPx = with(density) { (stripWidth - 28.dp - sideIconsDp - 8.dp).coerceAtLeast(80.dp).toPx().toInt() }
                 StripRow(onClick, note = instrumental, rtl = rtl, centered = centered) {
                     AnimatedContent(
                         index to text,
@@ -599,14 +604,17 @@ fun CurrentLyricStrip(
                         val trans = if (stripTranslationEnabled && !instrumental) {
                             translatedLine(customTranslation, i, t)
                         } else null
-                        val measureWeight = FontWeight(maxOf(stripStyle.fontWeight?.weight ?: 500, look.sungWeight))
-                        val fittedOrigStyle = rememberFittedSingleLineStyle(
-                            text = t,
-                            style = stripStyle,
-                            maxWidthPx = textMaxWidthPx,
-                            minFontSp = 9.5f,
-                            measureWeight = if (line != null && !line.isGap) measureWeight else stripStyle.fontWeight,
-                        )
+                        val wordOffsets = remember(line) {
+                            if (line == null || !line.isWordSynced) emptyList()
+                            else {
+                                var acc = 0
+                                line.words.map { w -> val start = acc; acc += w.text.length; start to acc }
+                            }
+                        }
+                        val progressProvider: () -> Float = remember(lines, i, line, wordOffsets, clock) {
+                            { lyricLineProgress(lines, i, line, clock.value, wordOffsets) }
+                        }
+                        val origScrollStyle = stripStyle.copy(textAlign = TextAlign.Unspecified)
                         val stripAccent = onDark(MaterialTheme.colorScheme.primary)
                         Column(
                             modifier = Modifier
@@ -650,40 +658,50 @@ fun CurrentLyricStrip(
                                 },
                             horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
                         ) {
-                            if (line != null && !line.isGap && (line.isWordSynced || !look.plainWhenLineTimed)) {
-                                SungLine(line, clock, fittedOrigStyle.copy(shadow = look.shadow), look, null, maxLines = 1, strip = true)
-                            } else {
-                                Text(
-                                    t,
-                                    style = fittedOrigStyle,
-                                    color = if (instrumental) Color.White.copy(alpha = 0.5f) else Color.White,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                            ProgressScrollingLyricRow(
+                                lineKey = i to t,
+                                progressProvider = progressProvider,
+                                isPlaying = isPlaying,
+                                centered = centered,
+                                rtl = rtl,
+                            ) {
+                                if (line != null && !line.isGap && (line.isWordSynced || !look.plainWhenLineTimed)) {
+                                    SungLine(line, clock, origScrollStyle.copy(shadow = look.shadow), look, null, maxLines = 1, strip = true)
+                                } else {
+                                    Text(
+                                        t,
+                                        style = origScrollStyle,
+                                        color = if (instrumental) Color.White.copy(alpha = 0.5f) else Color.White,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Visible,
+                                    )
+                                }
                             }
                             if (trans != null) {
                                 val rawTransStyle = stripStyle.copy(
                                     fontSize = transFontSize,
                                     lineHeight = transLineHeight,
+                                    textAlign = TextAlign.Unspecified,
                                     shadow = look.shadow,
                                 )
-                                val fittedTransStyle = rememberFittedSingleLineStyle(
-                                    text = trans,
-                                    style = rawTransStyle,
-                                    maxWidthPx = textMaxWidthPx,
-                                    minFontSp = 8.5f,
-                                )
-                                Text(
-                                    trans,
-                                    style = fittedTransStyle,
-                                    textAlign = if (centered) TextAlign.Center else null,
-                                    color = Color.White.copy(alpha = transBrightness),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
+                                ProgressScrollingLyricRow(
+                                    lineKey = i to trans,
+                                    progressProvider = progressProvider,
+                                    isPlaying = isPlaying,
+                                    centered = centered,
+                                    rtl = isRtl(trans),
                                     modifier = Modifier.padding(top = 1.dp),
-                                )
+                                ) {
+                                    Text(
+                                        trans,
+                                        style = rawTransStyle,
+                                        color = Color.White.copy(alpha = transBrightness),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Visible,
+                                    )
+                                }
                             }
                         }
                     }
@@ -736,33 +754,158 @@ fun CurrentLyricStrip(
     }
 }
 
-/** 한 줄에 들어오지 않는 긴 가사는 2줄로 감싸지 않고 글자 크기를 자동 축소해 1줄로 맞춥니다. */
+/** 현재 가사 줄의 가창 진행률(0f..1f)을 단어 싱크 또는 줄 타임스탬프 기준으로 계산합니다. */
+private fun lyricLineProgress(
+    lines: List<LyricLine>,
+    index: Int,
+    line: LyricLine?,
+    nowMs: Long,
+    wordOffsets: List<Pair<Int, Int>>,
+): Float {
+    if (line == null || line.isGap || line.text.isBlank()) return 0f
+    if (line.isWordSynced && wordOffsets.size == line.words.size) {
+        val len = line.text.length.coerceAtLeast(1)
+        return (sungChars(line, wordOffsets, nowMs) / len.toFloat()).coerceIn(0f, 1f)
+    }
+    val lineEndMs = when {
+        line.endMs > line.timeMs -> line.endMs
+        else -> lines.getOrNull(index + 1)?.timeMs?.takeIf { it > line.timeMs }
+            ?: (line.timeMs + (line.text.length * 140L).coerceIn(2_500L, 9_000L))
+    }
+    val effectiveSpan = ((lineEndMs - line.timeMs).coerceAtLeast(400L) * 0.92f).coerceAtLeast(350f)
+    return ((nowMs - line.timeMs).toFloat() / effectiveSpan).coerceIn(0f, 1f)
+}
+
+/**
+ * 한 줄에 들어오지 않는 긴 가사를 폰트 축소 없이 원래 크기 그대로 표시하고,
+ * [progressProvider] 진행률에 맞춰 부드럽게 수평 스크롤하며 좌우 끝에 페이드 마스크를 적용합니다.
+ */
 @Composable
-private fun rememberFittedSingleLineStyle(
-    text: String,
-    style: androidx.compose.ui.text.TextStyle,
-    maxWidthPx: Int,
-    minFontSp: Float = 9.5f,
-    measureWeight: FontWeight? = style.fontWeight,
-): androidx.compose.ui.text.TextStyle {
-    val measurer = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 24)
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    return remember(text, style, maxWidthPx, minFontSp, measureWeight, density, measurer) {
-        if (text.isBlank() || maxWidthPx <= 0 || !style.fontSize.isSp) return@remember style
-        val baseSp = style.fontSize.value
-        val measureBase = if (measureWeight != null && measureWeight != style.fontWeight) style.copy(fontWeight = measureWeight) else style
-        val fullWidth = measurer.measure(text, measureBase, maxLines = 1, softWrap = false).size.width
-        if (fullWidth <= maxWidthPx) return@remember style
-        var candidateSp = (baseSp * (maxWidthPx.toFloat() / fullWidth.toFloat()) * 0.96f)
-            .coerceIn(minFontSp, baseSp)
-        for (step in 0 until 3) {
-            val probe = measureBase.copy(fontSize = candidateSp.sp, lineHeight = (candidateSp * 1.32f).sp)
-            val w = measurer.measure(text, probe, maxLines = 1, softWrap = false).size.width
-            if (w <= maxWidthPx || candidateSp <= minFontSp) break
-            candidateSp = (candidateSp * (maxWidthPx.toFloat() / w.toFloat()) * 0.96f)
-                .coerceIn(minFontSp, baseSp)
+private fun ProgressScrollingLyricRow(
+    lineKey: Any,
+    progressProvider: () -> Float,
+    isPlaying: Boolean,
+    centered: Boolean,
+    rtl: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val latestProgress by rememberUpdatedState(progressProvider)
+    var viewportWidthPx by remember { mutableIntStateOf(0) }
+    var contentWidthPx by remember { mutableIntStateOf(0) }
+    val overflowPx = (contentWidthPx - viewportWidthPx).coerceAtLeast(0).toFloat()
+    val smoothScrollPx = remember(lineKey) { mutableFloatStateOf(0f) }
+
+    fun targetScrollPx(): Float {
+        if (overflowPx <= 1f || viewportWidthPx <= 0) return 0f
+        val activeX = latestProgress().coerceIn(0f, 1f) * contentWidthPx.toFloat()
+        return (activeX - viewportWidthPx * 0.36f).coerceIn(0f, overflowPx)
+    }
+
+    LaunchedEffect(lineKey, overflowPx, viewportWidthPx) {
+        smoothScrollPx.floatValue = targetScrollPx()
+    }
+
+    LaunchedEffect(lineKey, overflowPx > 1f, isPlaying) {
+        if (overflowPx <= 1f) return@LaunchedEffect
+        if (!isPlaying) {
+            snapshotFlow { targetScrollPx() }.collect { target ->
+                smoothScrollPx.floatValue = target
+            }
+            return@LaunchedEffect
         }
-        style.copy(fontSize = candidateSp.sp, lineHeight = (candidateSp * 1.32f).sp)
+        var lastNanos = -1L
+        while (true) {
+            withFrameNanos { nowNanos ->
+                val dt = if (lastNanos < 0L) (1f / 60f) else ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0.002f, 0.05f)
+                lastNanos = nowNanos
+                val target = targetScrollPx()
+                val diff = target - smoothScrollPx.floatValue
+                if (abs(diff) > viewportWidthPx * 0.45f) {
+                    smoothScrollPx.floatValue = target
+                } else {
+                    val alpha = 1f - exp(-dt * 11f)
+                    smoothScrollPx.floatValue = (smoothScrollPx.floatValue + diff * alpha).coerceIn(0f, overflowPx)
+                }
+            }
+        }
+    }
+
+    val fadeModifier = if (overflowPx > 1f) {
+        Modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                val fadePx = 22.dp.toPx().coerceAtMost(size.width * 0.22f)
+                if (fadePx <= 1f) return@drawWithContent
+                val cur = smoothScrollPx.floatValue.coerceIn(0f, overflowPx)
+                val startFadeFrac = (cur / fadePx).coerceIn(0f, 1f)
+                val endFadeFrac = ((overflowPx - cur) / fadePx).coerceIn(0f, 1f)
+                val leftFade = if (rtl) endFadeFrac else startFadeFrac
+                val rightFade = if (rtl) startFadeFrac else endFadeFrac
+                if (leftFade > 0.01f) {
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            0f to Color.Black.copy(alpha = 1f - leftFade),
+                            1f to Color.Black,
+                            startX = 0f,
+                            endX = fadePx,
+                        ),
+                        topLeft = Offset.Zero,
+                        size = Size(fadePx, size.height),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+                if (rightFade > 0.01f) {
+                    val rightStart = size.width - fadePx
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            0f to Color.Black,
+                            1f to Color.Black.copy(alpha = 1f - rightFade),
+                            startX = rightStart,
+                            endX = size.width,
+                        ),
+                        topLeft = Offset(rightStart, 0f),
+                        size = Size(fadePx, size.height),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+            }
+    } else {
+        Modifier
+    }
+
+    Box(modifier.fillMaxWidth().clipToBounds().then(fadeModifier)) {
+        Box(
+            modifier = Modifier
+                .layout { measurable, constraints ->
+                    val viewW = if (constraints.hasBoundedWidth) constraints.maxWidth else 0
+                    val unbounded = constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity)
+                    val placeable = measurable.measure(unbounded)
+                    val layoutW = if (viewW > 0) viewW else placeable.width
+                    if (viewportWidthPx != layoutW) viewportWidthPx = layoutW
+                    if (contentWidthPx != placeable.width) contentWidthPx = placeable.width
+                    layout(layoutW, placeable.height) {
+                        val x = if (placeable.width <= layoutW) {
+                            when {
+                                centered -> (layoutW - placeable.width) / 2
+                                rtl -> layoutW - placeable.width
+                                else -> 0
+                            }
+                        } else {
+                            if (rtl) layoutW - placeable.width else 0
+                        }
+                        placeable.place(x, 0)
+                    }
+                }
+                .graphicsLayer {
+                    if (overflowPx > 1f) {
+                        translationX = if (rtl) smoothScrollPx.floatValue else -smoothScrollPx.floatValue
+                    }
+                },
+        ) {
+            content()
+        }
     }
 }
 

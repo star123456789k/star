@@ -693,7 +693,7 @@ internal fun stepMoodParticles(
                     MoodEffectTheme.FIRE -> 0.24f + 0.18f * p.depth
                     MoodEffectTheme.LANTERN -> 0.046f + 0.038f * p.depth
                     MoodEffectTheme.BUTTERFLY -> 0.055f + 0.042f * p.depth
-                    MoodEffectTheme.COFFEE_CAFE -> 0.050f + 0.032f * p.depth
+                    MoodEffectTheme.COFFEE_CAFE -> 0.024f + 0.018f * p.depth
                     MoodEffectTheme.LOVE -> 0.072f + 0.058f * p.depth
                     MoodEffectTheme.FIREFLY -> 0.034f + 0.026f * p.depth
                     MoodEffectTheme.OCEAN, MoodEffectTheme.UNDERWATER -> 0.052f + 0.042f * p.depth
@@ -1775,25 +1775,81 @@ internal fun DrawScope.drawMoodAmbientTheme(
         }
 
         MoodEffectTheme.COFFEE_CAFE -> {
-            cache.drawRadial2(nc, 131L, w, h, w * 0.5f, h * 0.78f, w * 0.85f, 0xD97706, (0.18f * capped).coerceAtMost(0.25f))
-            strokeP.strokeWidth = 3.2f * d
-            strokeP.color = argb(0xFDE68A, (0.13f * capped).coerceAtMost(0.19f))
-            for (s in 0 until 4) {
-                val bx = w * (0.22f + s * 0.18f)
-                val by = h * 0.82f
+            // 1) 상단 에디슨 전구 앰버 글로우 + 하단 로스팅 에스프레소 온기
+            cache.drawRadial2(
+                nc, 131L, w, h, w * 0.78f, h * 0.14f, w * 0.90f,
+                0xF59E0B, ((0.14f + rms * 0.05f) * capped).coerceAtMost(0.22f), slot = 0,
+            )
+            cache.drawRadial2(
+                nc, 1320L, w, h, w * 0.18f, h * 0.88f, w * 0.78f,
+                0xB45309, (0.11f * capped).coerceAtMost(0.17f), slot = 1,
+            )
+            // 2) 카페 창가로 비스듬히 들어오는 오후 햇살 빛줄기 2줄기
+            for (beam in 0..1) {
+                val shift = sin(t * 0.22f + beam * 1.9f) * w * 0.035f
+                val topX = w * (0.48f + beam * 0.30f) + shift
+                val beamW = w * (0.16f + beam * 0.05f)
+                val botX = topX - h * 0.42f
+                val beamAlpha = ((0.030f + 0.012f * sin(t * 0.45f + beam * 2.1f) + rms * 0.012f) * capped).coerceIn(0f, 0.055f)
+                fillP.color = argb(0xFDE68A, beamAlpha)
                 path.rewind()
-                path.moveTo(bx, by)
-                for (seg in 1..6) {
-                    val sy = by - seg * 22f * d
-                    val sx = bx + sin(t * 1.4f + seg * 0.8f + s) * 14f * d
-                    path.lineTo(sx, sy)
-                }
-                nc.drawPath(path, strokeP)
+                path.moveTo(topX, 0f)
+                path.lineTo(topX + beamW, 0f)
+                path.lineTo(botX + beamW * 1.35f, h)
+                path.lineTo(botX, h)
+                path.close()
+                nc.drawPath(path, fillP)
             }
-            for (i in 0 until min(18, pCount)) {
+            // 3) 35mm 빈티지 웜 카페 보케 오브 (크림 · 텅스텐 골드 · 캐러멜 · 로스트 앰버)
+            strokeP.strokeWidth = 0.85f * d
+            for (k in 0 until 7) {
+                val bx = w * (0.10f + ((k * 0.29f + 0.07f) % 0.82f)) + sin(t * 0.28f + k * 1.4f) * 14f * d
+                val by = h * (0.14f + ((k * 0.37f + 0.05f) % 0.72f)) + cos(t * 0.23f + k * 1.1f) * 12f * d
+                val br = (20f + (k % 3) * 14f) * d * (1f + midHigh * 0.08f)
+                val col = when (k % 4) {
+                    0 -> 0xFDE68A
+                    1 -> 0xFBBF24
+                    2 -> 0xFB923C
+                    else -> 0xD97706
+                }
+                val pulse = 0.75f + 0.25f * sin(t * 0.72f + k * 1.3f)
+                val ba = (0.095f * pulse * capped).coerceIn(0f, 0.16f)
+                drawNativeSoftOrb(nc, bx, by, br, col, ba, fillP)
+                if (k % 2 == 0) {
+                    strokeP.color = argb(0xFEF3C7, (ba * 0.68f).coerceAtMost(0.11f))
+                    nc.drawCircle(bx, by, br * 0.88f, strokeP)
+                }
+            }
+            // 4) 따뜻한 빛 속을 천천히 유영하는 골든 더스트 모트 & 미세 렌즈 글린트
+            val opticsLift = 1f + glassOptics * 0.18f
+            for (i in 0 until min(26, pCount)) {
                 val p = particles[i]
-                fillP.color = argb(0xFCD34D, (0.18f * p.depth * capped).coerceIn(0f, 0.32f))
-                nc.drawCircle(p.x * w, p.y * h, (2.0f + p.size * 2.2f) * d, fillP)
+                val px = p.x * w
+                val py = p.y * h
+                val tw = 0.42f + 0.58f * ((sin(t * 1.55f + p.phase) + 1f) * 0.5f)
+                val alpha = ((0.14f + 0.22f * p.depth) * tw * capped * opticsLift).coerceIn(0f, 0.42f)
+                val col = if (i % 3 == 0) 0xFEF3C7 else if (i % 3 == 1) 0xFCD34D else 0xFDBA74
+                val r = (1.5f + p.size * 1.7f) * d
+                fillP.color = argb(col, alpha * 0.26f)
+                nc.drawCircle(px, py, r * 2.1f, fillP)
+                fillP.color = argb(col, alpha)
+                nc.drawCircle(px, py, r * 0.85f, fillP)
+                if (i % 7 == 0) {
+                    val sc = ((3.0f + p.size * 1.4f) * d * opticsLift) / 100f
+                    drawNativeFillShape(nc, MoodNativeShapeCache.fourPointStarPath, px, py, sc, sc, 0f, argb(0xFFFBEB, alpha * 0.76f), fillP)
+                }
+            }
+            // 5) 비 오는 카페 유리창 좌우 가장자리 미세 빗방울 이슬 글린트
+            for (r in 0 until 6) {
+                val fracX = if (r % 2 == 0) 0.045f + (r / 2) * 0.038f else 0.955f - (r / 2) * 0.038f
+                val cycle = (t * (0.045f + (r % 3) * 0.015f) + r * 0.19f) % 1.10f
+                val dx = w * fracX + sin(t * 0.9f + r * 2.3f) * 2.5f * d
+                val dy = (cycle - 0.05f) * h
+                val trail = (14f + (r % 3) * 7f) * d
+                val dropA = ((0.14f + 0.08f * ((sin(t * 1.2f + r) + 1f) * 0.5f)) * capped).coerceIn(0f, 0.26f)
+                drawNativeTaperedStreak(nc, dx, dy - trail, dx, dy, 0xFDE68A, dropA * 0.55f, 1.0f * d, strokeP)
+                fillP.color = argb(0xFEF3C7, dropA)
+                nc.drawCircle(dx, dy, 1.9f * d, fillP)
             }
         }
 
