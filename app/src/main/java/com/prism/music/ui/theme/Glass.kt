@@ -250,7 +250,7 @@ fun GlassSurface(
                     }
                 }
                 if (tint.isSpecified) tint(tint)
-                else if (onMedia) tint(Color.Black.copy(alpha = 0.12f))
+                else if (onMedia) tint(Color.Black.copy(alpha = if (extended) 0.06f else 0.12f))
                 else {
                     if (clear) clearTint(dark, look.frost).let { if (it.alpha > 0f) tint(it) }
                     // #252: the Frost slider. The bar's own Background (Light, Solid) and glass over a picture keep theirs.
@@ -263,7 +263,11 @@ fun GlassSurface(
         Box(
             modifier
                 .shadow(elevation * 0.6f, shape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
-                .hazeGlass(input = HazeInput.Backdrop(haze), style = style)
+                .hazeGlass(
+                    input = HazeInput.Backdrop(haze),
+                    style = style,
+                    performanceMode = if (onMedia) dev.chrisbanes.haze.HazePerformanceMode.Performance else dev.chrisbanes.haze.HazePerformanceMode.Default,
+                )
                 .clip(shape)
                 .then(
                     when {

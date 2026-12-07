@@ -1,6 +1,7 @@
 package com.prism.music.custom
 
 import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -14,9 +15,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -1131,8 +1132,7 @@ fun MoodEffectOverlayLayer(
             )
         }
     }
-    val shapePath = remember { Path() }
-    val auxPath = remember { Path() }
+    val renderCache = remember { MoodRenderCache() }
     val frameTick = remember { mutableLongStateOf(0L) }
     val anim = remember { MoodAnimState() }
     var canvasMounted by remember { mutableStateOf(false) }
@@ -1150,6 +1150,16 @@ fun MoodEffectOverlayLayer(
 
     val hasEffect = activeTheme != null || resolvedAccentMode || anim.currentTheme != null || anim.prevTheme != null || anim.currentAccentActive || anim.prevAccentActive
     val activeAnim = visible && lifecycleStarted && (isPlaying || canvasMounted) && hasEffect
+    val view = LocalView.current
+    DisposableEffect(activeAnim && isPlaying) {
+        if (activeAnim && isPlaying && Build.VERSION.SDK_INT >= 35) {
+            val before = view.requestedFrameRate
+            view.requestedFrameRate = 120f
+            onDispose { view.requestedFrameRate = before }
+        } else {
+            onDispose { }
+        }
+    }
 
     LaunchedEffect(activeAnim, isPlaying, activeTheme, resolvedAccentMode, bassSpeedMultiplier) {
         if (!activeAnim) {
@@ -1160,22 +1170,16 @@ fun MoodEffectOverlayLayer(
         }
         if (!canvasMounted) canvasMounted = true
         var lastNanos = -1L
-        var lastEmitNanos = -1L
-        var accumDt = 0f
+        var smoothDt = 1f / 60f
+        var firstFrame = true
         while (true) {
             var keepRunning = true
             withFrameNanos { nowNanos ->
-                val rawDt = if (lastNanos < 0L) 0.016f else ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                val rawDt = if (lastNanos < 0L) (1f / 60f) else ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0.002f, 0.035f)
                 lastNanos = nowNanos
-                accumDt += rawDt
-
-                // 60fps 상한 제한 (고주사율 디스플레이에서도 매 8ms 과도한 드로우 방지)
-                if (lastEmitNanos >= 0L && (nowNanos - lastEmitNanos) < 15_500_000L) {
-                    return@withFrameNanos
-                }
-                val dt = accumDt.coerceIn(0.001f, 0.05f)
-                accumDt = 0f
-                lastEmitNanos = nowNanos
+                smoothDt = if (firstFrame) rawDt else (smoothDt * 0.72f + rawDt * 0.28f)
+                firstFrame = false
+                val dt = smoothDt.coerceIn(0.002f, 0.035f)
 
                 val wantOn = isPlaying && (anim.currentTheme != null || anim.currentAccentActive) && visible
                 anim.presence = if (wantOn) {
@@ -1252,34 +1256,34 @@ fun MoodEffectOverlayLayer(
         if (pT < 0.99f && (oldT != null || prevAcc)) {
             val ov = vis * (1f - pT)
             if (oldT != null) {
-                drawMoodAmbientTheme(oldT, particles, shapePath, auxPath, t, ov * ambientFactor, bb, rms, mh, accentColor, glassOptics, crystalBoost)
+                drawMoodAmbientTheme(oldT, particles, renderCache, t, ov * ambientFactor, bb, rms, mh, accentColor, glassOptics, crystalBoost)
                 if (bw > 0.01f) {
-                    drawMoodBassWarpTheme(oldT, warpParticles, shapePath, t, ov, bw, bb, ki, bassSpeedMultiplier, ox, oy, accentColor)
+                    drawMoodBassWarpTheme(oldT, warpParticles, renderCache, t, ov, bw, bb, ki, bassSpeedMultiplier, ox, oy, accentColor)
                 }
             } else {
                 val cA = accentColor
                 val cB = albumColors.getOrNull(1) ?: lerp(accentColor, Color.White, 0.25f)
                 val cC = albumColors.getOrNull(2) ?: lerp(accentColor, Color.White, 0.12f)
-                drawAccentAmbientEffect(particles, shapePath, t, ov * ambientFactor, bb, rms, mh, cA, cB, cC)
+                drawAccentAmbientEffect(particles, renderCache, t, ov * ambientFactor, bb, rms, mh, cA, cB, cC)
                 if (bw > 0.01f) {
-                    drawAccentBassWarpEffect(warpParticles, shapePath, t, ov, bw, bb, ki, bassSpeedMultiplier, ox, oy, cA, cB, cC)
+                    drawAccentBassWarpEffect(warpParticles, renderCache, t, ov, bw, bb, ki, bassSpeedMultiplier, ox, oy, cA, cB, cC)
                 }
             }
         }
         if (newT != null) {
             val nv = vis * pT
-            drawMoodAmbientTheme(newT, particles, shapePath, auxPath, t, nv * ambientFactor, bb, rms, mh, accentColor, glassOptics, crystalBoost)
+            drawMoodAmbientTheme(newT, particles, renderCache, t, nv * ambientFactor, bb, rms, mh, accentColor, glassOptics, crystalBoost)
             if (bw > 0.01f) {
-                drawMoodBassWarpTheme(newT, warpParticles, shapePath, t, nv, bw, bb, ki, bassSpeedMultiplier, ox, oy, accentColor)
+                drawMoodBassWarpTheme(newT, warpParticles, renderCache, t, nv, bw, bb, ki, bassSpeedMultiplier, ox, oy, accentColor)
             }
         } else if (currAcc) {
             val nv = vis * pT
             val cA = accentColor
             val cB = albumColors.getOrNull(1) ?: lerp(accentColor, Color.White, 0.25f)
             val cC = albumColors.getOrNull(2) ?: lerp(accentColor, Color.White, 0.12f)
-            drawAccentAmbientEffect(particles, shapePath, t, nv * ambientFactor, bb, rms, mh, cA, cB, cC)
+            drawAccentAmbientEffect(particles, renderCache, t, nv * ambientFactor, bb, rms, mh, cA, cB, cC)
             if (bw > 0.01f) {
-                drawAccentBassWarpEffect(warpParticles, shapePath, t, nv, bw, bb, ki, bassSpeedMultiplier, ox, oy, cA, cB, cC)
+                drawAccentBassWarpEffect(warpParticles, renderCache, t, nv, bw, bb, ki, bassSpeedMultiplier, ox, oy, cA, cB, cC)
             }
         }
     }

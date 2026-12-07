@@ -1,28 +1,31 @@
 package com.prism.music.custom
 
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
+import android.graphics.BlendMode as AndroidBlendMode
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.LinearGradient as AndroidLinearGradient
+import android.graphics.Paint as AndroidPaint
+import android.graphics.Path as AndroidPath
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient as AndroidRadialGradient
+import android.graphics.Shader as AndroidShader
+import android.os.Build
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** 공용 분위기 이펙트 파티클 슬롯 (80개 사전 할당, GC 0). */
+/** 공용 분위기 이펙트 파티클 슬롯 (사전 할당, GC 0). */
 internal class MoodParticle(
     var x: Float,
     var y: Float,
@@ -36,7 +39,7 @@ internal class MoodParticle(
     var colorSlot: Int,
 )
 
-/** 베이스 모드 전용 분위기 워프 파티클 슬롯 (56개 사전 할당, 3D 원근 전진, GC 0). */
+/** 베이스 모드 전용 분위기 워프 파티클 슬롯 (사전 할당, 3D 원근 전진, GC 0). */
 internal class MoodWarpParticle(
     var angle: Float,
     var radialSpread: Float,
@@ -49,27 +52,335 @@ internal class MoodWarpParticle(
     var colorSlot: Int,
 )
 
-internal const val MOOD_PARTICLE_COUNT = 64
-internal const val MOOD_WARP_COUNT = 42
+internal const val MOOD_PARTICLE_COUNT = 52
+internal const val MOOD_WARP_COUNT = 34
 
-private val RAINBOW_COLORS = arrayOf(
-    Color(0xFFF43F5E),
-    Color(0xFFF97316),
-    Color(0xFFFACC15),
-    Color(0xFF4ADE80),
-    Color(0xFF38BDF8),
-    Color(0xFFA855F7),
+private val RAINBOW_RGBS = intArrayOf(
+    0xF43F5E,
+    0xF97316,
+    0xFACC15,
+    0x4ADE80,
+    0x38BDF8,
+    0xA855F7,
 )
 
-/**
- * 사전 빌드된 불변(Immutable) 단위 기하 Path & Stroke 캐시 (기준 반경/길이 = 100f).
- * 매 프레임 path.rewind() + cubicTo() 호출을 제거하여 Skia GPU Path 테셀레이션 캐시를 재사용합니다.
- */
-private object MoodShapeCache {
-    val snowflakeStroke = Stroke(width = 15f, cap = StrokeCap.Round)
-    val hexagonStroke = Stroke(width = 18f, join = StrokeJoin.Round)
+private inline fun argb(rgb: Int, alpha: Float): Int {
+    val a = (alpha.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
+    return (a shl 24) or (rgb and 0x00FFFFFF)
+}
 
-    val sakuraPetalPath = Path().apply {
+private fun lerpRgb(rgbA: Int, rgbB: Int, t: Float): Int {
+    val f = t.coerceIn(0f, 1f)
+    val rA = (rgbA ushr 16) and 0xFF
+    val gA = (rgbA ushr 8) and 0xFF
+    val bA = rgbA and 0xFF
+    val rB = (rgbB ushr 16) and 0xFF
+    val gB = (rgbB ushr 8) and 0xFF
+    val bB = rgbB and 0xFF
+    val r = (rA + (rB - rA) * f + 0.5f).toInt().coerceIn(0, 255)
+    val g = (gA + (gB - gA) * f + 0.5f).toInt().coerceIn(0, 255)
+    val b = (bA + (bB - bA) * f + 0.5f).toInt().coerceIn(0, 255)
+    return (r shl 16) or (g shl 8) or b
+}
+
+private fun shaderKey(tag: Long, w: Int, h: Int, b0: Int, b1: Int = 0, extra: Int = 0): Long {
+    var k = tag * -7046029254386353131L
+    k = (k xor w.toLong()) * -7046029254386353131L
+    k = (k xor h.toLong()) * -7046029254386353131L
+    k = (k xor b0.toLong()) * -7046029254386353131L
+    k = (k xor b1.toLong()) * -7046029254386353131L
+    k = (k xor extra.toLong()) * -7046029254386353131L
+    return k
+}
+
+/**
+ * 분위기 이펙트 프레임당 메모리 할당 0 (Paint · Path · Shader 캐시).
+ */
+internal class MoodRenderCache {
+    private fun makeAddPaint(style: AndroidPaint.Style): AndroidPaint =
+        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            this.style = style
+            strokeCap = AndroidPaint.Cap.ROUND
+            strokeJoin = AndroidPaint.Join.ROUND
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                blendMode = AndroidBlendMode.PLUS
+            } else {
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
+            }
+        }
+
+    val addFillPaint: AndroidPaint = makeAddPaint(AndroidPaint.Style.FILL)
+    val addStrokePaint: AndroidPaint = makeAddPaint(AndroidPaint.Style.STROKE)
+    val srcFillPaint: AndroidPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        style = AndroidPaint.Style.FILL
+    }
+    val bgPaint: AndroidPaint = AndroidPaint().apply {
+        style = AndroidPaint.Style.FILL
+        isAntiAlias = false
+    }
+
+    val nativePath: AndroidPath = AndroidPath()
+    val auxNativePath: AndroidPath = AndroidPath()
+
+    private val tmpColors2 = IntArray(2)
+    private val tmpColors3 = IntArray(3)
+    private val tmpColors4 = IntArray(4)
+    private val tmpStops3 = floatArrayOf(0f, 0.5f, 1f)
+    private val tmpStops4 = floatArrayOf(0f, 0.38f, 0.76f, 1f)
+
+    private var bgShaderKey: Long = 0L
+    private var bgShader: AndroidShader? = null
+
+    private var bgShader2Key: Long = 0L
+    private var bgShader2: AndroidShader? = null
+
+    private var accentSheenKey: Long = 0L
+    private var accentSheenShader: AndroidShader? = null
+
+    private var glassSheenKey: Long = 0L
+    private var glassSheenShader: AndroidShader? = null
+
+    private fun updateLinearSlot(
+        slot: Int,
+        key: Long,
+        x0: Float,
+        y0: Float,
+        x1: Float,
+        y1: Float,
+        colors: IntArray,
+        stops: FloatArray?,
+    ): AndroidShader {
+        val currentKey = when (slot) {
+            1 -> bgShader2Key
+            2 -> accentSheenKey
+            3 -> glassSheenKey
+            else -> bgShaderKey
+        }
+        val existing = when (slot) {
+            1 -> bgShader2
+            2 -> accentSheenShader
+            3 -> glassSheenShader
+            else -> bgShader
+        }
+        if (existing != null && currentKey == key) return existing
+        val created = AndroidLinearGradient(x0, y0, x1, y1, colors.clone(), stops?.clone(), AndroidShader.TileMode.CLAMP)
+        when (slot) {
+            1 -> { bgShader2Key = key; bgShader2 = created }
+            2 -> { accentSheenKey = key; accentSheenShader = created }
+            3 -> { glassSheenKey = key; glassSheenShader = created }
+            else -> { bgShaderKey = key; bgShader = created }
+        }
+        return created
+    }
+
+    private fun updateRadialSlot(
+        slot: Int,
+        key: Long,
+        cx: Float,
+        cy: Float,
+        radius: Float,
+        colors: IntArray,
+        stops: FloatArray?,
+    ): AndroidShader {
+        val currentKey = if (slot == 1) bgShader2Key else bgShaderKey
+        val existing = if (slot == 1) bgShader2 else bgShader
+        if (existing != null && currentKey == key) return existing
+        val created = AndroidRadialGradient(cx, cy, radius.coerceAtLeast(1f), colors.clone(), stops?.clone(), AndroidShader.TileMode.CLAMP)
+        if (slot == 1) {
+            bgShader2Key = key
+            bgShader2 = created
+        } else {
+            bgShaderKey = key
+            bgShader = created
+        }
+        return created
+    }
+
+    fun drawVertical2(
+        nc: AndroidCanvas,
+        tag: Long,
+        w: Float,
+        y0: Float,
+        y1: Float,
+        rgb0: Int,
+        a0: Float,
+        rgb1: Int,
+        a1: Float,
+        slot: Int = 0,
+    ) {
+        val b0 = (a0.coerceIn(0f, 1f) * 28f).roundToInt()
+        val b1 = (a1.coerceIn(0f, 1f) * 28f).roundToInt()
+        if (b0 == 0 && b1 == 0) return
+        val wi = w.toInt()
+        val hi = maxOf(y1, y0 + 1f).toInt()
+        val key = shaderKey(tag, wi, hi, b0, b1, rgb0)
+        tmpColors2[0] = argb(rgb0, b0 / 28f)
+        tmpColors2[1] = argb(rgb1, b1 / 28f)
+        bgPaint.shader = updateLinearSlot(slot, key, 0f, y0, 0f, maxOf(y1, y0 + 1f), tmpColors2, null)
+        nc.drawRect(0f, y0, w, y1, bgPaint)
+        bgPaint.shader = null
+    }
+
+    fun drawVertical3(
+        nc: AndroidCanvas,
+        tag: Long,
+        w: Float,
+        h: Float,
+        rgb0: Int,
+        a0: Float,
+        stop1: Float,
+        rgb1: Int,
+        a1: Float,
+        rgb2: Int,
+        a2: Float,
+    ) {
+        val b0 = (a0.coerceIn(0f, 1f) * 28f).roundToInt()
+        val b1 = (a1.coerceIn(0f, 1f) * 28f).roundToInt()
+        val b2 = (a2.coerceIn(0f, 1f) * 28f).roundToInt()
+        val key = shaderKey(tag, w.toInt(), h.toInt(), (b0 shl 6) or b1, b2)
+        tmpColors3[0] = argb(rgb0, b0 / 28f)
+        tmpColors3[1] = argb(rgb1, b1 / 28f)
+        tmpColors3[2] = argb(rgb2, b2 / 28f)
+        tmpStops3[0] = 0f
+        tmpStops3[1] = stop1
+        tmpStops3[2] = 1f
+        bgPaint.shader = updateLinearSlot(0, key, 0f, 0f, 0f, h.coerceAtLeast(1f), tmpColors3, tmpStops3)
+        nc.drawRect(0f, 0f, w, h, bgPaint)
+        bgPaint.shader = null
+    }
+
+    fun drawVertical4(
+        nc: AndroidCanvas,
+        tag: Long,
+        w: Float,
+        h: Float,
+        rgb0: Int,
+        a0: Float,
+        stop1: Float,
+        rgb1: Int,
+        a1: Float,
+        stop2: Float,
+        rgb2: Int,
+        a2: Float,
+        rgb3: Int,
+        a3: Float,
+    ) {
+        val b0 = (a0.coerceIn(0f, 1f) * 28f).roundToInt()
+        val b1 = (a1.coerceIn(0f, 1f) * 28f).roundToInt()
+        val b2 = (a2.coerceIn(0f, 1f) * 28f).roundToInt()
+        val b3 = (a3.coerceIn(0f, 1f) * 28f).roundToInt()
+        val key = shaderKey(tag, w.toInt(), h.toInt(), (b0 shl 6) or b1, (b2 shl 6) or b3)
+        tmpColors4[0] = argb(rgb0, b0 / 28f)
+        tmpColors4[1] = argb(rgb1, b1 / 28f)
+        tmpColors4[2] = argb(rgb2, b2 / 28f)
+        tmpColors4[3] = argb(rgb3, b3 / 28f)
+        tmpStops4[0] = 0f
+        tmpStops4[1] = stop1
+        tmpStops4[2] = stop2
+        tmpStops4[3] = 1f
+        bgPaint.shader = updateLinearSlot(0, key, 0f, 0f, 0f, h.coerceAtLeast(1f), tmpColors4, tmpStops4)
+        nc.drawRect(0f, 0f, w, h, bgPaint)
+        bgPaint.shader = null
+    }
+
+    fun drawRadial2(
+        nc: AndroidCanvas,
+        tag: Long,
+        w: Float,
+        h: Float,
+        cx: Float,
+        cy: Float,
+        radius: Float,
+        rgb0: Int,
+        a0: Float,
+        rgb1: Int = rgb0,
+        slot: Int = 0,
+        clipFullScreen: Boolean = false,
+    ) {
+        val r = radius.coerceAtLeast(1f)
+        val b0 = (a0.coerceIn(0f, 1f) * 24f).roundToInt()
+        if (b0 == 0) return
+        val key = shaderKey(tag, w.toInt(), h.toInt(), b0, slot)
+        tmpColors2[0] = argb(rgb0, b0 / 24f)
+        tmpColors2[1] = rgb1 and 0x00FFFFFF
+        bgPaint.shader = updateRadialSlot(slot, key, cx, cy, r, tmpColors2, null)
+        if (clipFullScreen) nc.drawRect(0f, 0f, w, h, bgPaint)
+        else nc.drawCircle(cx, cy, r, bgPaint)
+        bgPaint.shader = null
+    }
+
+    fun drawRadial3(
+        nc: AndroidCanvas,
+        tag: Long,
+        w: Float,
+        h: Float,
+        cx: Float,
+        cy: Float,
+        radius: Float,
+        rgb0: Int,
+        a0: Float,
+        stop1: Float,
+        rgb1: Int,
+        a1: Float,
+        slot: Int = 0,
+        clipFullScreen: Boolean = false,
+    ) {
+        val r = radius.coerceAtLeast(1f)
+        val b0 = (a0.coerceIn(0f, 1f) * 24f).roundToInt()
+        val b1 = (a1.coerceIn(0f, 1f) * 24f).roundToInt()
+        if (b0 == 0 && b1 == 0) return
+        val key = shaderKey(tag, w.toInt(), h.toInt(), (b0 shl 6) or b1, slot)
+        tmpColors3[0] = argb(rgb0, b0 / 24f)
+        tmpColors3[1] = argb(rgb1, b1 / 24f)
+        tmpColors3[2] = rgb1 and 0x00FFFFFF
+        tmpStops3[0] = 0f
+        tmpStops3[1] = stop1
+        tmpStops3[2] = 1f
+        bgPaint.shader = updateRadialSlot(slot, key, cx, cy, r, tmpColors3, tmpStops3)
+        if (clipFullScreen) nc.drawRect(0f, 0f, w, h, bgPaint)
+        else nc.drawCircle(cx, cy, r, bgPaint)
+        bgPaint.shader = null
+    }
+
+    fun drawDiagBand3(
+        nc: AndroidCanvas,
+        tag: Long,
+        w: Float,
+        h: Float,
+        x0: Float,
+        y0: Float,
+        x1: Float,
+        y1: Float,
+        rgbMid: Int,
+        aMid: Float,
+        strokeWidth: Float,
+    ) {
+        val bm = (aMid.coerceIn(0f, 1f) * 24f).roundToInt()
+        if (bm == 0) return
+        val key = shaderKey(tag, w.toInt(), h.toInt(), bm, 1)
+        tmpColors3[0] = rgbMid and 0x00FFFFFF
+        tmpColors3[1] = argb(rgbMid, bm / 24f)
+        tmpColors3[2] = rgbMid and 0x00FFFFFF
+        tmpStops3[0] = 0f
+        tmpStops3[1] = 0.5f
+        tmpStops3[2] = 1f
+        val shader = updateLinearSlot(1, key, x0, y0, x1, y1, tmpColors3, tmpStops3)
+        addStrokePaint.shader = shader
+        addStrokePaint.color = argb(0xFFFFFF, 1f)
+        addStrokePaint.strokeWidth = strokeWidth
+        nc.drawLine(x0, y0, x1, y1, addStrokePaint)
+        addStrokePaint.shader = null
+    }
+}
+
+/**
+ * 사전 빌드된 불변(Immutable) 네이티브 Android 단위 기하 Path 캐시 (기준 반경/길이 = 100f).
+ */
+private object MoodNativeShapeCache {
+    const val SNOWFLAKE_STROKE_UNIT = 15f
+    const val HEXAGON_STROKE_UNIT = 18f
+
+    val sakuraPetalPath = AndroidPath().apply {
         val len = 100f
         val w = 54f
         moveTo(0f, -len * 0.34f)
@@ -78,7 +389,7 @@ private object MoodShapeCache {
         close()
     }
 
-    val rosePetalPath = Path().apply {
+    val rosePetalPath = AndroidPath().apply {
         val len = 100f
         val w = 64f
         moveTo(0f, -len * 0.48f)
@@ -87,7 +398,7 @@ private object MoodShapeCache {
         close()
     }
 
-    val mapleLeafPath = Path().apply {
+    val mapleLeafPath = AndroidPath().apply {
         val s = 100f
         moveTo(0f, -s * 0.56f)
         lineTo(s * 0.16f, -s * 0.22f)
@@ -104,7 +415,7 @@ private object MoodShapeCache {
         close()
     }
 
-    val organicLeafPath = Path().apply {
+    val organicLeafPath = AndroidPath().apply {
         val len = 100f
         val w = 44f
         moveTo(0f, -len * 0.52f)
@@ -113,7 +424,7 @@ private object MoodShapeCache {
         close()
     }
 
-    val snowflakePath = Path().apply {
+    val snowflakePath = AndroidPath().apply {
         val r = 100f
         for (k in 0 until 6) {
             val a = k * (PI.toFloat() / 3f)
@@ -133,7 +444,7 @@ private object MoodShapeCache {
         }
     }
 
-    val fourPointStarPath = Path().apply {
+    val fourPointStarPath = AndroidPath().apply {
         val arm = 100f
         val inner = 24f
         moveTo(0f, -arm)
@@ -147,7 +458,7 @@ private object MoodShapeCache {
         close()
     }
 
-    val heartPath = Path().apply {
+    val heartPath = AndroidPath().apply {
         val sz = 100f
         moveTo(0f, sz * 0.42f)
         cubicTo(-sz * 0.96f, -sz * 0.18f, -sz * 0.48f, -sz * 0.94f, 0f, -sz * 0.30f)
@@ -155,7 +466,7 @@ private object MoodShapeCache {
         close()
     }
 
-    val hexagonPath = Path().apply {
+    val hexagonPath = AndroidPath().apply {
         val r = 100f
         for (i in 0 until 6) {
             val a = i * (PI.toFloat() / 3f)
@@ -166,7 +477,7 @@ private object MoodShapeCache {
         close()
     }
 
-    val diamondPath = Path().apply {
+    val diamondPath = AndroidPath().apply {
         val r = 100f
         moveTo(0f, -r)
         lineTo(r * 0.68f, 0f)
@@ -175,7 +486,7 @@ private object MoodShapeCache {
         close()
     }
 
-    val lanternPath = Path().apply {
+    val lanternPath = AndroidPath().apply {
         val w = 100f
         val h = 128f
         moveTo(-w * 0.46f, -h * 0.48f)
@@ -186,7 +497,7 @@ private object MoodShapeCache {
         close()
     }
 
-    val butterflyPath = Path().apply {
+    val butterflyPath = AndroidPath().apply {
         val wx = 100f
         val sz = 100f
         moveTo(0f, 0f)
@@ -198,50 +509,66 @@ private object MoodShapeCache {
     }
 }
 
-private fun DrawScope.drawTaperedStreak(
+private inline fun drawNativeFillShape(
+    nc: AndroidCanvas,
+    shape: AndroidPath,
+    cx: Float,
+    cy: Float,
+    scaleX: Float,
+    scaleY: Float,
+    rotDeg: Float,
+    colorArgb: Int,
+    paint: AndroidPaint,
+) {
+    paint.color = colorArgb
+    nc.save()
+    nc.translate(cx, cy)
+    if (rotDeg != 0f) nc.rotate(rotDeg)
+    nc.scale(scaleX, scaleY)
+    nc.drawPath(shape, paint)
+    nc.restore()
+}
+
+private fun drawNativeTaperedStreak(
+    nc: AndroidCanvas,
     x0: Float,
     y0: Float,
     x1: Float,
     y1: Float,
-    color: Color,
+    rgb: Int,
     alpha: Float,
     strokeWidth: Float,
-    blendMode: BlendMode = BlendMode.Plus,
+    paint: AndroidPaint,
 ) {
     val a = (alpha * 0.88f).coerceIn(0f, 1f)
     if (a <= 0.008f) return
     val mx = (x0 + x1) * 0.5f
     val my = (y0 + y1) * 0.5f
-    drawLine(
-        color = color.copy(alpha = a * 0.34f),
-        start = Offset(x0, y0),
-        end = Offset(x1, y1),
-        strokeWidth = strokeWidth * 0.85f,
-        cap = StrokeCap.Round,
-        blendMode = blendMode,
-    )
-    drawLine(
-        color = color.copy(alpha = a),
-        start = Offset(mx, my),
-        end = Offset(x1, y1),
-        strokeWidth = strokeWidth,
-        cap = StrokeCap.Round,
-        blendMode = blendMode,
-    )
+    paint.color = argb(rgb, a * 0.34f)
+    paint.strokeWidth = strokeWidth * 0.85f
+    nc.drawLine(x0, y0, x1, y1, paint)
+    paint.color = argb(rgb, a)
+    paint.strokeWidth = strokeWidth
+    nc.drawLine(mx, my, x1, y1, paint)
 }
 
-private fun DrawScope.drawSoftOrb(
-    center: Offset,
+private fun drawNativeSoftOrb(
+    nc: AndroidCanvas,
+    cx: Float,
+    cy: Float,
     radius: Float,
-    color: Color,
+    rgb: Int,
     alpha: Float,
-    blendMode: BlendMode = BlendMode.Plus,
+    paint: AndroidPaint,
 ) {
     val a = (alpha * 0.85f).coerceIn(0f, 1f)
     if (a <= 0.006f || radius <= 0.5f) return
-    drawCircle(color.copy(alpha = a * 0.16f), radius, center, blendMode = blendMode)
-    drawCircle(color.copy(alpha = a * 0.36f), radius * 0.60f, center, blendMode = blendMode)
-    drawCircle(color.copy(alpha = a * 0.72f), radius * 0.28f, center, blendMode = blendMode)
+    paint.color = argb(rgb, a * 0.16f)
+    nc.drawCircle(cx, cy, radius, paint)
+    paint.color = argb(rgb, a * 0.36f)
+    nc.drawCircle(cx, cy, radius * 0.60f, paint)
+    paint.color = argb(rgb, a * 0.72f)
+    nc.drawCircle(cx, cy, radius * 0.28f, paint)
 }
 
 internal fun stepMoodParticles(
@@ -448,13 +775,12 @@ internal fun stepMoodWarpParticles(
     }
 }
 
-// ---------------------------------------------------------------------------- 일반 / 멜로디 / 오토 멀티레이어 분위기 렌더러 (42종)
+// ---------------------------------------------------------------------------- 일반 / 멜로디 / 오토 멀티레이어 분위기 렌더러 (42종, 0-GC Native Canvas)
 
 internal fun DrawScope.drawMoodAmbientTheme(
     theme: MoodEffectTheme,
     particles: Array<MoodParticle>,
-    path: Path,
-    auxPath: Path,
+    cache: MoodRenderCache,
     t: Float,
     vis: Float,
     bassBounce: Float,
@@ -466,113 +792,111 @@ internal fun DrawScope.drawMoodAmbientTheme(
 ) {
     val w = size.width
     val h = size.height
+    if (w <= 2f || h <= 2f) return
+
+    val d = density
     val capped = vis.coerceIn(0f, 1.4f)
-    val audioLift = (1f + rms * 0.24f + midHigh * 0.14f)
+    val audioLift = 1f + rms * 0.24f + midHigh * 0.14f
     val pCount = particles.size
-    val stroke09 = Stroke(0.9.dp.toPx())
-    val stroke10 = Stroke(1.0.dp.toPx())
-    val stroke11 = Stroke(1.1.dp.toPx())
-    val stroke12 = Stroke(1.2.dp.toPx())
-    val stroke13 = Stroke(1.3.dp.toPx())
+    val nc = drawContext.canvas.nativeCanvas
+    val fillP = cache.addFillPaint
+    val strokeP = cache.addStrokePaint
+    val path = cache.nativePath
+    val auxPath = cache.auxNativePath
 
     when (theme) {
         MoodEffectTheme.RAIN -> {
-            drawRect(
-                Brush.verticalGradient(
-                    0.0f to Color(0xFF0F2942).copy(alpha = (0.15f * capped).coerceAtMost(0.22f)),
-                    0.5f to Color.Transparent,
-                    1.0f to Color(0xFF2B5876).copy(alpha = (0.13f * capped).coerceAtMost(0.20f)),
-                ),
+            cache.drawVertical3(
+                nc, 101L, w, h,
+                0x0F2942, (0.15f * capped).coerceAtMost(0.22f),
+                0.5f, 0x0F2942, 0f,
+                0x2B5876, (0.13f * capped).coerceAtMost(0.20f),
             )
-            for (i in 0 until min(40, pCount)) {
+            for (i in 0 until min(36, pCount)) {
                 val p = particles[i]
                 val x1 = p.x * w
                 val y1 = p.y * h
                 if (i % 7 == 0) {
-                    val r = (3.5f + p.size * 3.0f).dp.toPx()
-                    drawCircle(Color(0xFF93C5FD).copy(alpha = (0.10f * p.depth * capped).coerceAtMost(0.16f)), r, Offset(x1, y1), blendMode = BlendMode.Plus)
+                    fillP.color = argb(0x93C5FD, (0.10f * p.depth * capped).coerceAtMost(0.16f))
+                    nc.drawCircle(x1, y1, (3.5f + p.size * 3.0f) * d, fillP)
                 } else {
-                    val streak = (17f + 28f * p.depth).dp.toPx()
+                    val streak = (17f + 28f * p.depth) * d
                     val dx = -streak * 0.15f
                     val alpha = ((0.18f + 0.24f * p.depth) * capped).coerceIn(0f, 0.46f)
-                    val col = if (i % 4 == 0) Color(0xFFE0F2FE) else Color(0xFF93C5FD)
-                    drawTaperedStreak(x1, y1, x1 + dx, y1 + streak, col, alpha, (0.85f + 0.65f * p.depth).dp.toPx())
+                    val col = if (i % 4 == 0) 0xE0F2FE else 0x93C5FD
+                    drawNativeTaperedStreak(nc, x1, y1, x1 + dx, y1 + streak, col, alpha, (0.85f + 0.65f * p.depth) * d, strokeP)
                 }
             }
+            strokeP.strokeWidth = 1.1f * d
             for (r in 0 until 4) {
-                val cycle = ((t * 0.58f + r * 0.24f) % 1f)
+                val cycle = (t * 0.58f + r * 0.24f) % 1f
                 val rx = w * (0.12f + ((r * 0.22f) % 0.76f))
                 val ry = h * (0.70f + (r % 3) * 0.08f)
-                val rad = (5f + cycle * 28f).dp.toPx()
+                val rad = (5f + cycle * 28f) * d
                 val ra = ((1f - cycle) * (1f - cycle) * 0.24f * capped).coerceIn(0f, 0.28f)
-                drawCircle(Color(0xFFBAE6FD).copy(alpha = ra), rad, Offset(rx, ry), style = stroke11, blendMode = BlendMode.Plus)
+                strokeP.color = argb(0xBAE6FD, ra)
+                nc.drawCircle(rx, ry, rad, strokeP)
             }
         }
 
         MoodEffectTheme.SNOW -> {
-            drawRect(
-                Brush.verticalGradient(
-                    0.0f to Color(0xFFBAE6FD).copy(alpha = (0.10f * capped).coerceAtMost(0.16f)),
-                    0.5f to Color.Transparent,
-                    1.0f to Color(0xFFE0F2FE).copy(alpha = (0.09f * capped).coerceAtMost(0.14f)),
-                ),
+            cache.drawVertical3(
+                nc, 102L, w, h,
+                0xBAE6FD, (0.10f * capped).coerceAtMost(0.16f),
+                0.5f, 0xBAE6FD, 0f,
+                0xE0F2FE, (0.09f * capped).coerceAtMost(0.14f),
             )
-            for (i in 0 until min(40, pCount)) {
+            strokeP.strokeWidth = MoodNativeShapeCache.SNOWFLAKE_STROKE_UNIT
+            for (i in 0 until min(36, pCount)) {
                 val p = particles[i]
                 val cx = p.x * w
                 val cy = p.y * h
                 val alpha = ((0.24f + 0.34f * p.depth) * capped).coerceIn(0f, 0.64f)
                 if (i % 4 == 0) {
-                    val r = (4.5f + p.size * 3.6f).dp.toPx()
-                    drawSnowflakeCrystal(cx, cy, r, p.rotDeg, Color.White.copy(alpha = alpha * 0.88f), path)
+                    val sc = ((4.5f + p.size * 3.6f) * d) / 100f
+                    drawNativeFillShape(nc, MoodNativeShapeCache.snowflakePath, cx, cy, sc, sc, p.rotDeg, argb(0xFFFFFF, alpha * 0.88f), strokeP)
                 } else {
-                    val rad = (1.5f + p.size * 2.0f * p.depth).dp.toPx()
-                    drawCircle(Color(0xFFBAE6FD).copy(alpha = alpha * 0.24f), rad * 2.4f, Offset(cx, cy), blendMode = BlendMode.Plus)
-                    drawCircle(Color.White.copy(alpha = alpha * 0.90f), rad, Offset(cx, cy), blendMode = BlendMode.Plus)
+                    val rad = (1.5f + p.size * 2.0f * p.depth) * d
+                    fillP.color = argb(0xBAE6FD, alpha * 0.24f)
+                    nc.drawCircle(cx, cy, rad * 2.4f, fillP)
+                    fillP.color = argb(0xFFFFFF, alpha * 0.90f)
+                    nc.drawCircle(cx, cy, rad, fillP)
                 }
             }
         }
 
         MoodEffectTheme.NIGHT_SKY -> {
-            drawCircle(
-                Brush.radialGradient(
-                    0.0f to Color(0xFF3730A3).copy(alpha = (0.20f * capped).coerceAtMost(0.28f)),
-                    0.65f to Color(0xFF1E1B4B).copy(alpha = (0.10f * capped).coerceAtMost(0.18f)),
-                    1.0f to Color.Transparent,
-                    center = Offset(w * 0.5f, h * 0.28f),
-                    radius = h * 0.78f,
-                ),
-                radius = h * 0.78f,
-                center = Offset(w * 0.5f, h * 0.28f),
+            cache.drawRadial3(
+                nc, 103L, w, h,
+                w * 0.5f, h * 0.28f, h * 0.78f,
+                0x3730A3, (0.20f * capped).coerceAtMost(0.28f),
+                0.65f, 0x1E1B4B, (0.10f * capped).coerceAtMost(0.18f),
             )
-            // 대각선 은하수 성운 리본
-            drawLine(
-                Brush.linearGradient(
-                    listOf(Color.Transparent, Color(0xFF6366F1).copy(alpha = (0.10f * capped).coerceAtMost(0.15f)), Color.Transparent),
-                    start = Offset(0f, h * 0.65f),
-                    end = Offset(w, h * 0.08f),
-                ),
-                start = Offset(0f, h * 0.65f),
-                end = Offset(w, h * 0.08f),
-                strokeWidth = 72.dp.toPx(),
+            cache.drawDiagBand3(
+                nc, 104L, w, h,
+                0f, h * 0.65f, w, h * 0.08f,
+                0x6366F1, (0.10f * capped).coerceAtMost(0.15f),
+                72f * d,
             )
-            for (i in 0 until 38) {
+            for (i in 0 until 34) {
                 val sx = ((i * 0.618033f) % 1f) * w
                 val sy = (((i * 0.381966f) % 0.78f) + 0.03f) * h
                 val twinkle = 0.35f + 0.65f * ((sin(t * (1.6f + (i % 5) * 0.55f) + i * 1.9f) + 1f) * 0.5f)
                 val a = (twinkle * (0.45f + midHigh * 0.22f) * capped).coerceIn(0f, 0.68f)
                 val starCol = when (i % 4) {
-                    0 -> Color(0xFFC4B5FD)
-                    1 -> Color(0xFFBAE6FD)
-                    else -> Color(0xFFF8FAFC)
+                    0 -> 0xC4B5FD
+                    1 -> 0xBAE6FD
+                    else -> 0xF8FAFC
                 }
                 if (i % 5 == 0) {
-                    val arm = (4.2f + (i % 3) * 1.8f).dp.toPx() * (0.85f + 0.3f * twinkle)
-                    drawFourPointStar(sx, sy, arm, starCol.copy(alpha = a), path)
+                    val sc = (((4.2f + (i % 3) * 1.8f) * d) * (0.85f + 0.3f * twinkle)) / 100f
+                    drawNativeFillShape(nc, MoodNativeShapeCache.fourPointStarPath, sx, sy, sc, sc, 0f, argb(starCol, a), fillP)
                 } else {
-                    val r = (0.85f + (i % 3) * 0.6f).dp.toPx()
-                    drawCircle(starCol.copy(alpha = a * 0.28f), r * 2.5f, Offset(sx, sy), blendMode = BlendMode.Plus)
-                    drawCircle(starCol.copy(alpha = a * 0.90f), r, Offset(sx, sy), blendMode = BlendMode.Plus)
+                    val r = (0.85f + (i % 3) * 0.6f) * d
+                    fillP.color = argb(starCol, a * 0.28f)
+                    nc.drawCircle(sx, sy, r * 2.5f, fillP)
+                    fillP.color = argb(starCol, a * 0.90f)
+                    nc.drawCircle(sx, sy, r, fillP)
                 }
             }
             for (m in 0 until 2) {
@@ -583,61 +907,59 @@ internal fun DrawScope.drawMoodAmbientTheme(
                     val sx = startX - mt * w * 0.52f
                     val sy = h * (0.06f + m * 0.10f + mt * 0.24f)
                     val ma = (sin(mt * PI.toFloat()) * 0.72f * capped).coerceIn(0f, 0.74f)
-                    val tailX = sx + 56.dp.toPx()
-                    val tailY = sy - 26.dp.toPx()
-                    drawTaperedStreak(tailX, tailY, sx, sy, Color(0xFFE0E7FF), ma, 2.0.dp.toPx())
-                    drawCircle(Color.White.copy(alpha = ma), 2.1.dp.toPx(), Offset(sx, sy), blendMode = BlendMode.Plus)
+                    drawNativeTaperedStreak(nc, sx + 56f * d, sy - 26f * d, sx, sy, 0xE0E7FF, ma, 2.0f * d, strokeP)
+                    fillP.color = argb(0xFFFFFF, ma)
+                    nc.drawCircle(sx, sy, 2.1f * d, fillP)
                 }
             }
         }
 
         MoodEffectTheme.CHERRY_BLOSSOM -> {
-            drawRect(
-                Brush.verticalGradient(
-                    0.0f to Color(0xFFF472B6).copy(alpha = (0.12f * capped).coerceAtMost(0.18f)),
-                    0.55f to Color.Transparent,
-                    1.0f to Color(0xFFFBCFE8).copy(alpha = (0.10f * capped).coerceAtMost(0.16f)),
-                ),
+            cache.drawVertical3(
+                nc, 105L, w, h,
+                0xF472B6, (0.12f * capped).coerceAtMost(0.18f),
+                0.55f, 0xF472B6, 0f,
+                0xFBCFE8, (0.10f * capped).coerceAtMost(0.16f),
             )
-            for (i in 0 until min(30, pCount)) {
+            for (i in 0 until min(28, pCount)) {
                 val p = particles[i]
                 val cx = p.x * w
                 val cy = p.y * h
-                val len = (5.2f + p.size * 4.2f).dp.toPx()
+                val len = (5.2f + p.size * 4.2f) * d
                 val a = ((0.34f + 0.32f * p.depth) * capped).coerceIn(0f, 0.68f)
                 if (i % 5 == 0) {
-                    drawCircle(Color(0xFFFDF2F8).copy(alpha = a * 0.55f), (1.8f + p.size).dp.toPx(), Offset(cx, cy), blendMode = BlendMode.Plus)
+                    fillP.color = argb(0xFDF2F8, a * 0.55f)
+                    nc.drawCircle(cx, cy, (1.8f + p.size) * d, fillP)
                 } else {
                     val col = when (i % 3) {
-                        0 -> Color(0xFFFCE7F3)
-                        1 -> Color(0xFFF9A8D4)
-                        else -> Color(0xFFF472B6)
+                        0 -> 0xFCE7F3
+                        1 -> 0xF9A8D4
+                        else -> 0xF472B6
                     }
-                    drawNotchedSakuraPetal(cx, cy, len, p.rotDeg, col.copy(alpha = a), path)
+                    val sc = len / 100f
+                    drawNativeFillShape(nc, MoodNativeShapeCache.sakuraPetalPath, cx, cy, sc, sc, p.rotDeg, argb(col, a), fillP)
                 }
             }
         }
 
         MoodEffectTheme.OCEAN -> {
-            val deep = Color(0xFF0284C7)
-            val aqua = Color(0xFF38BDF8)
-            val foam = Color(0xFFBAE6FD)
             val rayAlpha = (0.11f * capped).coerceAtMost(0.16f)
-            val rayWidth = 34.dp.toPx()
+            val rayWidth = 34f * d
             for (ray in 0 until 3) {
                 val rx = w * (0.24f + ray * 0.26f + sin(t * 0.35f + ray) * 0.05f)
-                drawTaperedStreak(rx - w * 0.14f, h * 0.62f, rx, 0f, foam, rayAlpha, rayWidth)
+                drawNativeTaperedStreak(nc, rx - w * 0.14f, h * 0.62f, rx, 0f, 0xBAE6FD, rayAlpha, rayWidth, strokeP)
             }
+            strokeP.strokeWidth = 1.3f * d
             for (layer in 0..2) {
                 val baseY = h * (0.75f + layer * 0.06f)
-                val amp = (9f + layer * 4.5f).dp.toPx() * (1f + bassBounce * 0.25f)
+                val amp = (9f + layer * 4.5f) * d * (1f + bassBounce * 0.25f)
                 val speed = 0.95f + layer * 0.35f
                 path.rewind()
                 auxPath.rewind()
                 path.moveTo(0f, h)
                 path.lineTo(0f, baseY)
                 var x = 0f
-                val step = (w / 14f).coerceAtLeast(14f)
+                val step = (w / 12f).coerceAtLeast(18f)
                 var first = true
                 while (x <= w + step) {
                     val u = x / w.coerceAtLeast(1f)
@@ -649,37 +971,44 @@ internal fun DrawScope.drawMoodAmbientTheme(
                 path.lineTo(w, h)
                 path.close()
                 val wa = ((0.14f - layer * 0.025f) * capped).coerceIn(0f, 0.22f)
-                drawPath(path, aqua.copy(alpha = wa * 0.68f), blendMode = BlendMode.Plus)
-                drawPath(auxPath, foam.copy(alpha = wa * 1.3f), style = stroke13, blendMode = BlendMode.Plus)
+                fillP.color = argb(0x38BDF8, wa * 0.68f)
+                nc.drawPath(path, fillP)
+                strokeP.color = argb(0xBAE6FD, wa * 1.3f)
+                nc.drawPath(auxPath, strokeP)
             }
-            for (i in 0 until min(18, pCount)) {
+            strokeP.strokeWidth = 1.1f * d
+            for (i in 0 until min(16, pCount)) {
                 val p = particles[i]
-                val cx = p.x * w
-                val cy = p.y * h
-                val r = (1.6f + p.size * 1.8f).dp.toPx()
-                drawCircle(foam.copy(alpha = (0.32f * p.depth * capped).coerceIn(0f, 0.44f)), r, Offset(cx, cy), style = stroke11, blendMode = BlendMode.Plus)
+                strokeP.color = argb(0xBAE6FD, (0.32f * p.depth * capped).coerceIn(0f, 0.44f))
+                nc.drawCircle(p.x * w, p.y * h, (1.6f + p.size * 1.8f) * d, strokeP)
             }
         }
 
         MoodEffectTheme.SPRING -> {
-            drawCircle(
-                Brush.radialGradient(
-                    0.0f to Color(0xFF86EFAC).copy(alpha = (0.16f * capped).coerceAtMost(0.24f)),
-                    0.65f to Color(0xFFFEF08A).copy(alpha = (0.08f * capped).coerceAtMost(0.14f)),
-                    1.0f to Color.Transparent,
-                    center = Offset(w * 0.22f, h * 0.20f), radius = w * 0.80f,
-                ),
-                radius = w * 0.80f, center = Offset(w * 0.22f, h * 0.20f),
+            cache.drawRadial3(
+                nc, 106L, w, h,
+                w * 0.22f, h * 0.20f, w * 0.80f,
+                0x86EFAC, (0.16f * capped).coerceAtMost(0.24f),
+                0.65f, 0xFEF08A, (0.08f * capped).coerceAtMost(0.14f),
             )
-            for (i in 0 until min(28, pCount)) {
+            for (i in 0 until min(26, pCount)) {
                 val p = particles[i]
                 val cx = p.x * w
                 val cy = p.y * h
                 val a = ((0.30f + 0.28f * p.depth) * capped).coerceIn(0f, 0.54f)
                 when (i % 3) {
-                    0 -> drawOrganicLeaf(cx, cy, (4.2f + p.size * 2.5f).dp.toPx(), p.rotDeg, Color(0xFF86EFAC).copy(alpha = a), path)
-                    1 -> drawCircle(Color(0xFFFDE68A).copy(alpha = a * 0.82f), (1.8f + p.size * 1.6f).dp.toPx(), Offset(cx, cy), blendMode = BlendMode.Plus)
-                    else -> drawNotchedSakuraPetal(cx, cy, (3.8f + p.size * 2.2f).dp.toPx(), p.rotDeg, Color(0xFFFBCFE8).copy(alpha = a), path)
+                    0 -> {
+                        val sc = ((4.2f + p.size * 2.5f) * d) / 100f
+                        drawNativeFillShape(nc, MoodNativeShapeCache.organicLeafPath, cx, cy, sc, sc, p.rotDeg, argb(0x86EFAC, a), fillP)
+                    }
+                    1 -> {
+                        fillP.color = argb(0xFDE68A, a * 0.82f)
+                        nc.drawCircle(cx, cy, (1.8f + p.size * 1.6f) * d, fillP)
+                    }
+                    else -> {
+                        val sc = ((3.8f + p.size * 2.2f) * d) / 100f
+                        drawNativeFillShape(nc, MoodNativeShapeCache.sakuraPetalPath, cx, cy, sc, sc, p.rotDeg, argb(0xFBCFE8, a), fillP)
+                    }
                 }
             }
         }
@@ -687,285 +1016,299 @@ internal fun DrawScope.drawMoodAmbientTheme(
         MoodEffectTheme.SUMMER -> {
             val sunX = w * 0.86f
             val sunY = h * 0.12f
-            val sunR = w * (0.72f + sin(t * 0.8f) * 0.04f + rms * 0.05f)
-            drawCircle(
-                Brush.radialGradient(
-                    0.0f to Color(0xFFFDE047).copy(alpha = (0.24f * capped).coerceAtMost(0.32f)),
-                    0.42f to Color(0xFFFB923C).copy(alpha = (0.12f * capped).coerceAtMost(0.19f)),
-                    1.0f to Color.Transparent,
-                    center = Offset(sunX, sunY), radius = sunR,
-                ),
-                radius = sunR, center = Offset(sunX, sunY),
+            val sunScale = 1f + sin(t * 0.8f) * 0.055f + rms * 0.07f
+            nc.save()
+            nc.scale(sunScale, sunScale, sunX, sunY)
+            cache.drawRadial3(
+                nc, 107L, w, h,
+                sunX, sunY, w * 0.72f,
+                0xFDE047, (0.24f * capped).coerceAtMost(0.32f),
+                0.42f, 0xFB923C, (0.12f * capped).coerceAtMost(0.19f),
             )
+            nc.restore()
             for (g in 1..3) {
                 val gf = g * 0.26f
                 val gx = sunX + (w * 0.22f - sunX) * gf
                 val gy = sunY + (h * 0.76f - sunY) * gf
-                val gr = (12f + g * 8f).dp.toPx()
-                val col = if (g == 2) Color(0xFF38BDF8) else Color(0xFFFDE68A)
-                drawHexagonPrism(gx, gy, gr, t * 8f + g * 20f, col.copy(alpha = (0.11f * capped).coerceAtMost(0.17f)), path, fillOnly = true)
+                val sc = ((12f + g * 8f) * d) / 100f
+                val col = if (g == 2) 0x38BDF8 else 0xFDE68A
+                drawNativeFillShape(nc, MoodNativeShapeCache.hexagonPath, gx, gy, sc, sc, t * 8f + g * 20f, argb(col, (0.11f * capped).coerceAtMost(0.17f)), fillP)
             }
-            for (i in 0 until min(20, pCount)) {
+            for (i in 0 until min(18, pCount)) {
                 val p = particles[i]
-                drawCircle(Color(0xFFFEF08A).copy(alpha = (0.24f * p.depth * capped).coerceIn(0f, 0.38f)), (1.8f + p.size * 2.0f).dp.toPx(), Offset(p.x * w, p.y * h), blendMode = BlendMode.Plus)
+                fillP.color = argb(0xFEF08A, (0.24f * p.depth * capped).coerceIn(0f, 0.38f))
+                nc.drawCircle(p.x * w, p.y * h, (1.8f + p.size * 2.0f) * d, fillP)
             }
         }
 
         MoodEffectTheme.AUTUMN -> {
-            drawRect(
-                Brush.verticalGradient(
-                    0.0f to Color(0xFFEA580C).copy(alpha = (0.12f * capped).coerceAtMost(0.18f)),
-                    0.6f to Color.Transparent,
-                    1.0f to Color(0xFFB45309).copy(alpha = (0.11f * capped).coerceAtMost(0.17f)),
-                ),
+            cache.drawVertical3(
+                nc, 108L, w, h,
+                0xEA580C, (0.12f * capped).coerceAtMost(0.18f),
+                0.60f, 0xEA580C, 0f,
+                0xB45309, (0.11f * capped).coerceAtMost(0.17f),
             )
-            for (i in 0 until min(26, pCount)) {
+            for (i in 0 until min(24, pCount)) {
                 val p = particles[i]
                 val col = when (i % 3) {
-                    0 -> Color(0xFFFB923C)
-                    1 -> Color(0xFFFBBF24)
-                    else -> Color(0xFFEF4444)
+                    0 -> 0xFB923C
+                    1 -> 0xFBBF24
+                    else -> 0xEF4444
                 }
                 val a = ((0.36f + 0.28f * p.depth) * capped).coerceIn(0f, 0.64f)
-                drawMapleLeaf(p.x * w, p.y * h, (5.5f + p.size * 3.8f).dp.toPx(), p.rotDeg, col.copy(alpha = a), path)
+                val sc = ((5.5f + p.size * 3.8f) * d) / 100f
+                drawNativeFillShape(nc, MoodNativeShapeCache.mapleLeafPath, p.x * w, p.y * h, sc, sc, p.rotDeg, argb(col, a), fillP)
             }
         }
 
         MoodEffectTheme.WINTER -> {
-            drawRect(
-                Brush.verticalGradient(
-                    0.0f to Color(0xFF67E8F9).copy(alpha = (0.12f * capped).coerceAtMost(0.18f)),
-                    0.5f to Color.Transparent,
-                    1.0f to Color(0xFFA5F3FC).copy(alpha = (0.10f * capped).coerceAtMost(0.16f)),
-                ),
+            cache.drawVertical3(
+                nc, 109L, w, h,
+                0x67E8F9, (0.12f * capped).coerceAtMost(0.18f),
+                0.50f, 0x67E8F9, 0f,
+                0xA5F3FC, (0.10f * capped).coerceAtMost(0.16f),
             )
-            for (i in 0 until min(30, pCount)) {
+            strokeP.strokeWidth = MoodNativeShapeCache.HEXAGON_STROKE_UNIT
+            for (i in 0 until min(28, pCount)) {
                 val p = particles[i]
                 val cx = p.x * w
                 val cy = p.y * h
                 val a = ((0.26f + 0.30f * p.depth) * capped).coerceIn(0f, 0.58f)
                 if (i % 3 == 0) {
-                    drawHexagonPrism(cx, cy, (4.5f + p.size * 3.0f).dp.toPx(), p.rotDeg, Color(0xFFCFFAFE).copy(alpha = a), path, fillOnly = false)
+                    val sc = ((4.5f + p.size * 3.0f) * d) / 100f
+                    drawNativeFillShape(nc, MoodNativeShapeCache.hexagonPath, cx, cy, sc, sc, p.rotDeg, argb(0xCFFAFE, a), strokeP)
                 } else {
-                    drawCircle(Color.White.copy(alpha = a * 0.80f), (1.3f + p.size * 1.5f).dp.toPx(), Offset(cx, cy), blendMode = BlendMode.Plus)
+                    fillP.color = argb(0xFFFFFF, a * 0.80f)
+                    nc.drawCircle(cx, cy, (1.3f + p.size * 1.5f) * d, fillP)
                 }
             }
         }
 
         MoodEffectTheme.BREAKUP -> {
-            drawRect(
-                Brush.verticalGradient(
-                    0.0f to Color(0xFF1E3A8A).copy(alpha = (0.14f * capped).coerceAtMost(0.20f)),
-                    0.5f to Color.Transparent,
-                    1.0f to Color(0xFF1D4ED8).copy(alpha = (0.16f * capped).coerceAtMost(0.24f)),
-                ),
+            cache.drawVertical3(
+                nc, 110L, w, h,
+                0x1E3A8A, (0.14f * capped).coerceAtMost(0.20f),
+                0.50f, 0x1E3A8A, 0f,
+                0x1D4ED8, (0.16f * capped).coerceAtMost(0.24f),
             )
-            for (i in 0 until min(26, pCount)) {
+            for (i in 0 until min(24, pCount)) {
                 val p = particles[i]
                 val cx = p.x * w
                 val cy = p.y * h
-                val r = (1.8f + p.size * 1.6f).dp.toPx()
+                val r = (1.8f + p.size * 1.6f) * d
                 val a = ((0.22f + 0.28f * p.depth) * capped).coerceIn(0f, 0.52f)
                 if (i % 4 == 0) {
-                    drawCircle(Color(0xFF60A5FA).copy(alpha = a * 0.24f), r * 4.5f, Offset(cx, cy), blendMode = BlendMode.Plus)
+                    fillP.color = argb(0x60A5FA, a * 0.24f)
+                    nc.drawCircle(cx, cy, r * 4.5f, fillP)
                 } else {
-                    drawTaperedStreak(cx, cy - r * 5f, cx, cy, Color(0xFF93C5FD), a * 0.72f, r * 0.8f)
-                    drawCircle(Color(0xFFDBEAFE).copy(alpha = a * 0.90f), r, Offset(cx, cy), blendMode = BlendMode.Plus)
+                    drawNativeTaperedStreak(nc, cx, cy - r * 5f, cx, cy, 0x93C5FD, a * 0.72f, r * 0.8f, strokeP)
+                    fillP.color = argb(0xDBEAFE, a * 0.90f)
+                    nc.drawCircle(cx, cy, r, fillP)
                 }
             }
         }
 
         MoodEffectTheme.LOVE -> {
-            drawCircle(
-                Brush.radialGradient(
-                    0.0f to Color(0xFFF43F5E).copy(alpha = (0.16f * capped * audioLift).coerceAtMost(0.24f)),
-                    1.0f to Color.Transparent,
-                    center = Offset(w * 0.5f, h * 0.38f), radius = w * 0.82f,
-                ),
-                radius = w * 0.82f, center = Offset(w * 0.5f, h * 0.38f),
+            cache.drawRadial2(
+                nc, 111L, w, h,
+                w * 0.5f, h * 0.38f, w * 0.82f,
+                0xF43F5E, (0.16f * capped * audioLift).coerceAtMost(0.24f),
             )
-            for (i in 0 until min(26, pCount)) {
+            for (i in 0 until min(24, pCount)) {
                 val p = particles[i]
                 val cx = p.x * w
                 val cy = p.y * h
                 val a = ((0.28f + 0.28f * p.depth) * capped).coerceIn(0f, 0.58f)
                 if (i % 4 == 0) {
-                    drawFourPointStar(cx, cy, (4.0f + p.size * 2.2f).dp.toPx(), Color(0xFFFDF2F8).copy(alpha = a * 0.74f), path)
+                    val sc = ((4.0f + p.size * 2.2f) * d) / 100f
+                    drawNativeFillShape(nc, MoodNativeShapeCache.fourPointStarPath, cx, cy, sc, sc, 0f, argb(0xFDF2F8, a * 0.74f), fillP)
                 } else {
-                    val col = if (i % 2 == 0) Color(0xFFFB7185) else Color(0xFFF9A8D4)
-                    drawGlossyHeart(cx, cy, (4.4f + p.size * 3.4f).dp.toPx(), p.rotDeg * 0.15f, col.copy(alpha = a), path)
+                    val col = if (i % 2 == 0) 0xFB7185 else 0xF9A8D4
+                    val sc = ((4.4f + p.size * 3.4f) * d) / 100f
+                    drawNativeFillShape(nc, MoodNativeShapeCache.heartPath, cx, cy, sc, sc, p.rotDeg * 0.15f, argb(col, a), fillP)
                 }
             }
         }
 
         MoodEffectTheme.FIRE -> {
-            drawRect(
-                Brush.verticalGradient(
-                    0.0f to Color.Transparent,
-                    0.50f to Color(0xFFEA580C).copy(alpha = (0.12f * capped).coerceAtMost(0.20f)),
-                    1.0f to Color(0xFFDC2626).copy(alpha = (0.24f * capped * audioLift).coerceAtMost(0.32f)),
-                ),
+            cache.drawVertical3(
+                nc, 112L, w, h,
+                0xEA580C, 0f,
+                0.50f, 0xEA580C, (0.12f * capped).coerceAtMost(0.20f),
+                0xDC2626, (0.24f * capped * audioLift).coerceAtMost(0.32f),
             )
-            for (i in 0 until min(34, pCount)) {
+            for (i in 0 until min(30, pCount)) {
                 val p = particles[i]
                 val cx = p.x * w
                 val cy = p.y * h
                 val flicker = 0.55f + 0.45f * sin(t * 7.5f + p.phase)
-                val r = (1.5f + p.size * 2.0f).dp.toPx()
+                val r = (1.5f + p.size * 2.0f) * d
                 val col = when (i % 3) {
-                    0 -> Color(0xFFFDE047)
-                    1 -> Color(0xFFFB923C)
-                    else -> Color(0xFFEF4444)
+                    0 -> 0xFDE047
+                    1 -> 0xFB923C
+                    else -> 0xEF4444
                 }
                 val a = (flicker * 0.64f * capped).coerceIn(0f, 0.70f)
-                drawTaperedStreak(cx - p.vx * 80f, cy + r * 5.5f, cx, cy, col, a * 0.80f, r * 1.1f)
-                drawCircle(col.copy(alpha = a * 0.28f), r * 2.5f, Offset(cx, cy), blendMode = BlendMode.Plus)
-                drawCircle(col.copy(alpha = a * 0.90f), r, Offset(cx, cy), blendMode = BlendMode.Plus)
+                drawNativeTaperedStreak(nc, cx - p.vx * 80f, cy + r * 5.5f, cx, cy, col, a * 0.80f, r * 1.1f, strokeP)
+                fillP.color = argb(col, a * 0.28f)
+                nc.drawCircle(cx, cy, r * 2.5f, fillP)
+                fillP.color = argb(col, a * 0.90f)
+                nc.drawCircle(cx, cy, r, fillP)
             }
         }
 
         MoodEffectTheme.SUNSET -> {
-            drawRect(
-                Brush.verticalGradient(
-                    0.00f to Color(0xFF6D28D9).copy(alpha = (0.14f * capped).coerceAtMost(0.20f)),
-                    0.38f to Color(0xFFEC4899).copy(alpha = (0.14f * capped).coerceAtMost(0.20f)),
-                    0.76f to Color(0xFFF97316).copy(alpha = (0.18f * capped).coerceAtMost(0.24f)),
-                    1.00f to Color(0xFFFACC15).copy(alpha = (0.14f * capped).coerceAtMost(0.20f)),
-                ),
+            cache.drawVertical4(
+                nc, 113L, w, h,
+                0x6D28D9, (0.14f * capped).coerceAtMost(0.20f),
+                0.38f, 0xEC4899, (0.14f * capped).coerceAtMost(0.20f),
+                0.76f, 0xF97316, (0.18f * capped).coerceAtMost(0.24f),
+                0xFACC15, (0.14f * capped).coerceAtMost(0.20f),
             )
-            val sunC = Offset(w * 0.50f, h * 0.62f)
-            drawCircle(
-                Brush.radialGradient(
-                    0.0f to Color(0xFFFDE047).copy(alpha = (0.20f * capped).coerceAtMost(0.26f)),
-                    0.5f to Color(0xFFF97316).copy(alpha = (0.10f * capped).coerceAtMost(0.16f)),
-                    1.0f to Color.Transparent,
-                    center = sunC, radius = w * 0.56f,
-                ),
-                radius = w * 0.56f, center = sunC,
+            cache.drawRadial3(
+                nc, 114L, w, h,
+                w * 0.50f, h * 0.62f, w * 0.56f,
+                0xFDE047, (0.20f * capped).coerceAtMost(0.26f),
+                0.50f, 0xF97316, (0.10f * capped).coerceAtMost(0.16f),
+                slot = 1,
             )
-            for (i in 0 until min(18, pCount)) {
+            for (i in 0 until min(16, pCount)) {
                 val p = particles[i]
-                drawCircle(Color(0xFFFED7AA).copy(alpha = (0.22f * p.depth * capped).coerceIn(0f, 0.34f)), (1.5f + p.size * 1.4f).dp.toPx(), Offset(p.x * w, p.y * h), blendMode = BlendMode.Plus)
+                fillP.color = argb(0xFED7AA, (0.22f * p.depth * capped).coerceIn(0f, 0.34f))
+                nc.drawCircle(p.x * w, p.y * h, (1.5f + p.size * 1.4f) * d, fillP)
             }
         }
 
         MoodEffectTheme.FIREFLY -> {
-            drawRect(
-                Brush.verticalGradient(
-                    0.0f to Color(0xFF064E3B).copy(alpha = (0.11f * capped).coerceAtMost(0.16f)),
-                    0.6f to Color.Transparent,
-                    1.0f to Color(0xFF14532D).copy(alpha = (0.13f * capped).coerceAtMost(0.18f)),
-                ),
+            cache.drawVertical3(
+                nc, 115L, w, h,
+                0x064E3B, (0.11f * capped).coerceAtMost(0.16f),
+                0.60f, 0x064E3B, 0f,
+                0x14532D, (0.13f * capped).coerceAtMost(0.18f),
             )
-            for (i in 0 until min(26, pCount)) {
+            for (i in 0 until min(24, pCount)) {
                 val p = particles[i]
                 val cx = p.x * w
                 val cy = p.y * h
                 val pulse = (sin(t * (2.0f + (i % 4) * 0.55f) + p.phase) + 1f) * 0.5f
-                val r = (1.9f + p.size * 2.1f).dp.toPx()
-                val col = if (i % 3 == 0) Color(0xFFBEF264) else Color(0xFFFDE047)
+                val r = (1.9f + p.size * 2.1f) * d
+                val col = if (i % 3 == 0) 0xBEF264 else 0xFDE047
                 val a = (pulse * 0.68f * capped).coerceIn(0f, 0.70f)
                 if (a > 0.04f) {
-                    val tx = cx - sin(p.phase + p.y * 5.2f) * 8.dp.toPx()
-                    val ty = cy + 9.dp.toPx()
-                    drawTaperedStreak(tx, ty, cx, cy, col, a * 0.45f, r * 1.1f)
-                    drawCircle(col.copy(alpha = a * 0.24f), r * 3.2f, Offset(cx, cy), blendMode = BlendMode.Plus)
-                    drawCircle(Color.White.copy(alpha = a * 0.85f), r * 0.65f, Offset(cx, cy), blendMode = BlendMode.Plus)
-                    drawCircle(col.copy(alpha = a * 0.90f), r, Offset(cx, cy), blendMode = BlendMode.Plus)
+                    val tx = cx - sin(p.phase + p.y * 5.2f) * 8f * d
+                    val ty = cy + 9f * d
+                    drawNativeTaperedStreak(nc, tx, ty, cx, cy, col, a * 0.45f, r * 1.1f, strokeP)
+                    fillP.color = argb(col, a * 0.24f)
+                    nc.drawCircle(cx, cy, r * 3.2f, fillP)
+                    fillP.color = argb(0xFFFFFF, a * 0.85f)
+                    nc.drawCircle(cx, cy, r * 0.65f, fillP)
+                    fillP.color = argb(col, a * 0.90f)
+                    nc.drawCircle(cx, cy, r, fillP)
                 }
             }
         }
 
         MoodEffectTheme.NEON_CITY -> {
-            drawCircle(Brush.radialGradient(listOf(Color(0xFF06B6D4).copy(alpha = (0.20f * capped).coerceAtMost(0.26f)), Color.Transparent), Offset(0f, h * 0.34f), w * 0.72f), w * 0.72f, Offset(0f, h * 0.34f))
-            drawCircle(Brush.radialGradient(listOf(Color(0xFFEC4899).copy(alpha = (0.20f * capped).coerceAtMost(0.26f)), Color.Transparent), Offset(w, h * 0.64f), w * 0.72f), w * 0.72f, Offset(w, h * 0.64f))
-            val neonLineW = 2.0.dp.toPx()
-            val neonLineA = (0.14f * capped).coerceAtMost(0.20f)
+            cache.drawRadial2(nc, 116L, w, h, 0f, h * 0.34f, w * 0.72f, 0x06B6D4, (0.20f * capped).coerceAtMost(0.26f), slot = 0)
+            cache.drawRadial2(nc, 117L, w, h, w, h * 0.64f, w * 0.72f, 0xEC4899, (0.20f * capped).coerceAtMost(0.26f), slot = 1)
+            val neonLineA = (0.14f * capped).coerceAtMost(0.20f) * 0.70f
+            strokeP.strokeWidth = 2.0f * d
             for (i in 0 until 6) {
                 val lx = ((i * 0.16f + t * 0.03f) % 1f) * w
-                val col = if (i % 2 == 0) Color(0xFF22D3EE) else Color(0xFFF472B6)
-                drawLine(col.copy(alpha = neonLineA * 0.7f), Offset(lx, h * 0.14f), Offset(lx, h * 0.69f), strokeWidth = neonLineW, cap = StrokeCap.Round, blendMode = BlendMode.Plus)
+                strokeP.color = argb(if (i % 2 == 0) 0x22D3EE else 0xF472B6, neonLineA)
+                nc.drawLine(lx, h * 0.14f, lx, h * 0.69f, strokeP)
             }
-            for (i in 0 until 16) {
+            strokeP.strokeWidth = 1.0f * d
+            for (i in 0 until 14) {
                 val bx = ((i * 0.618f + t * 0.018f) % 1f) * w
                 val by = (0.58f + ((i * 0.382f) % 0.36f)) * h
-                val r = (7f + (i % 4) * 5.5f).dp.toPx()
+                val r = (7f + (i % 4) * 5.5f) * d
                 val col = when (i % 3) {
-                    0 -> Color(0xFF22D3EE)
-                    1 -> Color(0xFFF472B6)
-                    else -> Color(0xFFFBBF24)
+                    0 -> 0x22D3EE
+                    1 -> 0xF472B6
+                    else -> 0xFBBF24
                 }
-                drawCircle(col.copy(alpha = (0.12f * capped).coerceIn(0f, 0.20f)), r, Offset(bx, by), blendMode = BlendMode.Plus)
-                drawCircle(col.copy(alpha = (0.20f * capped).coerceIn(0f, 0.26f)), r, Offset(bx, by), style = stroke10, blendMode = BlendMode.Plus)
+                fillP.color = argb(col, (0.12f * capped).coerceIn(0f, 0.20f))
+                nc.drawCircle(bx, by, r, fillP)
+                strokeP.color = argb(col, (0.20f * capped).coerceIn(0f, 0.26f))
+                nc.drawCircle(bx, by, r, strokeP)
             }
         }
 
         MoodEffectTheme.DREAM -> {
             val orbA = (0.22f * capped).coerceAtMost(0.30f)
-            for (i in 0 until 8) {
+            for (i in 0 until 7) {
                 val cx = (((i * 0.618f) + t * 0.016f) % 1.24f - 0.12f) * w
                 val cy = (0.12f + (i % 5) * 0.17f) * h
-                val r = (52f + (i % 3) * 26f).dp.toPx()
+                val r = (52f + (i % 3) * 26f) * d
                 val col = when (i % 3) {
-                    0 -> Color(0xFFC4B5FD)
-                    1 -> Color(0xFFBAE6FD)
-                    else -> Color(0xFFFBCFE8)
+                    0 -> 0xC4B5FD
+                    1 -> 0xBAE6FD
+                    else -> 0xFBCFE8
                 }
-                drawSoftOrb(Offset(cx, cy), r, col, orbA)
+                drawNativeSoftOrb(nc, cx, cy, r, col, orbA, fillP)
             }
-            for (i in 0 until min(22, pCount)) {
+            for (i in 0 until min(20, pCount)) {
                 val p = particles[i]
                 val cx = p.x * w
                 val cy = p.y * h
                 val a = (0.34f * p.depth * capped).coerceIn(0f, 0.44f)
-                if (i % 3 == 0) drawFourPointStar(cx, cy, (3.5f + p.size * 2f).dp.toPx(), Color(0xFFF5F3FF).copy(alpha = a), path)
-                else drawCircle(Color(0xFFE0E7FF).copy(alpha = a), (1.6f + p.size).dp.toPx(), Offset(cx, cy), blendMode = BlendMode.Plus)
+                if (i % 3 == 0) {
+                    val sc = ((3.5f + p.size * 2f) * d) / 100f
+                    drawNativeFillShape(nc, MoodNativeShapeCache.fourPointStarPath, cx, cy, sc, sc, 0f, argb(0xF5F3FF, a), fillP)
+                } else {
+                    fillP.color = argb(0xE0E7FF, a)
+                    nc.drawCircle(cx, cy, (1.6f + p.size) * d, fillP)
+                }
             }
         }
 
         MoodEffectTheme.FIREWORKS -> {
-            val launchStrokeW = 2.0.dp.toPx()
-            val rayStrokeW = 1.9.dp.toPx()
-            val tipR = 1.4.dp.toPx()
-            val sparkR = 1.2.dp.toPx()
+            val launchStrokeW = 2.0f * d
+            val rayStrokeW = 1.9f * d
+            val tipR = 1.4f * d
+            val sparkR = 1.2f * d
             for (b in 0 until 3) {
-                val speed = 0.54f
-                val phase = t * speed + b * 0.33f
+                val phase = t * 0.54f + b * 0.33f
                 val cycle = phase % 1f
                 val seed = floor(phase.toDouble()).toFloat()
                 val cx = w * (0.16f + ((b * 0.27f + seed * 0.37f) % 0.68f))
                 val cy = h * (0.14f + ((b * 0.19f + seed * 0.13f) % 0.28f))
                 val col = when ((b + seed.toInt()) % 4) {
-                    0 -> Color(0xFFFDE047)
-                    1 -> Color(0xFFFB7185)
-                    2 -> Color(0xFF38BDF8)
-                    else -> Color(0xFFC084FC)
+                    0 -> 0xFDE047
+                    1 -> 0xFB7185
+                    2 -> 0x38BDF8
+                    else -> 0xC084FC
                 }
                 if (cycle < 0.20f) {
                     val lt = cycle / 0.20f
                     val ry = h * 0.68f + (cy - h * 0.68f) * lt
-                    drawTaperedStreak(cx, ry + 26.dp.toPx(), cx, ry, col, 0.62f * capped, launchStrokeW)
+                    drawNativeTaperedStreak(nc, cx, ry + 26f * d, cx, ry, col, 0.62f * capped, launchStrokeW, strokeP)
                 } else {
                     val bt = (cycle - 0.20f) / 0.80f
                     val ease = 1f - (1f - bt) * (1f - bt)
-                    val radius = (8f + ease * 72f).dp.toPx()
+                    val radius = (8f + ease * 72f) * d
                     val fade = (1f - bt).pow(1.4f)
                     val a = (fade * 0.72f * capped).coerceIn(0f, 0.72f)
-                    val droop = bt * bt * 18.dp.toPx()
+                    val droop = bt * bt * 18f * d
                     if (a > 0.02f) {
+                        strokeP.strokeWidth = rayStrokeW
+                        strokeP.color = argb(col, a)
+                        fillP.color = argb(0xFFFFFF, a * 0.82f)
                         for (ray in 0 until 12) {
                             val ang = ray * (2f * PI.toFloat() / 12f) + b * 0.2f
                             val ex = cx + cos(ang) * radius
                             val ey = cy + sin(ang) * radius + droop
                             val sx = cx + cos(ang) * (radius * 0.56f)
                             val sy = cy + sin(ang) * (radius * 0.56f) + droop * 0.5f
-                            drawLine(col.copy(alpha = a), Offset(sx, sy), Offset(ex, ey), rayStrokeW, cap = StrokeCap.Round, blendMode = BlendMode.Plus)
-                            drawCircle(Color.White.copy(alpha = a * 0.82f), tipR, Offset(ex, ey), blendMode = BlendMode.Plus)
+                            nc.drawLine(sx, sy, ex, ey, strokeP)
+                            nc.drawCircle(ex, ey, tipR, fillP)
                         }
                         val innerR = radius * 0.45f
+                        fillP.color = argb(0xFEF08A, a * 0.68f)
                         for (ir in 0 until 6) {
                             val ia = ir * (2f * PI.toFloat() / 6f) + 0.3f
-                            drawCircle(Color(0xFFFEF08A).copy(alpha = a * 0.68f), sparkR, Offset(cx + cos(ia) * innerR, cy + sin(ia) * innerR + droop * 0.4f), blendMode = BlendMode.Plus)
+                            nc.drawCircle(cx + cos(ia) * innerR, cy + sin(ia) * innerR + droop * 0.4f, sparkR, fillP)
                         }
                     }
                 }
@@ -973,568 +1316,623 @@ internal fun DrawScope.drawMoodAmbientTheme(
         }
 
         MoodEffectTheme.STORM -> {
-            val stormStrokeW = 1.25.dp.toPx()
-            for (i in 0 until min(36, pCount)) {
+            strokeP.strokeWidth = 1.25f * d
+            for (i in 0 until min(32, pCount)) {
                 val p = particles[i]
                 val x1 = p.x * w
                 val y1 = p.y * h
-                val streak = (24f + 28f * p.depth).dp.toPx()
+                val streak = (24f + 28f * p.depth) * d
                 val dx = -streak * 0.27f
-                val alpha = ((0.20f + 0.24f * p.depth) * capped).coerceIn(0f, 0.46f)
-                drawLine(Color(0xFFCBD5E1).copy(alpha = alpha), Offset(x1, y1), Offset(x1 + dx, y1 + streak), stormStrokeW, cap = StrokeCap.Round, blendMode = BlendMode.Plus)
+                strokeP.color = argb(0xCBD5E1, ((0.20f + 0.24f * p.depth) * capped).coerceIn(0f, 0.46f))
+                nc.drawLine(x1, y1, x1 + dx, y1 + streak, strokeP)
             }
             val flashPhase = (t * 0.28f) % 1f
             if (flashPhase < 0.09f) {
                 val pulse = exp((-flashPhase * 32.0)).toFloat()
-                drawRect(Color(0xFFE0F2FE).copy(alpha = (pulse * 0.20f * capped).coerceIn(0f, 0.24f)), blendMode = BlendMode.Plus)
-                drawBranchingLightning(w * 0.72f, 0f, h * 0.40f, w * 0.05f, Color(0xFF38BDF8).copy(alpha = (pulse * 0.50f * capped).coerceIn(0f, 0.56f)), path, wide = true)
-                drawBranchingLightning(w * 0.72f, 0f, h * 0.40f, w * 0.05f, Color.White.copy(alpha = (pulse * 0.70f * capped).coerceIn(0f, 0.74f)), path, wide = false)
+                fillP.color = argb(0xE0F2FE, (pulse * 0.20f * capped).coerceIn(0f, 0.24f))
+                nc.drawRect(0f, 0f, w, h, fillP)
+                drawNativeLightning(nc, d, w * 0.72f, 0f, h * 0.40f, w * 0.05f, argb(0x38BDF8, (pulse * 0.50f * capped).coerceIn(0f, 0.56f)), path, strokeP, wide = true)
+                drawNativeLightning(nc, d, w * 0.72f, 0f, h * 0.40f, w * 0.05f, argb(0xFFFFFF, (pulse * 0.70f * capped).coerceIn(0f, 0.74f)), path, strokeP, wide = false)
             }
         }
 
         MoodEffectTheme.FOREST -> {
-            drawCircle(
-                Brush.radialGradient(listOf(Color(0xFF22C55E).copy(alpha = (0.14f * capped).coerceAtMost(0.20f)), Color.Transparent), Offset(w * 0.15f, h * 0.15f), w * 0.78f),
-                w * 0.78f, Offset(w * 0.15f, h * 0.15f),
-            )
-            val rayW = 34.dp.toPx()
+            cache.drawRadial2(nc, 118L, w, h, w * 0.15f, h * 0.15f, w * 0.78f, 0x22C55E, (0.14f * capped).coerceAtMost(0.20f))
+            val rayW = 34f * d
             val rayA = (0.12f * capped).coerceAtMost(0.17f)
             for (ray in 0 until 3) {
                 val rx = w * (0.08f + ray * 0.22f + sin(t * 0.25f + ray) * 0.03f)
-                drawTaperedStreak(rx + w * 0.25f, h * 0.68f, rx, 0f, Color(0xFFDCFCE7), rayA, rayW)
+                drawNativeTaperedStreak(nc, rx + w * 0.25f, h * 0.68f, rx, 0f, 0xDCFCE7, rayA, rayW, strokeP)
             }
-            for (i in 0 until min(26, pCount)) {
+            for (i in 0 until min(24, pCount)) {
                 val p = particles[i]
                 val col = when (i % 3) {
-                    0 -> Color(0xFF4ADE80)
-                    1 -> Color(0xFF86EFAC)
-                    else -> Color(0xFFD9F99D)
+                    0 -> 0x4ADE80
+                    1 -> 0x86EFAC
+                    else -> 0xD9F99D
                 }
                 val a = ((0.30f + 0.28f * p.depth) * capped).coerceIn(0f, 0.58f)
-                if (i % 3 == 2) drawCircle(col.copy(alpha = a * 0.65f), (1.6f + p.size).dp.toPx(), Offset(p.x * w, p.y * h), blendMode = BlendMode.Plus)
-                else drawOrganicLeaf(p.x * w, p.y * h, (5.2f + p.size * 3.4f).dp.toPx(), p.rotDeg, col.copy(alpha = a), path)
+                if (i % 3 == 2) {
+                    fillP.color = argb(col, a * 0.65f)
+                    nc.drawCircle(p.x * w, p.y * h, (1.6f + p.size) * d, fillP)
+                } else {
+                    val sc = ((5.2f + p.size * 3.4f) * d) / 100f
+                    drawNativeFillShape(nc, MoodNativeShapeCache.organicLeafPath, p.x * w, p.y * h, sc, sc, p.rotDeg, argb(col, a), fillP)
+                }
             }
         }
 
         MoodEffectTheme.AURORA -> {
             for (band in 0 until 3) {
                 val bandY = h * (0.15f + band * 0.12f)
-                val bandH = (76f + band * 24f).dp.toPx()
+                val bandH = (76f + band * 24f) * d
                 val colA = when (band) {
-                    0 -> Color(0xFF34D399)
-                    1 -> Color(0xFF2DD4BF)
-                    else -> Color(0xFFA78BFA)
+                    0 -> 0x34D399
+                    1 -> 0x2DD4BF
+                    else -> 0xA78BFA
                 }
                 val a = ((0.16f - band * 0.02f) * capped * audioLift).coerceIn(0f, 0.24f)
                 path.rewind()
                 path.moveTo(0f, bandY)
                 var x = 0f
-                val step = (w / 12f).coerceAtLeast(16f)
+                val step = (w / 10f).coerceAtLeast(20f)
                 while (x <= w + step) {
                     val u = x / w.coerceAtLeast(1f)
-                    val wave = sin(u * 4.5f + t * (0.55f + band * 0.18f) + band * 1.7f) * 26.dp.toPx() +
-                        cos(u * 7.2f - t * 0.42f) * 12.dp.toPx()
+                    val wave = sin(u * 4.5f + t * (0.55f + band * 0.18f) + band * 1.7f) * 26f * d +
+                        cos(u * 7.2f - t * 0.42f) * 12f * d
                     path.lineTo(x, bandY + wave)
                     x += step
                 }
                 x = w
                 while (x >= -step) {
                     val u = x / w.coerceAtLeast(1f)
-                    val wave = sin(u * 4.5f + t * (0.55f + band * 0.18f) + band * 1.7f) * 26.dp.toPx() +
-                        cos(u * 7.2f - t * 0.42f) * 12.dp.toPx()
+                    val wave = sin(u * 4.5f + t * (0.55f + band * 0.18f) + band * 1.7f) * 26f * d +
+                        cos(u * 7.2f - t * 0.42f) * 12f * d
                     path.lineTo(x, bandY + wave - bandH)
                     x -= step
                 }
                 path.close()
-                drawPath(path, colA.copy(alpha = a * 0.65f), blendMode = BlendMode.Plus)
+                fillP.color = argb(colA, a * 0.65f)
+                nc.drawPath(path, fillP)
             }
-            val starR = 1.4.dp.toPx()
-            for (i in 0 until 18) {
+            val starR = 1.4f * d
+            for (i in 0 until 16) {
                 val sx = ((i * 0.618f) % 1f) * w
                 val sy = (((i * 0.382f) % 0.48f) + 0.04f) * h
                 val tw = 0.4f + 0.6f * ((sin(t * 2.1f + i) + 1f) * 0.5f)
-                drawCircle(Color(0xFFA7F3D0).copy(alpha = (tw * 0.48f * capped).coerceAtMost(0.56f)), starR, Offset(sx, sy), blendMode = BlendMode.Plus)
+                fillP.color = argb(0xA7F3D0, (tw * 0.48f * capped).coerceAtMost(0.56f))
+                nc.drawCircle(sx, sy, starR, fillP)
             }
         }
 
         MoodEffectTheme.SPACE -> {
-            drawCircle(Brush.radialGradient(listOf(Color(0xFF9333EA).copy(alpha = (0.18f * capped).coerceAtMost(0.26f)), Color.Transparent), Offset(w * 0.28f, h * 0.30f), w * 0.66f), w * 0.66f, Offset(w * 0.28f, h * 0.30f))
-            drawCircle(Brush.radialGradient(listOf(Color(0xFF06B6D4).copy(alpha = (0.14f * capped).coerceAtMost(0.22f)), Color.Transparent), Offset(w * 0.78f, h * 0.52f), w * 0.58f), w * 0.58f, Offset(w * 0.78f, h * 0.52f))
+            cache.drawRadial2(nc, 119L, w, h, w * 0.28f, h * 0.30f, w * 0.66f, 0x9333EA, (0.18f * capped).coerceAtMost(0.26f), slot = 0)
+            cache.drawRadial2(nc, 120L, w, h, w * 0.78f, h * 0.52f, w * 0.58f, 0x06B6D4, (0.14f * capped).coerceAtMost(0.22f), slot = 1)
             val px = w * 0.80f
             val py = h * 0.16f
-            val pr = 15.dp.toPx()
-            drawCircle(Brush.linearGradient(listOf(Color(0xFFC084FC).copy(alpha = 0.34f * capped), Color(0xFF38BDF8).copy(alpha = 0.14f * capped)), Offset(px - pr, py - pr), Offset(px + pr, py + pr)), pr, Offset(px, py), blendMode = BlendMode.Plus)
-            rotate(-24f, pivot = Offset(px, py)) {
-                drawOval(
-                    color = Color(0xFFE9D5FF).copy(alpha = (0.34f * capped).coerceAtMost(0.40f)),
-                    topLeft = Offset(px - pr * 1.9f, py - pr * 0.42f),
-                    size = Size(pr * 3.8f, pr * 0.84f),
-                    style = Stroke(width = 1.6.dp.toPx()),
-                    blendMode = BlendMode.Plus,
-                )
-            }
-            for (i in 0 until min(28, pCount)) {
+            val pr = 15f * d
+            fillP.color = argb(0xC084FC, 0.30f * capped)
+            nc.drawCircle(px, py, pr, fillP)
+            fillP.color = argb(0x38BDF8, 0.16f * capped)
+            nc.drawCircle(px + pr * 0.22f, py + pr * 0.22f, pr * 0.82f, fillP)
+            strokeP.strokeWidth = 1.6f * d
+            strokeP.color = argb(0xE9D5FF, (0.34f * capped).coerceAtMost(0.40f))
+            nc.save()
+            nc.rotate(-24f, px, py)
+            nc.drawOval(px - pr * 1.9f, py - pr * 0.42f, px + pr * 1.9f, py + pr * 0.42f, strokeP)
+            nc.restore()
+            for (i in 0 until min(24, pCount)) {
                 val p = particles[i]
                 val col = when (i % 4) {
-                    0 -> Color(0xFFE879F9)
-                    1 -> Color(0xFF38BDF8)
-                    2 -> Color(0xFFA78BFA)
-                    else -> Color(0xFFFDF4FF)
+                    0 -> 0xE879F9
+                    1 -> 0x38BDF8
+                    2 -> 0xA78BFA
+                    else -> 0xFDF4FF
                 }
                 val tw = 0.45f + 0.55f * ((sin(t * 2.3f + p.phase) + 1f) * 0.5f)
                 val a = (tw * 0.58f * capped).coerceIn(0f, 0.64f)
-                drawCircle(col.copy(alpha = a), (1.1f + p.size * 0.9f).dp.toPx(), Offset(p.x * w, p.y * h), blendMode = BlendMode.Plus)
+                fillP.color = argb(col, a)
+                nc.drawCircle(p.x * w, p.y * h, (1.1f + p.size * 0.9f) * d, fillP)
             }
         }
 
         MoodEffectTheme.MOONLIGHT -> {
             val mx = w * 0.78f
             val my = h * 0.16f
-            val mr = 24.dp.toPx()
-            drawCircle(Brush.radialGradient(listOf(Color(0xFFE0E7FF).copy(alpha = (0.28f * capped).coerceAtMost(0.34f)), Color(0xFF6366F1).copy(alpha = (0.10f * capped).coerceAtMost(0.16f)), Color.Transparent), Offset(mx, my), mr * 5.2f), mr * 5.2f, Offset(mx, my))
-            drawCircle(Color(0xFFF8FAFC).copy(alpha = (0.56f * capped).coerceAtMost(0.62f)), mr, Offset(mx, my), blendMode = BlendMode.Plus)
-            val cloudR = 68.dp.toPx()
+            val mr = 24f * d
+            cache.drawRadial3(
+                nc, 121L, w, h, mx, my, mr * 5.2f,
+                0xE0E7FF, (0.28f * capped).coerceAtMost(0.34f),
+                0.45f, 0x6366F1, (0.10f * capped).coerceAtMost(0.16f),
+            )
+            fillP.color = argb(0xF8FAFC, (0.56f * capped).coerceAtMost(0.62f))
+            nc.drawCircle(mx, my, mr, fillP)
+            val cloudR = 68f * d
             val cloudA = (0.16f * capped).coerceAtMost(0.24f)
             for (c in 0 until 4) {
                 val cx = (((c * 0.35f) + t * 0.015f) % 1.3f - 0.15f) * w
                 val cy = h * (0.14f + c * 0.08f)
-                drawSoftOrb(Offset(cx, cy), cloudR, Color(0xFFCBD5E1), cloudA)
+                drawNativeSoftOrb(nc, cx, cy, cloudR, 0xCBD5E1, cloudA, fillP)
             }
-            for (i in 0 until min(22, pCount)) {
+            for (i in 0 until min(20, pCount)) {
                 val p = particles[i]
-                drawCircle(Color(0xFFE2E8F0).copy(alpha = (0.34f * p.depth * capped).coerceIn(0f, 0.48f)), (1.2f + p.size * 1.1f).dp.toPx(), Offset(p.x * w, p.y * h), blendMode = BlendMode.Plus)
+                fillP.color = argb(0xE2E8F0, (0.34f * p.depth * capped).coerceIn(0f, 0.48f))
+                nc.drawCircle(p.x * w, p.y * h, (1.2f + p.size * 1.1f) * d, fillP)
             }
         }
 
         MoodEffectTheme.DAWN -> {
-            drawRect(
-                Brush.verticalGradient(
-                    0.00f to Color(0xFF312E81).copy(alpha = (0.13f * capped).coerceAtMost(0.18f)),
-                    0.46f to Color(0xFFF472B6).copy(alpha = (0.13f * capped).coerceAtMost(0.18f)),
-                    0.82f to Color(0xFFFDBA74).copy(alpha = (0.16f * capped).coerceAtMost(0.22f)),
-                    1.00f to Color(0xFFFEF08A).copy(alpha = (0.13f * capped).coerceAtMost(0.18f)),
-                ),
+            cache.drawVertical4(
+                nc, 122L, w, h,
+                0x312E81, (0.13f * capped).coerceAtMost(0.18f),
+                0.46f, 0xF472B6, (0.13f * capped).coerceAtMost(0.18f),
+                0.82f, 0xFDBA74, (0.16f * capped).coerceAtMost(0.22f),
+                0xFEF08A, (0.13f * capped).coerceAtMost(0.18f),
             )
-            for (i in 0 until min(22, pCount)) {
+            for (i in 0 until min(20, pCount)) {
                 val p = particles[i]
                 val a = (0.34f * p.depth * capped).coerceIn(0f, 0.48f)
-                val col = if (i % 2 == 0) Color(0xFFFDE68A) else Color(0xFFFBCFE8)
-                drawFourPointStar(p.x * w, p.y * h, (3.2f + p.size * 2f).dp.toPx(), col.copy(alpha = a), path)
+                val col = if (i % 2 == 0) 0xFDE68A else 0xFBCFE8
+                val sc = ((3.2f + p.size * 2f) * d) / 100f
+                drawNativeFillShape(nc, MoodNativeShapeCache.fourPointStarPath, p.x * w, p.y * h, sc, sc, 0f, argb(col, a), fillP)
             }
         }
 
         MoodEffectTheme.NOSTALGIA -> {
-            drawCircle(
-                Brush.radialGradient(listOf(Color(0xFFF59E0B).copy(alpha = (0.18f * capped).coerceAtMost(0.26f)), Color(0xFFEA580C).copy(alpha = (0.08f * capped).coerceAtMost(0.13f)), Color.Transparent), Offset(0f, h * 0.45f), w * 0.74f),
-                w * 0.74f, Offset(0f, h * 0.45f),
+            cache.drawRadial3(
+                nc, 123L, w, h, 0f, h * 0.45f, w * 0.74f,
+                0xF59E0B, (0.18f * capped).coerceAtMost(0.26f),
+                0.50f, 0xEA580C, (0.08f * capped).coerceAtMost(0.13f),
             )
-            val scratchW = 0.85.dp.toPx()
+            strokeP.strokeWidth = 0.85f * d
             for (s in 0 until 4) {
-                val jitter = ((sin(t * 9.0f + s * 3.1f) + 1f) * 0.5f)
+                val jitter = (sin(t * 9.0f + s * 3.1f) + 1f) * 0.5f
                 if (jitter > 0.62f) {
                     val sx = (((s * 0.29f) + floor((t * 4f).toDouble()).toFloat() * 0.17f) % 0.92f + 0.04f) * w
-                    drawLine(Color(0xFFFDE68A).copy(alpha = (0.16f * capped).coerceAtMost(0.22f)), Offset(sx, 0f), Offset(sx, h), strokeWidth = scratchW, blendMode = BlendMode.Plus)
+                    strokeP.color = argb(0xFDE68A, (0.16f * capped).coerceAtMost(0.22f))
+                    nc.drawLine(sx, 0f, sx, h, strokeP)
                 }
             }
-            for (i in 0 until min(20, pCount)) {
+            for (i in 0 until min(18, pCount)) {
                 val p = particles[i]
-                val col = if (i % 2 == 0) Color(0xFFFCD34D) else Color(0xFFFED7AA)
-                drawCircle(col.copy(alpha = (0.26f * p.depth * capped).coerceIn(0f, 0.40f)), (1.5f + p.size * 1.8f).dp.toPx(), Offset(p.x * w, p.y * h), blendMode = BlendMode.Plus)
+                val col = if (i % 2 == 0) 0xFCD34D else 0xFED7AA
+                fillP.color = argb(col, (0.26f * p.depth * capped).coerceIn(0f, 0.40f))
+                nc.drawCircle(p.x * w, p.y * h, (1.5f + p.size * 1.8f) * d, fillP)
             }
         }
 
         MoodEffectTheme.CYBER -> {
-            val cyberW = 2.0.dp.toPx()
-            val dotR = 1.4.dp.toPx()
-            for (i in 0 until min(26, pCount)) {
+            val cyberW = 2.0f * d
+            val dotR = 1.4f * d
+            for (i in 0 until min(24, pCount)) {
                 val p = particles[i]
-                val col = if (i % 3 == 0) Color(0xFF00F5D4) else Color(0xFF22D3EE)
+                val col = if (i % 3 == 0) 0x00F5D4 else 0x22D3EE
                 val cx = (((i * 0.618f) % 0.94f) + 0.03f) * w
                 val cy = p.y * h
-                val len = (14f + 18f * p.depth).dp.toPx()
+                val len = (14f + 18f * p.depth) * d
                 val a = ((0.22f + 0.28f * p.depth) * capped).coerceIn(0f, 0.50f)
-                drawTaperedStreak(cx, cy - len, cx, cy, col, a, cyberW)
-                drawCircle(Color.White.copy(alpha = a), dotR, Offset(cx, cy), blendMode = BlendMode.Plus)
+                drawNativeTaperedStreak(nc, cx, cy - len, cx, cy, col, a, cyberW, strokeP)
+                fillP.color = argb(0xFFFFFF, a)
+                nc.drawCircle(cx, cy, dotR, fillP)
             }
-            val glitchGate = ((sin(t * 6.3f) + sin(t * 14.7f)) * 0.5f)
+            val glitchGate = (sin(t * 6.3f) + sin(t * 14.7f)) * 0.5f
             if (glitchGate > 0.65f || bassBounce > 0.72f) {
                 val gy = ((t * 0.73f) % 0.85f + 0.07f) * h
-                drawLine(Color(0xFF00F5D4).copy(alpha = (0.26f * capped).coerceAtMost(0.34f)), Offset(0f, gy), Offset(w, gy), strokeWidth = 2.5.dp.toPx(), blendMode = BlendMode.Plus)
-                drawLine(Color(0xFFF43F5E).copy(alpha = (0.18f * capped).coerceAtMost(0.26f)), Offset(w * 0.1f, gy + 5.dp.toPx()), Offset(w * 0.88f, gy + 5.dp.toPx()), strokeWidth = 1.4.dp.toPx(), blendMode = BlendMode.Plus)
+                strokeP.strokeWidth = 2.5f * d
+                strokeP.color = argb(0x00F5D4, (0.26f * capped).coerceAtMost(0.34f))
+                nc.drawLine(0f, gy, w, gy, strokeP)
+                strokeP.strokeWidth = 1.4f * d
+                strokeP.color = argb(0xF43F5E, (0.18f * capped).coerceAtMost(0.26f))
+                nc.drawLine(w * 0.1f, gy + 5f * d, w * 0.88f, gy + 5f * d, strokeP)
             }
         }
 
         MoodEffectTheme.CLUB -> {
             val angleA = sin(t * 1.6f) * 0.38f + 0.35f
             val angleB = -sin(t * 1.45f + 1.1f) * 0.38f - 0.35f
-            val beamColA = Color(0xFFEC4899).copy(alpha = ((0.15f + bassBounce * 0.11f) * capped).coerceAtMost(0.26f))
-            val beamColB = Color(0xFF06B6D4).copy(alpha = ((0.15f + bassBounce * 0.11f) * capped).coerceAtMost(0.26f))
-            drawLine(Brush.linearGradient(listOf(beamColA, Color.Transparent), Offset(w * 0.15f, 0f), Offset(w * 0.15f + sin(angleA) * h * 0.75f, h * 0.75f)), Offset(w * 0.15f, 0f), Offset(w * 0.15f + sin(angleA) * h * 0.75f, h * 0.75f), strokeWidth = 46.dp.toPx(), blendMode = BlendMode.Plus)
-            drawLine(Brush.linearGradient(listOf(beamColB, Color.Transparent), Offset(w * 0.85f, 0f), Offset(w * 0.85f + sin(angleB) * h * 0.75f, h * 0.75f)), Offset(w * 0.85f, 0f), Offset(w * 0.85f + sin(angleB) * h * 0.75f, h * 0.75f), strokeWidth = 46.dp.toPx(), blendMode = BlendMode.Plus)
-            for (i in 0 until min(24, pCount)) {
+            val beamW = 46f * d
+            val beamAlpha = ((0.15f + bassBounce * 0.11f) * capped).coerceAtMost(0.26f)
+            drawNativeTaperedStreak(nc, w * 0.15f + sin(angleA) * h * 0.75f, h * 0.75f, w * 0.15f, 0f, 0xEC4899, beamAlpha, beamW, strokeP)
+            drawNativeTaperedStreak(nc, w * 0.85f + sin(angleB) * h * 0.75f, h * 0.75f, w * 0.85f, 0f, 0x06B6D4, beamAlpha, beamW, strokeP)
+            for (i in 0 until min(22, pCount)) {
                 val p = particles[i]
                 val glint = 0.35f + 0.65f * ((sin(t * 5.2f + p.phase) + 1f) * 0.5f)
                 val col = when (i % 3) {
-                    0 -> Color(0xFFF472B6)
-                    1 -> Color(0xFF38BDF8)
-                    else -> Color(0xFFFDE047)
+                    0 -> 0xF472B6
+                    1 -> 0x38BDF8
+                    else -> 0xFDE047
                 }
-                drawFourPointStar(p.x * w, p.y * h, (3.2f + p.size * 2.2f).dp.toPx() * glint, col.copy(alpha = (glint * 0.60f * capped).coerceAtMost(0.64f)), path)
+                val sc = (((3.2f + p.size * 2.2f) * d) * glint) / 100f
+                drawNativeFillShape(nc, MoodNativeShapeCache.fourPointStarPath, p.x * w, p.y * h, sc, sc, 0f, argb(col, (glint * 0.60f * capped).coerceAtMost(0.64f)), fillP)
             }
         }
 
         MoodEffectTheme.ROSE -> {
-            drawCircle(Brush.radialGradient(listOf(Color(0xFFBE123C).copy(alpha = (0.16f * capped).coerceAtMost(0.24f)), Color.Transparent), Offset(w * 0.5f, h * 0.42f), w * 0.82f), w * 0.82f, Offset(w * 0.5f, h * 0.42f))
-            for (i in 0 until min(24, pCount)) {
+            cache.drawRadial2(nc, 124L, w, h, w * 0.5f, h * 0.42f, w * 0.82f, 0xBE123C, (0.16f * capped).coerceAtMost(0.24f))
+            for (i in 0 until min(22, pCount)) {
                 val p = particles[i]
-                val col = if (i % 2 == 0) Color(0xFFF43F5E) else Color(0xFFFB7185)
-                drawRosePetal(p.x * w, p.y * h, (5.5f + p.size * 3.8f).dp.toPx(), p.rotDeg, col.copy(alpha = ((0.36f + 0.30f * p.depth) * capped).coerceIn(0f, 0.66f)), path)
+                val col = if (i % 2 == 0) 0xF43F5E else 0xFB7185
+                val sc = ((5.5f + p.size * 3.8f) * d) / 100f
+                drawNativeFillShape(nc, MoodNativeShapeCache.rosePetalPath, p.x * w, p.y * h, sc, sc, p.rotDeg, argb(col, ((0.36f + 0.30f * p.depth) * capped).coerceIn(0f, 0.66f)), fillP)
             }
         }
 
         MoodEffectTheme.DESERT -> {
-            drawRect(
-                Brush.verticalGradient(
-                    0.0f to Color(0xFFF59E0B).copy(alpha = (0.09f * capped).coerceAtMost(0.14f)),
-                    0.6f to Color.Transparent,
-                    1.0f to Color(0xFFEA580C).copy(alpha = (0.16f * capped).coerceAtMost(0.22f)),
-                ),
+            cache.drawVertical3(
+                nc, 125L, w, h,
+                0xF59E0B, (0.09f * capped).coerceAtMost(0.14f),
+                0.60f, 0xF59E0B, 0f,
+                0xEA580C, (0.16f * capped).coerceAtMost(0.22f),
             )
-            for (d in 0..1) {
-                val baseY = h * (0.83f + d * 0.06f)
+            for (dIdx in 0..1) {
+                val baseY = h * (0.83f + dIdx * 0.06f)
                 path.rewind()
                 path.moveTo(0f, h)
                 path.lineTo(0f, baseY)
-                path.cubicTo(w * 0.30f, baseY - 24.dp.toPx(), w * 0.66f, baseY + 18.dp.toPx(), w, baseY - 8.dp.toPx())
-                path.lineTo(w, h); path.close()
-                drawPath(path, Color(0xFFD97706).copy(alpha = ((0.13f - d * 0.03f) * capped).coerceAtMost(0.18f)), blendMode = BlendMode.Plus)
+                path.cubicTo(w * 0.30f, baseY - 24f * d, w * 0.66f, baseY + 18f * d, w, baseY - 8f * d)
+                path.lineTo(w, h)
+                path.close()
+                fillP.color = argb(0xD97706, ((0.13f - dIdx * 0.03f) * capped).coerceAtMost(0.18f))
+                nc.drawPath(path, fillP)
             }
-            for (i in 0 until min(26, pCount)) {
+            for (i in 0 until min(22, pCount)) {
                 val p = particles[i]
                 val cx = p.x * w
                 val cy = p.y * h
-                val streak = (10f + p.size * 12f).dp.toPx()
+                val streak = (10f + p.size * 12f) * d
                 val a = ((0.20f + 0.22f * p.depth) * capped).coerceIn(0f, 0.42f)
-                drawTaperedStreak(cx - streak, cy, cx, cy, Color(0xFFFDE68A), a, (1.1f + p.size * 0.5f).dp.toPx())
+                drawNativeTaperedStreak(nc, cx - streak, cy, cx, cy, 0xFDE68A, a, (1.1f + p.size * 0.5f) * d, strokeP)
             }
         }
 
         // ---- 신규 14종 분위기 이펙트 ----
         MoodEffectTheme.LANTERN -> {
-            drawRect(
-                Brush.verticalGradient(
-                    0.0f to Color(0xFF92400E).copy(alpha = (0.11f * capped).coerceAtMost(0.16f)),
-                    0.55f to Color.Transparent,
-                    1.0f to Color(0xFFF59E0B).copy(alpha = (0.16f * capped).coerceAtMost(0.24f)),
-                ),
-            )
-            for (i in 0 until min(18, pCount)) {
-                val p = particles[i]
-                val cx = p.x * w
-                val cy = p.y * h
-                val lw = (8.0f + p.size * 7.5f * p.depth).dp.toPx()
-                val a = ((0.34f + 0.34f * p.depth) * capped).coerceIn(0f, 0.70f)
-                drawSkyLantern(cx, cy, lw, p.rotDeg * 0.06f, a, path)
-            }
-            for (i in 18 until min(34, pCount)) {
-                val p = particles[i]
-                val flicker = 0.5f + 0.5f * sin(t * 5.2f + p.phase)
-                drawCircle(Color(0xFFFEF08A).copy(alpha = (flicker * 0.42f * capped).coerceIn(0f, 0.52f)), (1.1f + p.size * 0.9f).dp.toPx(), Offset(p.x * w, p.y * h), blendMode = BlendMode.Plus)
-            }
-        }
-
-        MoodEffectTheme.BUTTERFLY -> {
-            drawCircle(
-                Brush.radialGradient(listOf(Color(0xFF6366F1).copy(alpha = (0.15f * capped).coerceAtMost(0.22f)), Color.Transparent), Offset(w * 0.3f, h * 0.3f), w * 0.78f),
-                w * 0.78f, Offset(w * 0.3f, h * 0.3f),
+            cache.drawVertical3(
+                nc, 126L, w, h,
+                0x92400E, (0.11f * capped).coerceAtMost(0.16f),
+                0.55f, 0x92400E, 0f,
+                0xF59E0B, (0.16f * capped).coerceAtMost(0.24f),
             )
             for (i in 0 until min(16, pCount)) {
                 val p = particles[i]
                 val cx = p.x * w
                 val cy = p.y * h
-                val flap = 0.35f + 0.65f * kotlin.math.abs(sin(t * 7.8f + p.phase))
-                val sz = (6.8f + p.size * 4.8f).dp.toPx()
+                val lw = (8.0f + p.size * 7.5f * p.depth) * d
+                val a = ((0.34f + 0.34f * p.depth) * capped).coerceIn(0f, 0.70f)
+                val sc = lw / 100f
+                drawNativeFillShape(nc, MoodNativeShapeCache.lanternPath, cx, cy, sc, sc, p.rotDeg * 0.06f, argb(0xF59E0B, a * 0.70f), fillP)
+                fillP.color = argb(0xFEF08A, a * 0.92f)
+                nc.drawCircle(cx, cy + (lw * 1.28f) * 0.24f, lw * 0.22f, fillP)
+            }
+            for (i in 16 until min(30, pCount)) {
+                val p = particles[i]
+                val flicker = 0.5f + 0.5f * sin(t * 5.2f + p.phase)
+                fillP.color = argb(0xFEF08A, (flicker * 0.42f * capped).coerceIn(0f, 0.52f))
+                nc.drawCircle(p.x * w, p.y * h, (1.1f + p.size * 0.9f) * d, fillP)
+            }
+        }
+
+        MoodEffectTheme.BUTTERFLY -> {
+            cache.drawRadial2(nc, 127L, w, h, w * 0.3f, h * 0.3f, w * 0.78f, 0x6366F1, (0.15f * capped).coerceAtMost(0.22f))
+            for (i in 0 until min(15, pCount)) {
+                val p = particles[i]
+                val cx = p.x * w
+                val cy = p.y * h
+                val flap = (0.35f + 0.65f * abs(sin(t * 7.8f + p.phase))).coerceIn(0.28f, 1.0f)
+                val sz = (6.8f + p.size * 4.8f) * d
                 val col = when (i % 3) {
-                    0 -> Color(0xFF60A5FA)
-                    1 -> Color(0xFFC084FC)
-                    else -> Color(0xFF38BDF8)
+                    0 -> 0x60A5FA
+                    1 -> 0xC084FC
+                    else -> 0x38BDF8
                 }
                 val a = ((0.36f + 0.32f * p.depth) * capped).coerceIn(0f, 0.68f)
-                drawFlutteringButterfly(cx, cy, sz, flap, p.rotDeg * 0.14f, col.copy(alpha = a), path)
+                drawNativeFillShape(nc, MoodNativeShapeCache.butterflyPath, cx, cy, (sz * flap) / 100f, sz / 100f, p.rotDeg * 0.14f, argb(col, a), fillP)
             }
-            for (i in 16 until min(34, pCount)) {
+            for (i in 15 until min(30, pCount)) {
                 val p = particles[i]
-                drawCircle(Color(0xFFE0E7FF).copy(alpha = (0.28f * p.depth * capped).coerceIn(0f, 0.40f)), (1.2f + p.size).dp.toPx(), Offset(p.x * w, p.y * h), blendMode = BlendMode.Plus)
+                fillP.color = argb(0xE0E7FF, (0.28f * p.depth * capped).coerceIn(0f, 0.40f))
+                nc.drawCircle(p.x * w, p.y * h, (1.2f + p.size) * d, fillP)
             }
         }
 
         MoodEffectTheme.GOLD_LUXURY -> {
-            drawRect(
-                Brush.radialGradient(
-                    0.0f to Color(0xFFFBBF24).copy(alpha = (0.15f * capped * audioLift).coerceAtMost(0.24f)),
-                    0.65f to Color(0xFFB45309).copy(alpha = (0.09f * capped).coerceAtMost(0.14f)),
-                    1.0f to Color.Transparent,
-                    center = Offset(w * 0.5f, h * 0.35f),
-                    radius = h * 0.75f,
-                ),
+            cache.drawRadial3(
+                nc, 128L, w, h, w * 0.5f, h * 0.35f, h * 0.75f,
+                0xFBBF24, (0.15f * capped * audioLift).coerceAtMost(0.24f),
+                0.65f, 0xB45309, (0.09f * capped).coerceAtMost(0.14f),
+                clipFullScreen = true,
             )
-            for (i in 0 until min(28, pCount)) {
+            for (i in 0 until min(26, pCount)) {
                 val p = particles[i]
                 val cx = p.x * w
                 val cy = p.y * h
                 val tw = 0.4f + 0.6f * ((sin(t * 4.2f + p.phase) + 1f) * 0.5f)
                 val a = (tw * (0.40f + 0.28f * p.depth) * capped).coerceIn(0f, 0.70f)
-                val col = if (i % 3 == 0) Color(0xFFFEF3C7) else Color(0xFFFBBF24)
+                val col = if (i % 3 == 0) 0xFEF3C7 else 0xFBBF24
                 if (i % 4 == 0) {
-                    drawDiamondFacet(cx, cy, (4.8f + p.size * 3.0f).dp.toPx(), p.rotDeg * 0.25f, col.copy(alpha = a), path)
+                    val sc = ((4.8f + p.size * 3.0f) * d) / 100f
+                    drawNativeFillShape(nc, MoodNativeShapeCache.diamondPath, cx, cy, sc, sc, p.rotDeg * 0.25f, argb(col, a), fillP)
                 } else if (i % 4 == 1) {
-                    drawFourPointStar(cx, cy, (4.5f + p.size * 2.5f).dp.toPx() * tw, Color.White.copy(alpha = a), path)
+                    val sc = (((4.5f + p.size * 2.5f) * d) * tw) / 100f
+                    drawNativeFillShape(nc, MoodNativeShapeCache.fourPointStarPath, cx, cy, sc, sc, 0f, argb(0xFFFFFF, a), fillP)
                 } else {
-                    drawCircle(col.copy(alpha = a * 0.78f), (1.3f + p.size * 1.4f).dp.toPx(), Offset(cx, cy), blendMode = BlendMode.Plus)
+                    fillP.color = argb(col, a * 0.78f)
+                    nc.drawCircle(cx, cy, (1.3f + p.size * 1.4f) * d, fillP)
                 }
             }
         }
 
         MoodEffectTheme.RAINBOW -> {
             val archR = w * 0.85f
-            val archCenter = Offset(w * 0.5f, h * 0.42f)
-            val bandStep = 8.dp.toPx()
-            val archStroke = Stroke(bandStep)
-            for (idx in RAINBOW_COLORS.indices) {
-                val r = archR - idx * bandStep
-                val a = (0.085f * capped * audioLift).coerceIn(0f, 0.15f)
-                drawCircle(RAINBOW_COLORS[idx].copy(alpha = a), r, archCenter, style = archStroke, blendMode = BlendMode.Plus)
+            val archCx = w * 0.5f
+            val archCy = h * 0.42f
+            val bandStep = 8f * d
+            strokeP.strokeWidth = bandStep
+            val archAlpha = (0.085f * capped * audioLift).coerceIn(0f, 0.15f)
+            for (idx in RAINBOW_RGBS.indices) {
+                strokeP.color = argb(RAINBOW_RGBS[idx], archAlpha)
+                nc.drawCircle(archCx, archCy, archR - idx * bandStep, strokeP)
             }
-            for (i in 0 until min(26, pCount)) {
+            for (i in 0 until min(24, pCount)) {
                 val p = particles[i]
-                val col = RAINBOW_COLORS[i % RAINBOW_COLORS.size]
+                val col = RAINBOW_RGBS[i % RAINBOW_RGBS.size]
                 val a = ((0.24f + 0.24f * p.depth) * capped).coerceIn(0f, 0.52f)
-                drawCircle(col.copy(alpha = a * 0.42f), (3.5f + p.size * 3.5f).dp.toPx(), Offset(p.x * w, p.y * h), blendMode = BlendMode.Plus)
-                drawFourPointStar(p.x * w, p.y * h, (3.2f + p.size * 1.5f).dp.toPx(), Color.White.copy(alpha = a * 0.76f), path)
+                fillP.color = argb(col, a * 0.42f)
+                nc.drawCircle(p.x * w, p.y * h, (3.5f + p.size * 3.5f) * d, fillP)
+                val sc = ((3.2f + p.size * 1.5f) * d) / 100f
+                drawNativeFillShape(nc, MoodNativeShapeCache.fourPointStarPath, p.x * w, p.y * h, sc, sc, 0f, argb(0xFFFFFF, a * 0.76f), fillP)
             }
         }
 
         MoodEffectTheme.BLOOD_MOON -> {
             val mx = w * 0.78f
             val my = h * 0.17f
-            val mr = 25.dp.toPx()
-            drawCircle(Brush.radialGradient(listOf(Color(0xFFDC2626).copy(alpha = (0.30f * capped).coerceAtMost(0.38f)), Color(0xFF7F1D1D).copy(alpha = (0.12f * capped).coerceAtMost(0.18f)), Color.Transparent), Offset(mx, my), mr * 5.2f), mr * 5.2f, Offset(mx, my))
-            drawCircle(Color(0xFFEF4444).copy(alpha = (0.56f * capped).coerceAtMost(0.64f)), mr, Offset(mx, my), blendMode = BlendMode.Plus)
-            drawCircle(Color(0xFF18080D).copy(alpha = (0.72f * capped).coerceAtMost(0.80f)), mr * 0.82f, Offset(mx - mr * 0.16f, my - mr * 0.08f))
-            for (i in 0 until min(24, pCount)) {
+            val mr = 25f * d
+            cache.drawRadial3(
+                nc, 129L, w, h, mx, my, mr * 5.2f,
+                0xDC2626, (0.30f * capped).coerceAtMost(0.38f),
+                0.45f, 0x7F1D1D, (0.12f * capped).coerceAtMost(0.18f),
+            )
+            fillP.color = argb(0xEF4444, (0.56f * capped).coerceAtMost(0.64f))
+            nc.drawCircle(mx, my, mr, fillP)
+            cache.srcFillPaint.color = argb(0x18080D, (0.72f * capped).coerceAtMost(0.80f))
+            nc.drawCircle(mx - mr * 0.16f, my - mr * 0.08f, mr * 0.82f, cache.srcFillPaint)
+            for (i in 0 until min(22, pCount)) {
                 val p = particles[i]
-                val col = if (i % 2 == 0) Color(0xFFEF4444) else Color(0xFFFB7185)
+                val col = if (i % 2 == 0) 0xEF4444 else 0xFB7185
                 val fl = 0.5f + 0.5f * sin(t * 4.0f + p.phase)
-                drawCircle(col.copy(alpha = (fl * 0.50f * capped).coerceIn(0f, 0.58f)), (1.4f + p.size * 1.6f).dp.toPx(), Offset(p.x * w, p.y * h), blendMode = BlendMode.Plus)
+                fillP.color = argb(col, (fl * 0.50f * capped).coerceIn(0f, 0.58f))
+                nc.drawCircle(p.x * w, p.y * h, (1.4f + p.size * 1.6f) * d, fillP)
             }
         }
 
         MoodEffectTheme.CLOUD_SKY -> {
-            drawRect(
-                Brush.verticalGradient(
-                    0.0f to Color(0xFF0284C7).copy(alpha = (0.16f * capped).coerceAtMost(0.22f)),
-                    0.55f to Color(0xFF38BDF8).copy(alpha = (0.09f * capped).coerceAtMost(0.15f)),
-                    1.0f to Color.Transparent,
-                ),
+            cache.drawVertical3(
+                nc, 130L, w, h,
+                0x0284C7, (0.16f * capped).coerceAtMost(0.22f),
+                0.55f, 0x38BDF8, (0.09f * capped).coerceAtMost(0.15f),
+                0x38BDF8, 0f,
             )
             val cloudA = (0.18f * capped).coerceAtMost(0.24f)
-            for (c in 0 until 7) {
+            for (c in 0 until 6) {
                 val cx = (((c * 0.43f) + t * 0.015f) % 1.30f - 0.15f) * w
                 val cy = h * (0.12f + (c % 4) * 0.16f)
-                val r = (48f + (c % 3) * 26f).dp.toPx()
-                drawSoftOrb(Offset(cx, cy), r, Color(0xFFE0F2FE), cloudA)
+                val r = (48f + (c % 3) * 26f) * d
+                drawNativeSoftOrb(nc, cx, cy, r, 0xE0F2FE, cloudA, fillP)
             }
             val ct = (t * 0.10f) % 1f
             val ax = ct * w * 1.1f
             val ay = h * (0.28f - ct * 0.16f)
-            drawTaperedStreak(ax - 88.dp.toPx(), ay + 14.dp.toPx(), ax, ay, Color.White, (0.36f * capped).coerceAtMost(0.44f), 1.6.dp.toPx())
+            drawNativeTaperedStreak(nc, ax - 88f * d, ay + 14f * d, ax, ay, 0xFFFFFF, (0.36f * capped).coerceAtMost(0.44f), 1.6f * d, strokeP)
         }
 
         MoodEffectTheme.COFFEE_CAFE -> {
-            drawCircle(Brush.radialGradient(listOf(Color(0xFFD97706).copy(alpha = (0.18f * capped).coerceAtMost(0.25f)), Color.Transparent), Offset(w * 0.5f, h * 0.78f), w * 0.85f), w * 0.85f, Offset(w * 0.5f, h * 0.78f))
-            val steamStroke = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
-            val steamAlpha = (0.13f * capped).coerceAtMost(0.19f)
+            cache.drawRadial2(nc, 131L, w, h, w * 0.5f, h * 0.78f, w * 0.85f, 0xD97706, (0.18f * capped).coerceAtMost(0.25f))
+            strokeP.strokeWidth = 3.2f * d
+            strokeP.color = argb(0xFDE68A, (0.13f * capped).coerceAtMost(0.19f))
             for (s in 0 until 4) {
                 val bx = w * (0.22f + s * 0.18f)
                 val by = h * 0.82f
                 path.rewind()
                 path.moveTo(bx, by)
                 for (seg in 1..6) {
-                    val sy = by - seg * 22.dp.toPx()
-                    val sx = bx + sin(t * 1.4f + seg * 0.8f + s) * 14.dp.toPx()
+                    val sy = by - seg * 22f * d
+                    val sx = bx + sin(t * 1.4f + seg * 0.8f + s) * 14f * d
                     path.lineTo(sx, sy)
                 }
-                drawPath(path, Color(0xFFFDE68A).copy(alpha = steamAlpha), style = steamStroke, blendMode = BlendMode.Plus)
+                nc.drawPath(path, strokeP)
             }
-            for (i in 0 until min(20, pCount)) {
+            for (i in 0 until min(18, pCount)) {
                 val p = particles[i]
-                drawCircle(Color(0xFFFCD34D).copy(alpha = (0.18f * p.depth * capped).coerceIn(0f, 0.32f)), (2.0f + p.size * 2.2f).dp.toPx(), Offset(p.x * w, p.y * h), blendMode = BlendMode.Plus)
+                fillP.color = argb(0xFCD34D, (0.18f * p.depth * capped).coerceIn(0f, 0.32f))
+                nc.drawCircle(p.x * w, p.y * h, (2.0f + p.size * 2.2f) * d, fillP)
             }
         }
 
         MoodEffectTheme.MIDNIGHT_DRIVE -> {
-            drawRect(
-                Brush.verticalGradient(
-                    0.0f to Color.Transparent,
-                    0.65f to Color(0xFFF59E0B).copy(alpha = (0.09f * capped).coerceAtMost(0.15f)),
-                    1.0f to Color(0xFFEF4444).copy(alpha = (0.13f * capped).coerceAtMost(0.20f)),
-                ),
+            cache.drawVertical3(
+                nc, 132L, w, h,
+                0xF59E0B, 0f,
+                0.65f, 0xF59E0B, (0.09f * capped).coerceAtMost(0.15f),
+                0xEF4444, (0.13f * capped).coerceAtMost(0.20f),
             )
-            for (i in 0 until min(24, pCount)) {
+            for (i in 0 until min(22, pCount)) {
                 val p = particles[i]
                 val cx = p.x * w
                 val cy = p.y * h
-                val streak = (28f + 34f * p.depth).dp.toPx()
+                val streak = (28f + 34f * p.depth) * d
                 val col = when (i % 3) {
-                    0 -> Color(0xFFFBBF24)
-                    1 -> Color(0xFFEF4444)
-                    else -> Color(0xFFE0F2FE)
+                    0 -> 0xFBBF24
+                    1 -> 0xEF4444
+                    else -> 0xE0F2FE
                 }
                 val a = ((0.20f + 0.26f * p.depth) * capped).coerceIn(0f, 0.52f)
-                drawTaperedStreak(cx - streak, cy, cx, cy, col, a, (1.4f + p.size * 1.1f).dp.toPx())
+                drawNativeTaperedStreak(nc, cx - streak, cy, cx, cy, col, a, (1.4f + p.size * 1.1f) * d, strokeP)
             }
         }
 
         MoodEffectTheme.ANIME_MAGIC -> {
-            val mc = Offset(w * 0.5f, h * 0.34f)
+            val mcx = w * 0.5f
+            val mcy = h * 0.34f
             val mr = min(w, h) * 0.38f
             val ma = (0.13f * capped * audioLift).coerceIn(0f, 0.20f)
-            val runeCol = Color(0xFFC084FC).copy(alpha = ma)
-            val manaCol = Color(0xFF22D3EE).copy(alpha = ma)
-            drawCircle(runeCol, mr, mc, style = stroke13, blendMode = BlendMode.Plus)
-            drawCircle(manaCol, mr * 0.86f, mc, style = stroke10, blendMode = BlendMode.Plus)
-            val triStroke = Stroke(1.1.dp.toPx(), join = StrokeJoin.Round)
-            rotate((t * 14f) % 360f, pivot = mc) {
-                for (tri in 0..1) {
-                    path.rewind()
-                    for (v in 0..2) {
-                        val a = (v * 120f + tri * 60f) * (PI.toFloat() / 180f)
-                        val vx = mc.x + cos(a) * mr * 0.86f
-                        val vy = mc.y + sin(a) * mr * 0.86f
-                        if (v == 0) path.moveTo(vx, vy) else path.lineTo(vx, vy)
-                    }
-                    path.close()
-                    drawPath(path, runeCol, style = triStroke, blendMode = BlendMode.Plus)
+            val runeCol = argb(0xC084FC, ma)
+            val manaCol = argb(0x22D3EE, ma)
+            strokeP.strokeWidth = 1.3f * d
+            strokeP.color = runeCol
+            nc.drawCircle(mcx, mcy, mr, strokeP)
+            strokeP.strokeWidth = 1.0f * d
+            strokeP.color = manaCol
+            nc.drawCircle(mcx, mcy, mr * 0.86f, strokeP)
+            strokeP.strokeWidth = 1.1f * d
+            strokeP.color = runeCol
+            nc.save()
+            nc.rotate((t * 14f) % 360f, mcx, mcy)
+            for (tri in 0..1) {
+                path.rewind()
+                for (v in 0..2) {
+                    val a = (v * 120f + tri * 60f) * (PI.toFloat() / 180f)
+                    val vx = mcx + cos(a) * mr * 0.86f
+                    val vy = mcy + sin(a) * mr * 0.86f
+                    if (v == 0) path.moveTo(vx, vy) else path.lineTo(vx, vy)
                 }
+                path.close()
+                nc.drawPath(path, strokeP)
             }
-            for (i in 0 until min(22, pCount)) {
+            nc.restore()
+            for (i in 0 until min(20, pCount)) {
                 val p = particles[i]
-                val col = if (i % 2 == 0) Color(0xFFC084FC) else Color(0xFF22D3EE)
-                drawFourPointStar(p.x * w, p.y * h, (3.4f + p.size * 2.2f).dp.toPx(), col.copy(alpha = (0.44f * p.depth * capped).coerceIn(0f, 0.58f)), path)
+                val col = if (i % 2 == 0) 0xC084FC else 0x22D3EE
+                val sc = ((3.4f + p.size * 2.2f) * d) / 100f
+                drawNativeFillShape(nc, MoodNativeShapeCache.fourPointStarPath, p.x * w, p.y * h, sc, sc, 0f, argb(col, (0.44f * p.depth * capped).coerceIn(0f, 0.58f)), fillP)
             }
         }
 
         MoodEffectTheme.CHERRY_WINE -> {
-            drawRect(
-                Brush.verticalGradient(
-                    0.0f to Color(0xFF881337).copy(alpha = (0.14f * capped).coerceAtMost(0.22f)),
-                    0.6f to Color.Transparent,
-                    1.0f to Color(0xFFFCD34D).copy(alpha = (0.09f * capped).coerceAtMost(0.15f)),
-                ),
+            cache.drawVertical3(
+                nc, 133L, w, h,
+                0x881337, (0.14f * capped).coerceAtMost(0.22f),
+                0.60f, 0x881337, 0f,
+                0xFCD34D, (0.09f * capped).coerceAtMost(0.15f),
             )
-            for (i in 0 until min(24, pCount)) {
+            strokeP.strokeWidth = 1.1f * d
+            for (i in 0 until min(22, pCount)) {
                 val p = particles[i]
-                val cx = p.x * w
-                val cy = p.y * h
-                val col = if (i % 3 == 0) Color(0xFFFCD34D) else Color(0xFFFB7185)
-                val r = (1.6f + p.size * 1.6f).dp.toPx()
-                val a = ((0.28f + 0.26f * p.depth) * capped).coerceIn(0f, 0.52f)
-                drawCircle(col.copy(alpha = a), r, Offset(cx, cy), style = stroke11, blendMode = BlendMode.Plus)
+                val col = if (i % 3 == 0) 0xFCD34D else 0xFB7185
+                strokeP.color = argb(col, ((0.28f + 0.26f * p.depth) * capped).coerceIn(0f, 0.52f))
+                nc.drawCircle(p.x * w, p.y * h, (1.6f + p.size * 1.6f) * d, strokeP)
             }
         }
 
         MoodEffectTheme.WATER_RIPPLE -> {
-            drawRect(
-                Brush.verticalGradient(
-                    0.0f to Color.Transparent,
-                    0.55f to Color(0xFF0D9488).copy(alpha = (0.11f * capped).coerceAtMost(0.17f)),
-                    1.0f to Color(0xFF0284C7).copy(alpha = (0.14f * capped).coerceAtMost(0.20f)),
-                ),
+            cache.drawVertical3(
+                nc, 134L, w, h,
+                0x0D9488, 0f,
+                0.55f, 0x0D9488, (0.11f * capped).coerceAtMost(0.17f),
+                0x0284C7, (0.14f * capped).coerceAtMost(0.20f),
             )
             for (r in 0 until 5) {
                 val phase = (t * 0.34f + r * 0.20f) % 1f
                 val seed = floor((t * 0.34f + r * 0.20f).toDouble()).toFloat()
                 val rx = w * (0.14f + ((r * 0.23f + seed * 0.31f) % 0.72f))
                 val ry = h * (0.26f + ((r * 0.19f + seed * 0.27f) % 0.60f))
-                val rad = (8f + phase * 44f).dp.toPx()
+                val rad = (8f + phase * 44f) * d
                 val alpha = ((1f - phase) * (1f - phase) * 0.32f * capped).coerceIn(0f, 0.36f)
-                drawCircle(Color(0xFF5EEAD4).copy(alpha = alpha), rad, Offset(rx, ry), style = stroke12, blendMode = BlendMode.Plus)
-                drawCircle(Color(0xFFBAE6FD).copy(alpha = alpha * 0.65f), rad * 0.62f, Offset(rx, ry), style = stroke09, blendMode = BlendMode.Plus)
+                strokeP.strokeWidth = 1.2f * d
+                strokeP.color = argb(0x5EEAD4, alpha)
+                nc.drawCircle(rx, ry, rad, strokeP)
+                strokeP.strokeWidth = 0.9f * d
+                strokeP.color = argb(0xBAE6FD, alpha * 0.65f)
+                nc.drawCircle(rx, ry, rad * 0.62f, strokeP)
             }
         }
 
         MoodEffectTheme.UNDERWATER -> {
-            drawRect(
-                Brush.verticalGradient(
-                    0.0f to Color(0xFF0369A1).copy(alpha = (0.16f * capped).coerceAtMost(0.24f)),
-                    0.5f to Color.Transparent,
-                    1.0f to Color(0xFF0C4A6E).copy(alpha = (0.16f * capped).coerceAtMost(0.24f)),
-                ),
+            cache.drawVertical3(
+                nc, 135L, w, h,
+                0x0369A1, (0.16f * capped).coerceAtMost(0.24f),
+                0.50f, 0x0369A1, 0f,
+                0x0C4A6E, (0.16f * capped).coerceAtMost(0.24f),
             )
             for (j in 0 until 5) {
                 val p = particles[j]
-                val cx = p.x * w
-                val cy = p.y * h
                 val pulse = sin(t * 2.6f + p.phase)
-                val sz = (9f + p.size * 5.5f).dp.toPx()
-                val col = if (j % 2 == 0) Color(0xFF38BDF8) else Color(0xFFA78BFA)
-                val a = (0.34f * capped).coerceIn(0f, 0.42f)
-                drawJellyfish(cx, cy, sz, pulse, col.copy(alpha = a), path)
+                val sz = (9f + p.size * 5.5f) * d
+                val col = if (j % 2 == 0) 0x38BDF8 else 0xA78BFA
+                drawNativeJellyfish(nc, d, p.x * w, p.y * h, sz, pulse, col, (0.34f * capped).coerceIn(0f, 0.42f), path, fillP, strokeP)
             }
-            for (i in 5 until min(24, pCount)) {
+            strokeP.strokeWidth = 1.0f * d
+            for (i in 5 until min(22, pCount)) {
                 val p = particles[i]
-                drawCircle(Color(0xFFBAE6FD).copy(alpha = (0.28f * p.depth * capped).coerceIn(0f, 0.40f)), (1.2f + p.size * 1.4f).dp.toPx(), Offset(p.x * w, p.y * h), style = stroke10, blendMode = BlendMode.Plus)
+                strokeP.color = argb(0xBAE6FD, (0.28f * p.depth * capped).coerceIn(0f, 0.40f))
+                nc.drawCircle(p.x * w, p.y * h, (1.2f + p.size * 1.4f) * d, strokeP)
             }
         }
 
         MoodEffectTheme.SUNFLOWER -> {
-            drawCircle(Brush.radialGradient(listOf(Color(0xFFFDE047).copy(alpha = (0.18f * capped).coerceAtMost(0.26f)), Color(0xFF84CC16).copy(alpha = (0.07f * capped).coerceAtMost(0.13f)), Color.Transparent), Offset(w * 0.80f, h * 0.14f), w * 0.78f), w * 0.78f, Offset(w * 0.80f, h * 0.14f))
-            for (i in 0 until min(26, pCount)) {
+            cache.drawRadial3(
+                nc, 136L, w, h, w * 0.80f, h * 0.14f, w * 0.78f,
+                0xFDE047, (0.18f * capped).coerceAtMost(0.26f),
+                0.50f, 0x84CC16, (0.07f * capped).coerceAtMost(0.13f),
+            )
+            for (i in 0 until min(24, pCount)) {
                 val p = particles[i]
                 val col = when (i % 3) {
-                    0 -> Color(0xFFFACC15)
-                    1 -> Color(0xFFFDE047)
-                    else -> Color(0xFFBEF264)
+                    0 -> 0xFACC15
+                    1 -> 0xFDE047
+                    else -> 0xBEF264
                 }
                 val a = ((0.32f + 0.28f * p.depth) * capped).coerceIn(0f, 0.60f)
-                if (i % 3 == 2) drawCircle(col.copy(alpha = a), (1.5f + p.size * 1.2f).dp.toPx(), Offset(p.x * w, p.y * h), blendMode = BlendMode.Plus)
-                else drawOrganicLeaf(p.x * w, p.y * h, (4.8f + p.size * 3.0f).dp.toPx(), p.rotDeg, col.copy(alpha = a), path)
+                if (i % 3 == 2) {
+                    fillP.color = argb(col, a)
+                    nc.drawCircle(p.x * w, p.y * h, (1.5f + p.size * 1.2f) * d, fillP)
+                } else {
+                    val sc = ((4.8f + p.size * 3.0f) * d) / 100f
+                    drawNativeFillShape(nc, MoodNativeShapeCache.organicLeafPath, p.x * w, p.y * h, sc, sc, p.rotDeg, argb(col, a), fillP)
+                }
             }
         }
 
         MoodEffectTheme.SNOWY_NIGHT -> {
-            for (b in 0 until 10) {
+            for (b in 0 until 8) {
                 val bx = ((b * 0.618f + 0.08f) % 0.92f + 0.04f) * w
                 val by = (0.68f + ((b * 0.382f) % 0.28f)) * h
                 val tw = 0.45f + 0.55f * ((sin(t * 2.4f + b * 1.3f) + 1f) * 0.5f)
                 val col = when (b % 3) {
-                    0 -> Color(0xFFF59E0B)
-                    1 -> Color(0xFFEF4444)
-                    else -> Color(0xFF22C55E)
+                    0 -> 0xF59E0B
+                    1 -> 0xEF4444
+                    else -> 0x22C55E
                 }
-                drawCircle(col.copy(alpha = (tw * 0.16f * capped).coerceIn(0f, 0.22f)), (9f + (b % 4) * 4f).dp.toPx(), Offset(bx, by), blendMode = BlendMode.Plus)
+                fillP.color = argb(col, (tw * 0.16f * capped).coerceIn(0f, 0.22f))
+                nc.drawCircle(bx, by, (9f + (b % 4) * 4f) * d, fillP)
             }
-            for (i in 0 until min(30, pCount)) {
+            strokeP.strokeWidth = MoodNativeShapeCache.SNOWFLAKE_STROKE_UNIT
+            for (i in 0 until min(28, pCount)) {
                 val p = particles[i]
                 val a = ((0.24f + 0.32f * p.depth) * capped).coerceIn(0f, 0.62f)
-                if (i % 4 == 0) drawSnowflakeCrystal(p.x * w, p.y * h, (4.2f + p.size * 3.0f).dp.toPx(), p.rotDeg, Color.White.copy(alpha = a), path)
-                else drawCircle(Color(0xFFFDE68A).copy(alpha = a * 0.74f), (1.3f + p.size * 1.6f).dp.toPx(), Offset(p.x * w, p.y * h), blendMode = BlendMode.Plus)
+                if (i % 4 == 0) {
+                    val sc = ((4.2f + p.size * 3.0f) * d) / 100f
+                    drawNativeFillShape(nc, MoodNativeShapeCache.snowflakePath, p.x * w, p.y * h, sc, sc, p.rotDeg, argb(0xFFFFFF, a), strokeP)
+                } else {
+                    fillP.color = argb(0xFDE68A, a * 0.74f)
+                    nc.drawCircle(p.x * w, p.y * h, (1.3f + p.size * 1.6f) * d, fillP)
+                }
             }
         }
     }
 
     if (accentColor != Color.Unspecified) {
-        drawMoodCoverAccentPoints(particles, path, t, capped, rms, midHigh, accentColor)
+        drawMoodCoverAccentPoints(particles, cache, t, capped, rms, midHigh, accentColor.toArgb())
     }
     if (glassOptics > 0.05f) {
-        drawMoodLiquidGlassCaustics(theme, particles, path, t, capped, rms, midHigh, accentColor, glassOptics, crystalBoost)
+        drawMoodLiquidGlassCaustics(theme, particles, cache, t, capped, rms, midHigh, accentColor, glassOptics, crystalBoost)
     }
 }
 
 private fun DrawScope.drawMoodLiquidGlassCaustics(
     theme: MoodEffectTheme,
     particles: Array<MoodParticle>,
-    path: Path,
+    cache: MoodRenderCache,
     t: Float,
     capped: Float,
     rms: Float,
@@ -1545,19 +1943,18 @@ private fun DrawScope.drawMoodLiquidGlassCaustics(
 ) {
     val w = size.width
     val h = size.height
+    val d = density
+    val nc = drawContext.canvas.nativeCanvas
+    val fillP = cache.addFillPaint
     val crystalOn = crystalBoost > 0.05f
     val sheenAlpha = ((if (crystalOn) 0.045f else 0.030f) + rms * 0.018f) * capped * glassOptics
     val sheenCap = sheenAlpha.coerceIn(0f, if (crystalOn) 0.088f else 0.060f)
     if (sheenCap > 0.004f) {
-        drawRect(
-            Brush.verticalGradient(
-                0.0f to (if (crystalOn) Color(0xFFE0F2FE) else Color.White).copy(alpha = sheenCap),
-                0.22f to Color.Transparent,
-            ),
-        )
+        val sheenRgb = if (crystalOn) 0xE0F2FE else 0xFFFFFF
+        cache.drawVertical2(nc, 201L, w, 0f, h * 0.22f, sheenRgb, sheenCap, sheenRgb, 0f, slot = 3)
     }
     if (crystalOn) {
-        val tintCrystal = if (accentColor != Color.Unspecified) lerp(Color(0xFF99F6FF), accentColor, 0.25f) else Color(0xFF99F6FF)
+        val tintCrystal = if (accentColor != Color.Unspecified) lerpRgb(0x99F6FF, accentColor.toArgb(), 0.25f) else 0x99F6FF
         for (k in 0 until 5) {
             val p = particles[(k * 13 + 7) % particles.size]
             val tw = 0.25f + 0.75f * ((sin(t * 3.1f + p.phase) + 1f) * 0.5f)
@@ -1565,9 +1962,11 @@ private fun DrawScope.drawMoodLiquidGlassCaustics(
             if (a <= 0.014f) continue
             val px = p.x * w
             val py = p.y * h
-            val arm = (4.0f + p.size * 2.2f).dp.toPx()
-            drawCircle(tintCrystal.copy(alpha = a * 0.24f), radius = arm * 1.45f, center = Offset(px, py), blendMode = BlendMode.Plus)
-            drawFourPointStar(px, py, arm, Color.White.copy(alpha = a * 0.85f), path)
+            val arm = (4.0f + p.size * 2.2f) * d
+            fillP.color = argb(tintCrystal, a * 0.24f)
+            nc.drawCircle(px, py, arm * 1.45f, fillP)
+            val sc = arm / 100f
+            drawNativeFillShape(nc, MoodNativeShapeCache.fourPointStarPath, px, py, sc, sc, 0f, argb(0xFFFFFF, a * 0.85f), fillP)
         }
     }
     val hasDropletOptics = when (theme) {
@@ -1590,7 +1989,7 @@ private fun DrawScope.drawMoodLiquidGlassCaustics(
     }
     if (!hasDropletOptics) return
 
-    val tintBase = if (accentColor != Color.Unspecified) lerp(Color.White, accentColor, 0.22f) else Color.White
+    val tintBase = if (accentColor != Color.Unspecified) lerpRgb(0xFFFFFF, accentColor.toArgb(), 0.22f) else 0xFFFFFF
     for (k in 0 until 6) {
         val p = particles[(k * 11 + 5) % particles.size]
         val tw = 0.30f + 0.70f * ((sin(t * 2.6f + p.phase) + 1f) * 0.5f)
@@ -1598,40 +1997,31 @@ private fun DrawScope.drawMoodLiquidGlassCaustics(
         if (a <= 0.012f) continue
         val px = p.x * w
         val py = p.y * h
-        val r = (1.6f + p.size * 1.4f).dp.toPx()
-        drawCircle(
-            tintBase.copy(alpha = a * 0.28f),
-            radius = r * 2.2f,
-            center = Offset(px, py),
-            blendMode = BlendMode.Plus,
-        )
-        drawCircle(
-            Color.White.copy(alpha = a * 0.80f),
-            radius = r * 0.52f,
-            center = Offset(px - r * 0.22f, py - r * 0.22f),
-            blendMode = BlendMode.Plus,
-        )
+        val r = (1.6f + p.size * 1.4f) * d
+        fillP.color = argb(tintBase, a * 0.28f)
+        nc.drawCircle(px, py, r * 2.2f, fillP)
+        fillP.color = argb(0xFFFFFF, a * 0.80f)
+        nc.drawCircle(px - r * 0.22f, py - r * 0.22f, r * 0.52f, fillP)
     }
 }
 
 private fun DrawScope.drawMoodCoverAccentPoints(
     particles: Array<MoodParticle>,
-    path: Path,
+    cache: MoodRenderCache,
     t: Float,
     capped: Float,
     rms: Float,
     midHigh: Float,
-    accentColor: Color,
+    accentRgb: Int,
 ) {
     val w = size.width
     val h = size.height
-    drawRect(
-        Brush.verticalGradient(
-            0f to accentColor.copy(alpha = ((0.042f + rms * 0.032f) * capped).coerceIn(0f, 0.10f)),
-            0.24f to Color.Transparent,
-        ),
-    )
-    val pointCol = lerp(accentColor, Color.White, 0.24f)
+    val d = density
+    val nc = drawContext.canvas.nativeCanvas
+    val fillP = cache.addFillPaint
+    val sheenAlpha = ((0.042f + rms * 0.032f) * capped).coerceIn(0f, 0.10f)
+    cache.drawVertical2(nc, 202L, w, 0f, h * 0.24f, accentRgb, sheenAlpha, accentRgb, 0f, slot = 2)
+    val pointRgb = lerpRgb(accentRgb, 0xFFFFFF, 0.24f)
     for (k in 0 until 8) {
         val p = particles[(k * 7 + 3) % particles.size]
         val tw = 0.25f + 0.75f * ((sin(t * 3.0f + p.phase) + 1f) * 0.5f)
@@ -1639,22 +2029,92 @@ private fun DrawScope.drawMoodCoverAccentPoints(
         val px = p.x * w
         val py = p.y * h
         if (k % 3 == 0) {
-            drawFourPointStar(px, py, (3.2f + p.size * 2.2f).dp.toPx() * tw, pointCol.copy(alpha = a), path)
+            val sc = (((3.2f + p.size * 2.2f) * d) * tw) / 100f
+            drawNativeFillShape(nc, MoodNativeShapeCache.fourPointStarPath, px, py, sc, sc, 0f, argb(pointRgb, a), fillP)
         } else {
-            val r = (1.3f + p.size * 1.4f).dp.toPx()
-            drawCircle(accentColor.copy(alpha = a * 0.30f), r * 2.1f, Offset(px, py), blendMode = BlendMode.Plus)
-            drawCircle(pointCol.copy(alpha = a * 0.82f), r, Offset(px, py), blendMode = BlendMode.Plus)
+            val r = (1.3f + p.size * 1.4f) * d
+            fillP.color = argb(accentRgb, a * 0.30f)
+            nc.drawCircle(px, py, r * 2.1f, fillP)
+            fillP.color = argb(pointRgb, a * 0.82f)
+            nc.drawCircle(px, py, r, fillP)
         }
     }
 }
 
-// ---------------------------------------------------------------------------- 베이스 모드 전용 3D 원근 워프 이펙트 (42종, 중심 팝업 링 제거)
-// 베이스 모드의 흰색 다가오는 빛을 100% 대체해 분위기 테마별 전용 3D 원근 워프만 자연스럽게 렌더링합니다.
+private fun drawNativeJellyfish(
+    nc: AndroidCanvas,
+    d: Float,
+    cx: Float,
+    cy: Float,
+    sz: Float,
+    pulse: Float,
+    rgb: Int,
+    alpha: Float,
+    path: AndroidPath,
+    fillP: AndroidPaint,
+    strokeP: AndroidPaint,
+) {
+    val bellW = sz * (1.0f + pulse * 0.14f)
+    val bellH = sz * (0.72f - pulse * 0.08f)
+    path.rewind()
+    path.moveTo(cx - bellW * 0.5f, cy)
+    path.cubicTo(cx - bellW * 0.48f, cy - bellH, cx + bellW * 0.48f, cy - bellH, cx + bellW * 0.5f, cy)
+    path.close()
+    fillP.color = argb(rgb, alpha)
+    nc.drawPath(path, fillP)
+
+    strokeP.strokeWidth = 1.2f * d
+    strokeP.color = argb(rgb, alpha * 0.72f)
+    for (tIdx in -1..1) {
+        val tx = cx + tIdx * bellW * 0.24f
+        path.rewind()
+        path.moveTo(tx, cy)
+        path.cubicTo(tx + sin(pulse + tIdx) * bellW * 0.25f, cy + sz * 0.48f, tx - sin(pulse + tIdx) * bellW * 0.25f, cy + sz * 0.92f, tx, cy + sz * 1.35f)
+        nc.drawPath(path, strokeP)
+    }
+}
+
+private fun drawNativeLightning(
+    nc: AndroidCanvas,
+    d: Float,
+    startX: Float,
+    startY: Float,
+    endY: Float,
+    spreadX: Float,
+    colorArgb: Int,
+    path: AndroidPath,
+    strokeP: AndroidPaint,
+    wide: Boolean,
+) {
+    path.rewind()
+    path.moveTo(startX, startY)
+    val mid1X = startX - spreadX * 1.1f
+    val mid1Y = startY + (endY - startY) * 0.34f
+    val mid2X = startX + spreadX * 0.55f
+    val mid2Y = startY + (endY - startY) * 0.54f
+    val endX = startX - spreadX * 0.75f
+    path.lineTo(mid1X, mid1Y)
+    path.lineTo(mid2X, mid2Y)
+    path.lineTo(endX, endY)
+    strokeP.strokeWidth = (if (wide) 5.0f else 1.8f) * d
+    strokeP.color = colorArgb
+    nc.drawPath(path, strokeP)
+
+    path.rewind()
+    path.moveTo(mid1X, mid1Y)
+    path.lineTo(mid1X - spreadX * 0.85f, mid1Y + (endY - startY) * 0.24f)
+    strokeP.strokeWidth = (if (wide) 3.0f else 1.1f) * d
+    val baseA = ((colorArgb ushr 24) and 0xFF) / 255f
+    strokeP.color = argb(colorArgb, baseA * 0.65f)
+    nc.drawPath(path, strokeP)
+}
+
+// ---------------------------------------------------------------------------- 베이스 모드 전용 3D 원근 워프 이펙트 (42종, 0-GC Native Canvas)
 
 internal fun DrawScope.drawMoodBassWarpTheme(
     theme: MoodEffectTheme,
     warpParticles: Array<MoodWarpParticle>,
-    path: Path,
+    cache: MoodRenderCache,
     t: Float,
     vis: Float,
     bassWeight: Float,
@@ -1667,13 +2127,21 @@ internal fun DrawScope.drawMoodBassWarpTheme(
 ) {
     val bw = (vis * bassWeight).coerceIn(0f, 1.35f)
     if (bw <= 0.01f) return
-    val maxReach = kotlin.math.hypot(size.width.toDouble(), size.height.toDouble()).toFloat() * 0.72f
+    val w = size.width
+    val h = size.height
+    if (w <= 2f || h <= 2f) return
+
+    val d = density
+    val nc = drawContext.canvas.nativeCanvas
+    val fillP = cache.addFillPaint
+    val strokeP = cache.addStrokePaint
+    val path = cache.nativePath
+    val maxReach = hypot(w.toDouble(), h.toDouble()).toFloat() * 0.72f
     val streakBoost = (0.55f + bassBounce * 1.45f) * speedMul.pow(0.75f)
-    val rippleStroke = Stroke(1.3.dp.toPx())
-    val stormStrokeCap = StrokeCap.Round
-    val pCol = Color(theme.primaryColorInt)
-    val sCol = Color(theme.secondaryColorInt)
-    val sparkCol = Color(0xFFFEF08A)
+    val pRgb = theme.primaryColorInt and 0x00FFFFFF
+    val sRgb = theme.secondaryColorInt and 0x00FFFFFF
+    val hasAccent = accentColor != Color.Unspecified
+    val accentRgb = if (hasAccent) accentColor.toArgb() else 0
 
     for (i in warpParticles.indices) {
         val wp = warpParticles[i]
@@ -1692,111 +2160,139 @@ internal fun DrawScope.drawMoodBassWarpTheme(
         val py = originY + dirY * rPrev
 
         if (px < -56f && nx < -56f) continue
-        if (px > size.width + 56f && nx > size.width + 56f) continue
+        if (px > w + 56f && nx > w + 56f) continue
         if (py < -56f && ny < -56f) continue
-        if (py > size.height + 56f && ny > size.height + 56f) continue
+        if (py > h + 56f && ny > h + 56f) continue
 
         val fadeIn = ((1f - z) / 0.24f).coerceIn(0f, 1f)
         val depthBoost = (1f - z).pow(0.85f)
         val alpha = (fadeIn * wp.brightness * (0.44f + 0.34f * depthBoost + 0.18f * bassBounce) * bw).coerceIn(0f, 0.82f)
         if (alpha <= 0.015f) continue
 
-        val headSize = ((1.2f + depthBoost * 3.8f) * wp.sizeScale).dp.toPx()
-        val baseCol = if (wp.colorSlot % 2 == 0) pCol else sCol
-        val col = if (accentColor != Color.Unspecified && i % 5 == 0) lerp(baseCol, accentColor, 0.36f) else baseCol
+        val headSize = (1.2f + depthBoost * 3.8f) * wp.sizeScale * d
+        val baseRgb = if (wp.colorSlot % 2 == 0) pRgb else sRgb
+        val rgb = if (hasAccent && i % 5 == 0) lerpRgb(baseRgb, accentRgb, 0.36f) else baseRgb
 
         when (theme) {
             MoodEffectTheme.CHERRY_BLOSSOM -> {
-                drawTaperedStreak(px, py, nx, ny, col, alpha * 0.45f, headSize * 0.65f)
-                drawNotchedSakuraPetal(nx, ny, headSize * 1.65f, wp.rotDeg, lerp(col, Color.White, 0.25f).copy(alpha = alpha), path)
+                drawNativeTaperedStreak(nc, px, py, nx, ny, rgb, alpha * 0.45f, headSize * 0.65f, strokeP)
+                val sc = (headSize * 1.65f) / 100f
+                drawNativeFillShape(nc, MoodNativeShapeCache.sakuraPetalPath, nx, ny, sc, sc, wp.rotDeg, argb(lerpRgb(rgb, 0xFFFFFF, 0.25f), alpha), fillP)
             }
 
             MoodEffectTheme.ROSE -> {
-                drawTaperedStreak(px, py, nx, ny, Color(0xFF9F1239), alpha * 0.50f, headSize * 0.6f)
-                drawRosePetal(nx, ny, headSize * 1.7f, wp.rotDeg, col.copy(alpha = alpha), path)
+                drawNativeTaperedStreak(nc, px, py, nx, ny, 0x9F1239, alpha * 0.50f, headSize * 0.6f, strokeP)
+                val sc = (headSize * 1.7f) / 100f
+                drawNativeFillShape(nc, MoodNativeShapeCache.rosePetalPath, nx, ny, sc, sc, wp.rotDeg, argb(rgb, alpha), fillP)
             }
 
             MoodEffectTheme.AUTUMN -> {
-                drawMapleLeaf(nx, ny, headSize * 1.75f, wp.rotDeg, col.copy(alpha = alpha), path)
+                val sc = (headSize * 1.75f) / 100f
+                drawNativeFillShape(nc, MoodNativeShapeCache.mapleLeafPath, nx, ny, sc, sc, wp.rotDeg, argb(rgb, alpha), fillP)
             }
 
             MoodEffectTheme.FOREST, MoodEffectTheme.SPRING, MoodEffectTheme.SUNFLOWER -> {
-                drawOrganicLeaf(nx, ny, headSize * 1.65f, wp.rotDeg, col.copy(alpha = alpha), path)
+                val sc = (headSize * 1.65f) / 100f
+                drawNativeFillShape(nc, MoodNativeShapeCache.organicLeafPath, nx, ny, sc, sc, wp.rotDeg, argb(rgb, alpha), fillP)
             }
 
             MoodEffectTheme.BUTTERFLY -> {
-                val flap = 0.35f + 0.65f * kotlin.math.abs(sin(t * 9f + wp.angle))
-                drawFlutteringButterfly(nx, ny, headSize * 1.55f, flap, wp.rotDeg * 0.2f, col.copy(alpha = alpha), path)
+                val flap = (0.35f + 0.65f * abs(sin(t * 9f + wp.angle))).coerceIn(0.28f, 1.0f)
+                val sz = headSize * 1.55f
+                drawNativeFillShape(nc, MoodNativeShapeCache.butterflyPath, nx, ny, (sz * flap) / 100f, sz / 100f, wp.rotDeg * 0.2f, argb(rgb, alpha), fillP)
             }
 
             MoodEffectTheme.LANTERN -> {
-                drawSkyLantern(nx, ny, headSize * 1.9f, wp.rotDeg * 0.08f, alpha, path)
+                val lw = headSize * 1.9f
+                val sc = lw / 100f
+                drawNativeFillShape(nc, MoodNativeShapeCache.lanternPath, nx, ny, sc, sc, wp.rotDeg * 0.08f, argb(0xF59E0B, alpha * 0.70f), fillP)
+                fillP.color = argb(0xFEF08A, alpha * 0.92f)
+                nc.drawCircle(nx, ny + (lw * 1.28f) * 0.24f, lw * 0.22f, fillP)
             }
 
             MoodEffectTheme.SNOW, MoodEffectTheme.WINTER, MoodEffectTheme.SNOWY_NIGHT -> {
                 val c = when (theme) {
-                    MoodEffectTheme.WINTER -> Color(0xFF67E8F9)
-                    MoodEffectTheme.SNOWY_NIGHT -> if (wp.colorSlot % 2 == 0) Color(0xFFFDE047) else Color.White
-                    else -> Color(0xFFBAE6FD)
+                    MoodEffectTheme.WINTER -> 0x67E8F9
+                    MoodEffectTheme.SNOWY_NIGHT -> if (wp.colorSlot % 2 == 0) 0xFDE047 else 0xFFFFFF
+                    else -> 0xBAE6FD
                 }
-                drawTaperedStreak(px, py, nx, ny, c, alpha * 0.45f, headSize * 0.55f)
-                if (wp.colorSlot % 2 == 0) drawSnowflakeCrystal(nx, ny, headSize * 1.6f, wp.rotDeg, Color.White.copy(alpha = alpha), path)
-                else drawHexagonPrism(nx, ny, headSize * 1.4f, wp.rotDeg, c.copy(alpha = alpha), path, fillOnly = false)
+                drawNativeTaperedStreak(nc, px, py, nx, ny, c, alpha * 0.45f, headSize * 0.55f, strokeP)
+                if (wp.colorSlot % 2 == 0) {
+                    strokeP.strokeWidth = MoodNativeShapeCache.SNOWFLAKE_STROKE_UNIT
+                    val sc = (headSize * 1.6f) / 100f
+                    drawNativeFillShape(nc, MoodNativeShapeCache.snowflakePath, nx, ny, sc, sc, wp.rotDeg, argb(0xFFFFFF, alpha), strokeP)
+                } else {
+                    strokeP.strokeWidth = MoodNativeShapeCache.HEXAGON_STROKE_UNIT
+                    val sc = (headSize * 1.4f) / 100f
+                    drawNativeFillShape(nc, MoodNativeShapeCache.hexagonPath, nx, ny, sc, sc, wp.rotDeg, argb(c, alpha), strokeP)
+                }
             }
 
             MoodEffectTheme.LOVE -> {
-                drawTaperedStreak(px, py, nx, ny, col, alpha * 0.42f, headSize * 0.55f)
-                drawGlossyHeart(nx, ny, headSize * 1.55f, wp.rotDeg * 0.1f, col.copy(alpha = alpha), path)
+                drawNativeTaperedStreak(nc, px, py, nx, ny, rgb, alpha * 0.42f, headSize * 0.55f, strokeP)
+                val sc = (headSize * 1.55f) / 100f
+                drawNativeFillShape(nc, MoodNativeShapeCache.heartPath, nx, ny, sc, sc, wp.rotDeg * 0.1f, argb(rgb, alpha), fillP)
             }
 
             MoodEffectTheme.RAINBOW -> {
-                val rCol = RAINBOW_COLORS[(wp.colorSlot + (wp.angle * 3f).toInt().coerceAtLeast(0)) % RAINBOW_COLORS.size]
-                drawTaperedStreak(px, py, nx, ny, rCol, alpha * 0.85f, headSize * 0.72f)
-                drawFourPointStar(nx, ny, headSize * 1.4f, lerp(rCol, Color.White, 0.35f).copy(alpha = alpha), path)
+                val rCol = RAINBOW_RGBS[(wp.colorSlot + (wp.angle * 3f).toInt().coerceAtLeast(0)) % RAINBOW_RGBS.size]
+                drawNativeTaperedStreak(nc, px, py, nx, ny, rCol, alpha * 0.85f, headSize * 0.72f, strokeP)
+                val sc = (headSize * 1.4f) / 100f
+                drawNativeFillShape(nc, MoodNativeShapeCache.fourPointStarPath, nx, ny, sc, sc, 0f, argb(lerpRgb(rCol, 0xFFFFFF, 0.35f), alpha), fillP)
             }
 
             MoodEffectTheme.GOLD_LUXURY, MoodEffectTheme.ANIME_MAGIC -> {
-                drawTaperedStreak(px, py, nx, ny, col, alpha * 0.72f, headSize * 0.62f)
-                drawDiamondFacet(nx, ny, headSize * 1.45f, wp.rotDeg * 0.3f, lerp(col, Color.White, 0.3f).copy(alpha = alpha), path)
+                drawNativeTaperedStreak(nc, px, py, nx, ny, rgb, alpha * 0.72f, headSize * 0.62f, strokeP)
+                val sc = (headSize * 1.45f) / 100f
+                drawNativeFillShape(nc, MoodNativeShapeCache.diamondPath, nx, ny, sc, sc, wp.rotDeg * 0.3f, argb(lerpRgb(rgb, 0xFFFFFF, 0.30f), alpha), fillP)
             }
 
             MoodEffectTheme.NIGHT_SKY, MoodEffectTheme.SPACE, MoodEffectTheme.AURORA -> {
-                drawTaperedStreak(px, py, nx, ny, col, alpha * 0.82f, headSize * 0.72f)
-                drawFourPointStar(nx, ny, headSize * 1.55f, lerp(col, Color.White, 0.35f).copy(alpha = alpha), path)
+                drawNativeTaperedStreak(nc, px, py, nx, ny, rgb, alpha * 0.82f, headSize * 0.72f, strokeP)
+                val sc = (headSize * 1.55f) / 100f
+                drawNativeFillShape(nc, MoodNativeShapeCache.fourPointStarPath, nx, ny, sc, sc, 0f, argb(lerpRgb(rgb, 0xFFFFFF, 0.35f), alpha), fillP)
             }
 
             MoodEffectTheme.OCEAN, MoodEffectTheme.WATER_RIPPLE, MoodEffectTheme.UNDERWATER -> {
-                drawTaperedStreak(px, py, nx, ny, col, alpha * 0.48f, headSize * 0.45f)
-                drawCircle(lerp(col, Color.White, 0.35f).copy(alpha = alpha), headSize * 0.95f, Offset(nx, ny), style = rippleStroke, blendMode = BlendMode.Plus)
+                drawNativeTaperedStreak(nc, px, py, nx, ny, rgb, alpha * 0.48f, headSize * 0.45f, strokeP)
+                strokeP.strokeWidth = 1.3f * d
+                strokeP.color = argb(lerpRgb(rgb, 0xFFFFFF, 0.35f), alpha)
+                nc.drawCircle(nx, ny, headSize * 0.95f, strokeP)
             }
 
             MoodEffectTheme.FIRE, MoodEffectTheme.SUNSET, MoodEffectTheme.SUMMER, MoodEffectTheme.DESERT, MoodEffectTheme.BLOOD_MOON -> {
-                drawTaperedStreak(px, py, nx, ny, col, alpha * 0.38f, headSize * 1.4f)
-                drawTaperedStreak(px, py, nx, ny, lerp(col, sparkCol, 0.35f), alpha * 0.88f, headSize * 0.58f)
-                drawCircle(lerp(col, Color.White, 0.30f).copy(alpha = alpha), headSize * 0.65f, Offset(nx, ny), blendMode = BlendMode.Plus)
+                drawNativeTaperedStreak(nc, px, py, nx, ny, rgb, alpha * 0.38f, headSize * 1.4f, strokeP)
+                drawNativeTaperedStreak(nc, px, py, nx, ny, lerpRgb(rgb, 0xFEF08A, 0.35f), alpha * 0.88f, headSize * 0.58f, strokeP)
+                fillP.color = argb(lerpRgb(rgb, 0xFFFFFF, 0.30f), alpha)
+                nc.drawCircle(nx, ny, headSize * 0.65f, fillP)
             }
 
             MoodEffectTheme.CYBER, MoodEffectTheme.NEON_CITY, MoodEffectTheme.CLUB, MoodEffectTheme.MIDNIGHT_DRIVE -> {
-                drawTaperedStreak(px, py, nx, ny, col, alpha * 0.34f, headSize * 1.55f)
-                drawTaperedStreak(px, py, nx, ny, lerp(col, Color.White, 0.45f), alpha * 0.90f, headSize * 0.55f)
-                drawHexagonPrism(nx, ny, headSize * 1.15f, wp.angle * 57.3f, col.copy(alpha = alpha), path, fillOnly = true)
+                drawNativeTaperedStreak(nc, px, py, nx, ny, rgb, alpha * 0.34f, headSize * 1.55f, strokeP)
+                drawNativeTaperedStreak(nc, px, py, nx, ny, lerpRgb(rgb, 0xFFFFFF, 0.45f), alpha * 0.90f, headSize * 0.55f, strokeP)
+                val sc = (headSize * 1.15f) / 100f
+                drawNativeFillShape(nc, MoodNativeShapeCache.hexagonPath, nx, ny, sc, sc, wp.angle * 57.3f, argb(rgb, alpha), fillP)
             }
 
             MoodEffectTheme.STORM -> {
-                val mx = (px + nx) * 0.5f + sin(t * 18f + wp.angle * 4f) * 5.dp.toPx()
-                val my = (py + ny) * 0.5f + cos(t * 18f + wp.angle * 4f) * 5.dp.toPx()
+                val mx = (px + nx) * 0.5f + sin(t * 18f + wp.angle * 4f) * 5f * d
+                val my = (py + ny) * 0.5f + cos(t * 18f + wp.angle * 4f) * 5f * d
                 path.rewind(); path.moveTo(px, py); path.lineTo(mx, my); path.lineTo(nx, ny)
-                drawPath(path, lerp(col, Color.White, 0.4f).copy(alpha = alpha * 0.85f), style = Stroke(headSize * 0.55f, cap = stormStrokeCap), blendMode = BlendMode.Plus)
+                strokeP.strokeWidth = headSize * 0.55f
+                strokeP.color = argb(lerpRgb(rgb, 0xFFFFFF, 0.4f), alpha * 0.85f)
+                nc.drawPath(path, strokeP)
             }
 
             MoodEffectTheme.RAIN, MoodEffectTheme.BREAKUP -> {
-                drawTaperedStreak(px, py, nx, ny, col, alpha * 0.82f, headSize * 0.55f)
-                drawCircle(lerp(col, Color.White, 0.45f).copy(alpha = alpha), headSize * 0.5f, Offset(nx, ny), blendMode = BlendMode.Plus)
+                drawNativeTaperedStreak(nc, px, py, nx, ny, rgb, alpha * 0.82f, headSize * 0.55f, strokeP)
+                fillP.color = argb(lerpRgb(rgb, 0xFFFFFF, 0.45f), alpha)
+                nc.drawCircle(nx, ny, headSize * 0.5f, fillP)
             }
 
             MoodEffectTheme.FIREWORKS -> {
-                drawTaperedStreak(px, py, nx, ny, col, alpha * 0.85f, headSize * 0.65f)
-                drawFourPointStar(nx, ny, headSize * 1.4f, sparkCol.copy(alpha = alpha), path)
+                drawNativeTaperedStreak(nc, px, py, nx, ny, rgb, alpha * 0.85f, headSize * 0.65f, strokeP)
+                val sc = (headSize * 1.4f) / 100f
+                drawNativeFillShape(nc, MoodNativeShapeCache.fourPointStarPath, nx, ny, sc, sc, 0f, argb(0xFEF08A, alpha), fillP)
             }
 
             MoodEffectTheme.FIREFLY,
@@ -1807,188 +2303,21 @@ internal fun DrawScope.drawMoodBassWarpTheme(
             MoodEffectTheme.CLOUD_SKY,
             MoodEffectTheme.COFFEE_CAFE,
             MoodEffectTheme.CHERRY_WINE -> {
-                drawTaperedStreak(px, py, nx, ny, col, alpha * 0.58f, headSize * 0.7f)
-                drawCircle(col.copy(alpha = alpha * 0.30f), headSize * 1.85f, Offset(nx, ny), blendMode = BlendMode.Plus)
-                drawCircle(lerp(col, Color.White, 0.45f).copy(alpha = alpha), headSize * 0.65f, Offset(nx, ny), blendMode = BlendMode.Plus)
+                drawNativeTaperedStreak(nc, px, py, nx, ny, rgb, alpha * 0.58f, headSize * 0.7f, strokeP)
+                fillP.color = argb(rgb, alpha * 0.30f)
+                nc.drawCircle(nx, ny, headSize * 1.85f, fillP)
+                fillP.color = argb(lerpRgb(rgb, 0xFFFFFF, 0.45f), alpha)
+                nc.drawCircle(nx, ny, headSize * 0.65f, fillP)
             }
         }
     }
-}
-
-// ---------------------------------------------------------------------------- 정밀 기하학 도형 헬퍼 (GPU Path 캐시 + Zero-Alloc Transform)
-
-private fun DrawScope.drawNotchedSakuraPetal(cx: Float, cy: Float, len: Float, rotDeg: Float, color: Color, @Suppress("UNUSED_PARAMETER") path: Path) {
-    val sc = len / 100f
-    withTransform({
-        translate(cx, cy)
-        rotate(rotDeg, pivot = Offset.Zero)
-        scale(sc, sc, pivot = Offset.Zero)
-    }) {
-        drawPath(MoodShapeCache.sakuraPetalPath, color, blendMode = BlendMode.Plus)
-    }
-}
-
-private fun DrawScope.drawRosePetal(cx: Float, cy: Float, len: Float, rotDeg: Float, color: Color, @Suppress("UNUSED_PARAMETER") path: Path) {
-    val sc = len / 100f
-    withTransform({
-        translate(cx, cy)
-        rotate(rotDeg, pivot = Offset.Zero)
-        scale(sc, sc, pivot = Offset.Zero)
-    }) {
-        drawPath(MoodShapeCache.rosePetalPath, color, blendMode = BlendMode.Plus)
-    }
-}
-
-private fun DrawScope.drawMapleLeaf(cx: Float, cy: Float, size: Float, rotDeg: Float, color: Color, @Suppress("UNUSED_PARAMETER") path: Path) {
-    val sc = size / 100f
-    withTransform({
-        translate(cx, cy)
-        rotate(rotDeg, pivot = Offset.Zero)
-        scale(sc, sc, pivot = Offset.Zero)
-    }) {
-        drawPath(MoodShapeCache.mapleLeafPath, color, blendMode = BlendMode.Plus)
-    }
-}
-
-private fun DrawScope.drawOrganicLeaf(cx: Float, cy: Float, len: Float, rotDeg: Float, color: Color, @Suppress("UNUSED_PARAMETER") path: Path) {
-    val sc = len / 100f
-    withTransform({
-        translate(cx, cy)
-        rotate(rotDeg, pivot = Offset.Zero)
-        scale(sc, sc, pivot = Offset.Zero)
-    }) {
-        drawPath(MoodShapeCache.organicLeafPath, color, blendMode = BlendMode.Plus)
-    }
-}
-
-private fun DrawScope.drawSnowflakeCrystal(cx: Float, cy: Float, radius: Float, rotDeg: Float, color: Color, @Suppress("UNUSED_PARAMETER") path: Path) {
-    val sc = radius / 100f
-    withTransform({
-        translate(cx, cy)
-        rotate(rotDeg, pivot = Offset.Zero)
-        scale(sc, sc, pivot = Offset.Zero)
-    }) {
-        drawPath(MoodShapeCache.snowflakePath, color, style = MoodShapeCache.snowflakeStroke, blendMode = BlendMode.Plus)
-    }
-}
-
-private fun DrawScope.drawFourPointStar(cx: Float, cy: Float, arm: Float, color: Color, @Suppress("UNUSED_PARAMETER") path: Path) {
-    val sc = arm / 100f
-    withTransform({
-        translate(cx, cy)
-        scale(sc, sc, pivot = Offset.Zero)
-    }) {
-        drawPath(MoodShapeCache.fourPointStarPath, color, blendMode = BlendMode.Plus)
-    }
-}
-
-private fun DrawScope.drawGlossyHeart(cx: Float, cy: Float, sz: Float, rotDeg: Float, color: Color, @Suppress("UNUSED_PARAMETER") path: Path) {
-    val sc = sz / 100f
-    withTransform({
-        translate(cx, cy)
-        rotate(rotDeg, pivot = Offset.Zero)
-        scale(sc, sc, pivot = Offset.Zero)
-    }) {
-        drawPath(MoodShapeCache.heartPath, color, blendMode = BlendMode.Plus)
-    }
-}
-
-private fun DrawScope.drawHexagonPrism(cx: Float, cy: Float, r: Float, rotDeg: Float, color: Color, @Suppress("UNUSED_PARAMETER") path: Path, fillOnly: Boolean) {
-    val sc = r / 100f
-    withTransform({
-        translate(cx, cy)
-        rotate(rotDeg, pivot = Offset.Zero)
-        scale(sc, sc, pivot = Offset.Zero)
-    }) {
-        if (fillOnly) {
-            drawPath(MoodShapeCache.hexagonPath, color, blendMode = BlendMode.Plus)
-        } else {
-            drawPath(MoodShapeCache.hexagonPath, color, style = MoodShapeCache.hexagonStroke, blendMode = BlendMode.Plus)
-        }
-    }
-}
-
-private fun DrawScope.drawDiamondFacet(cx: Float, cy: Float, r: Float, rotDeg: Float, color: Color, @Suppress("UNUSED_PARAMETER") path: Path) {
-    val sc = r / 100f
-    withTransform({
-        translate(cx, cy)
-        rotate(rotDeg, pivot = Offset.Zero)
-        scale(sc, sc, pivot = Offset.Zero)
-    }) {
-        drawPath(MoodShapeCache.diamondPath, color, blendMode = BlendMode.Plus)
-    }
-}
-
-private fun DrawScope.drawSkyLantern(cx: Float, cy: Float, w: Float, tiltDeg: Float, alpha: Float, @Suppress("UNUSED_PARAMETER") path: Path) {
-    val h = w * 1.28f
-    val sc = w / 100f
-    withTransform({
-        translate(cx, cy)
-        rotate(tiltDeg, pivot = Offset.Zero)
-        scale(sc, sc, pivot = Offset.Zero)
-    }) {
-        drawPath(MoodShapeCache.lanternPath, Color(0xFFF59E0B).copy(alpha = alpha * 0.70f), blendMode = BlendMode.Plus)
-    }
-    drawCircle(Color(0xFFFEF08A).copy(alpha = alpha * 0.92f), w * 0.22f, Offset(cx, cy + h * 0.24f), blendMode = BlendMode.Plus)
-}
-
-private fun DrawScope.drawFlutteringButterfly(cx: Float, cy: Float, sz: Float, flap: Float, tiltDeg: Float, color: Color, @Suppress("UNUSED_PARAMETER") path: Path) {
-    val sx = (sz * flap.coerceIn(0.28f, 1.0f)) / 100f
-    val sy = sz / 100f
-    withTransform({
-        translate(cx, cy)
-        rotate(tiltDeg, pivot = Offset.Zero)
-        scale(sx, sy, pivot = Offset.Zero)
-    }) {
-        drawPath(MoodShapeCache.butterflyPath, color, blendMode = BlendMode.Plus)
-    }
-}
-
-private fun DrawScope.drawJellyfish(cx: Float, cy: Float, sz: Float, pulse: Float, color: Color, path: Path) {
-    val bellW = sz * (1.0f + pulse * 0.14f)
-    val bellH = sz * (0.72f - pulse * 0.08f)
-    path.rewind()
-    path.moveTo(cx - bellW * 0.5f, cy)
-    path.cubicTo(cx - bellW * 0.48f, cy - bellH, cx + bellW * 0.48f, cy - bellH, cx + bellW * 0.5f, cy)
-    path.close()
-    drawPath(path, color, blendMode = BlendMode.Plus)
-    val tentacleStroke = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
-    val tentacleColor = color.copy(alpha = color.alpha * 0.72f)
-    for (tIdx in -1..1) {
-        val tx = cx + tIdx * bellW * 0.24f
-        path.rewind()
-        path.moveTo(tx, cy)
-        path.cubicTo(tx + sin(pulse + tIdx) * bellW * 0.25f, cy + sz * 0.48f, tx - sin(pulse + tIdx) * bellW * 0.25f, cy + sz * 0.92f, tx, cy + sz * 1.35f)
-        drawPath(path, tentacleColor, style = tentacleStroke, blendMode = BlendMode.Plus)
-    }
-}
-
-private fun DrawScope.drawBranchingLightning(startX: Float, startY: Float, endY: Float, spreadX: Float, color: Color, path: Path, wide: Boolean) {
-    path.rewind()
-    path.moveTo(startX, startY)
-    val mid1X = startX - spreadX * 1.1f
-    val mid1Y = startY + (endY - startY) * 0.34f
-    val mid2X = startX + spreadX * 0.55f
-    val mid2Y = startY + (endY - startY) * 0.54f
-    val endX = startX - spreadX * 0.75f
-    path.lineTo(mid1X, mid1Y)
-    path.lineTo(mid2X, mid2Y)
-    path.lineTo(endX, endY)
-    val wMain = if (wide) 5.0.dp.toPx() else 1.8.dp.toPx()
-    val wSub = if (wide) 3.0.dp.toPx() else 1.1.dp.toPx()
-    drawPath(path, color, style = Stroke(width = wMain, cap = StrokeCap.Round, join = StrokeJoin.Round), blendMode = BlendMode.Plus)
-
-    path.rewind()
-    path.moveTo(mid1X, mid1Y)
-    path.lineTo(mid1X - spreadX * 0.85f, mid1Y + (endY - startY) * 0.24f)
-    drawPath(path, color.copy(alpha = color.alpha * 0.65f), style = Stroke(width = wSub, cap = StrokeCap.Round), blendMode = BlendMode.Plus)
 }
 
 // ---------------------------------------------------------------------------- 가사 없는 곡 전용 앱 강조 색상(표지 색상) 이펙트
 
 internal fun DrawScope.drawAccentAmbientEffect(
     particles: Array<MoodParticle>,
-    path: Path,
+    cache: MoodRenderCache,
     t: Float,
     vis: Float,
     bassBounce: Float,
@@ -2001,36 +2330,51 @@ internal fun DrawScope.drawAccentAmbientEffect(
     if (vis <= 0.008f) return
     val w = size.width
     val h = size.height
+    if (w <= 2f || h <= 2f) return
 
-    // 상단·가장자리 은은한 강조 색상 대기 광택
-    drawRect(
-        Brush.verticalGradient(
-            0f to accentA.copy(alpha = (0.12f + rms * 0.07f) * vis.coerceIn(0f, 1.2f)),
-            0.38f to accentB.copy(alpha = 0.035f * vis.coerceIn(0f, 1.2f)),
-            1f to Color.Transparent,
-        ),
+    val d = density
+    val nc = drawContext.canvas.nativeCanvas
+    val fillP = cache.addFillPaint
+    val rgbA = accentA.toArgb()
+    val rgbB = accentB.toArgb()
+    val rgbC = accentC.toArgb()
+
+    val vCap = vis.coerceIn(0f, 1.2f)
+    cache.drawVertical3(
+        nc, 301L, w, h,
+        rgbA, (0.12f + rms * 0.07f) * vCap,
+        0.38f, rgbB, 0.035f * vCap,
+        rgbB, 0f,
     )
 
-    val count = min(40, particles.size)
+    val count = min(36, particles.size)
     for (i in 0 until count) {
         val p = particles[i]
         val col = when (p.colorSlot % 4) {
-            0 -> accentA
-            1 -> accentB
-            2 -> accentC
-            else -> Color.White
+            0 -> rgbA
+            1 -> rgbB
+            2 -> rgbC
+            else -> 0xFFFFFF
         }
         val tw = 0.35f + 0.65f * ((sin(t * 2.6f + p.phase) + 1f) * 0.5f)
         val a = ((0.26f + p.depth * 0.40f + midHigh * 0.20f + bassBounce * 0.12f) * tw * vis).coerceIn(0f, 0.78f)
         val cx = p.x * w
         val cy = p.y * h
         when (i % 5) {
-            0 -> drawFourPointStar(cx, cy, (4.2f + p.size * 3.4f).dp.toPx() * (0.75f + 0.35f * tw), col.copy(alpha = a), path)
-            1 -> drawDiamondFacet(cx, cy, (3.6f + p.size * 2.2f).dp.toPx(), p.rotDeg * 0.28f, col.copy(alpha = a * 0.82f), path)
+            0 -> {
+                val sc = (((4.2f + p.size * 3.4f) * d) * (0.75f + 0.35f * tw)) / 100f
+                drawNativeFillShape(nc, MoodNativeShapeCache.fourPointStarPath, cx, cy, sc, sc, 0f, argb(col, a), fillP)
+            }
+            1 -> {
+                val sc = ((3.6f + p.size * 2.2f) * d) / 100f
+                drawNativeFillShape(nc, MoodNativeShapeCache.diamondPath, cx, cy, sc, sc, p.rotDeg * 0.28f, argb(col, a * 0.82f), fillP)
+            }
             else -> {
-                val r = (1.6f + p.size * 2.8f).dp.toPx()
-                drawCircle(col.copy(alpha = a * 0.24f), r * 2.2f, Offset(cx, cy), blendMode = BlendMode.Plus)
-                drawCircle(lerp(col, Color.White, 0.28f).copy(alpha = a * 0.84f), r, Offset(cx, cy), blendMode = BlendMode.Plus)
+                val r = (1.6f + p.size * 2.8f) * d
+                fillP.color = argb(col, a * 0.24f)
+                nc.drawCircle(cx, cy, r * 2.2f, fillP)
+                fillP.color = argb(lerpRgb(col, 0xFFFFFF, 0.28f), a * 0.84f)
+                nc.drawCircle(cx, cy, r, fillP)
             }
         }
     }
@@ -2038,7 +2382,7 @@ internal fun DrawScope.drawAccentAmbientEffect(
 
 internal fun DrawScope.drawAccentBassWarpEffect(
     warpParticles: Array<MoodWarpParticle>,
-    path: Path,
+    cache: MoodRenderCache,
     @Suppress("UNUSED_PARAMETER") t: Float,
     vis: Float,
     bassWeight: Float,
@@ -2053,9 +2397,20 @@ internal fun DrawScope.drawAccentBassWarpEffect(
 ) {
     val bw = (vis * bassWeight).coerceIn(0f, 1.35f)
     if (bw <= 0.01f) return
-    val maxReach = kotlin.math.hypot(size.width.toDouble(), size.height.toDouble()).toFloat() * 0.72f
+    val w = size.width
+    val h = size.height
+    if (w <= 2f || h <= 2f) return
+
+    val d = density
+    val nc = drawContext.canvas.nativeCanvas
+    val fillP = cache.addFillPaint
+    val strokeP = cache.addStrokePaint
+    val maxReach = hypot(w.toDouble(), h.toDouble()).toFloat() * 0.72f
     val streakBoost = (0.55f + bassBounce * 1.45f) * speedMul.pow(0.75f)
-    val accentW = lerp(accentA, Color.White, 0.38f)
+    val rgbA = accentA.toArgb()
+    val rgbB = accentB.toArgb()
+    val rgbC = accentC.toArgb()
+    val rgbW = lerpRgb(rgbA, 0xFFFFFF, 0.38f)
 
     for (i in warpParticles.indices) {
         val wp = warpParticles[i]
@@ -2074,9 +2429,9 @@ internal fun DrawScope.drawAccentBassWarpEffect(
         val py = originY + dirY * rPrev
 
         if (px < -56f && nx < -56f) continue
-        if (px > size.width + 56f && nx > size.width + 56f) continue
+        if (px > w + 56f && nx > w + 56f) continue
         if (py < -56f && ny < -56f) continue
-        if (py > size.height + 56f && ny > size.height + 56f) continue
+        if (py > h + 56f && ny > h + 56f) continue
 
         val fadeIn = ((1f - z) / 0.24f).coerceIn(0f, 1f)
         val depthBoost = (1f - z).pow(0.85f)
@@ -2084,25 +2439,28 @@ internal fun DrawScope.drawAccentBassWarpEffect(
         if (alpha <= 0.015f) continue
 
         val col = when (i % 4) {
-            0 -> accentA
-            1 -> accentB
-            2 -> accentC
-            else -> accentW
+            0 -> rgbA
+            1 -> rgbB
+            2 -> rgbC
+            else -> rgbW
         }
-        val headSize = ((0.95f + depthBoost * 1.65f) * wp.sizeScale).dp.toPx()
+        val headSize = (0.95f + depthBoost * 1.65f) * wp.sizeScale * d
         val dx = nx - px
         val dy = ny - py
         val lenSq = dx * dx + dy * dy
 
         if (lenSq > 2.2f) {
-            drawTaperedStreak(px, py, nx, ny, col, alpha * 0.34f, (headSize * 2.8f).coerceAtLeast(3.0.dp.toPx()))
-            drawTaperedStreak(px, py, nx, ny, lerp(col, Color.White, 0.42f), alpha * 0.84f, (headSize * 1.15f).coerceAtLeast(1.4.dp.toPx()))
+            drawNativeTaperedStreak(nc, px, py, nx, ny, col, alpha * 0.34f, (headSize * 2.8f).coerceAtLeast(3.0f * d), strokeP)
+            drawNativeTaperedStreak(nc, px, py, nx, ny, lerpRgb(col, 0xFFFFFF, 0.42f), alpha * 0.84f, (headSize * 1.15f).coerceAtLeast(1.4f * d), strokeP)
         }
         if (i % 4 == 0) {
-            drawFourPointStar(nx, ny, headSize * 1.55f, lerp(col, Color.White, 0.45f).copy(alpha = alpha * 0.88f), path)
+            val sc = (headSize * 1.55f) / 100f
+            drawNativeFillShape(nc, MoodNativeShapeCache.fourPointStarPath, nx, ny, sc, sc, 0f, argb(lerpRgb(col, 0xFFFFFF, 0.45f), alpha * 0.88f), fillP)
         } else {
-            drawCircle(col.copy(alpha = alpha * 0.38f), headSize * 1.9f, Offset(nx, ny), blendMode = BlendMode.Plus)
-            drawCircle(lerp(col, Color.White, 0.45f).copy(alpha = alpha * 0.92f), headSize, Offset(nx, ny), blendMode = BlendMode.Plus)
+            fillP.color = argb(col, alpha * 0.38f)
+            nc.drawCircle(nx, ny, headSize * 1.9f, fillP)
+            fillP.color = argb(lerpRgb(col, 0xFFFFFF, 0.45f), alpha * 0.92f)
+            nc.drawCircle(nx, ny, headSize, fillP)
         }
     }
 }
