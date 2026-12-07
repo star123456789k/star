@@ -108,6 +108,8 @@ class FloatingLyricsController(
         CustomSettings.liquidGlassIntensityMultiplier(CustomSettings.getLiquidGlassTone(context))
     private var liquidGlassCrystal: Boolean =
         CustomSettings.isLiquidGlassCrystalEnabled(context)
+    private var transBrightness: Float =
+        CustomSettings.getLyricsTransBrightness(context)
     private var edgeFadePending: Boolean = false
 
     private var config = FloatingLyricsSettings.get(context)
@@ -265,19 +267,27 @@ class FloatingLyricsController(
         onPlaybackChanged()
 
         glassStyleJob = scope.launch(Dispatchers.Main) {
-            combine(
-                CustomSettings.observeExtendedLiquidGlass(context),
-                CustomSettings.observeLiquidGlassTone(context),
-                CustomSettings.observeGlassIslandBlur(context),
-                CustomSettings.observeLiquidGlassCrystal(context),
-            ) { ext, tone, islandOn, crystal ->
-                Triple(ext && islandOn, CustomSettings.liquidGlassIntensityMultiplier(tone), ext && crystal)
-            }.distinctUntilChanged().collect { (enabled, strength, crystal) ->
-                liquidGlassEnabled = enabled
-                liquidGlassStrength = strength
-                liquidGlassCrystal = crystal
-                overlayView?.setLiquidGlassStyle(enabled, strength, crystal)
-                edgeOverlayView?.setLiquidGlassStyle(enabled, strength, crystal)
+            launch {
+                combine(
+                    CustomSettings.observeExtendedLiquidGlass(context),
+                    CustomSettings.observeLiquidGlassTone(context),
+                    CustomSettings.observeGlassIslandBlur(context),
+                    CustomSettings.observeLiquidGlassCrystal(context),
+                ) { ext, tone, islandOn, crystal ->
+                    Triple(ext && islandOn, CustomSettings.liquidGlassIntensityMultiplier(tone), ext && crystal)
+                }.distinctUntilChanged().collect { (enabled, strength, crystal) ->
+                    liquidGlassEnabled = enabled
+                    liquidGlassStrength = strength
+                    liquidGlassCrystal = crystal
+                    overlayView?.setLiquidGlassStyle(enabled, strength, crystal)
+                    edgeOverlayView?.setLiquidGlassStyle(enabled, strength, crystal)
+                }
+            }
+            launch {
+                CustomSettings.observeLyricsTransBrightness(context).collect { brightness ->
+                    transBrightness = brightness
+                    overlayView?.setTranslationBrightness(brightness)
+                }
             }
         }
     }
@@ -699,6 +709,7 @@ class FloatingLyricsController(
         view.setPalette(currentPalette.accent, currentPalette.c0, currentPalette.c1, currentPalette.c2)
         view.setMoodTheme(activeMoodTheme)
         view.setLiquidGlassStyle(liquidGlassEnabled, liquidGlassStrength, liquidGlassCrystal)
+        view.setTranslationBrightness(transBrightness)
         view.setPlaying(player.isPlaying)
 
         try {

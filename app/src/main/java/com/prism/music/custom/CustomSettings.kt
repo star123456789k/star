@@ -41,6 +41,11 @@ object CustomSettings {
     private const val KEY_GLASS_ISLAND_BLUR = "glass_island_blur"
     private const val KEY_LIQUID_GLASS_CRYSTAL = "liquid_glass_crystal"
     private const val KEY_LIQUID_AMBIENT_BACKDROP = "liquid_ambient_backdrop"
+    private const val KEY_LYRICS_TRANS_BRIGHTNESS = "lyrics_trans_brightness"
+
+    const val MIN_LYRICS_TRANS_BRIGHTNESS = 0.45f
+    const val MAX_LYRICS_TRANS_BRIGHTNESS = 1.00f
+    const val DEFAULT_LYRICS_TRANS_BRIGHTNESS = 0.80f
 
     const val DEFAULT_LIQUID_GLASS_TONE = 1 // 0: 은은하게, 1: 균형 (권장), 2: 선명하게
     val LIQUID_GLASS_TONE_LABELS = listOf("은은하게", "균형 (권장)", "선명하게")
@@ -112,6 +117,31 @@ object CustomSettings {
     private var _glassIslandBlurFlow: MutableStateFlow<Boolean>? = null
     private var _liquidGlassCrystalFlow: MutableStateFlow<Boolean>? = null
     private var _liquidAmbientBackdropFlow: MutableStateFlow<Boolean>? = null
+    private var _lyricsTransBrightnessFlow: MutableStateFlow<Float>? = null
+
+    private fun getLyricsTransBrightnessFlow(context: Context): MutableStateFlow<Float> {
+        return _lyricsTransBrightnessFlow ?: synchronized(this) {
+            _lyricsTransBrightnessFlow ?: MutableStateFlow(getLyricsTransBrightness(context)).also {
+                _lyricsTransBrightnessFlow = it
+            }
+        }
+    }
+
+    fun observeLyricsTransBrightness(context: Context): kotlinx.coroutines.flow.StateFlow<Float> =
+        getLyricsTransBrightnessFlow(context.applicationContext)
+
+    fun getLyricsTransBrightness(context: Context): Float {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getFloat(KEY_LYRICS_TRANS_BRIGHTNESS, DEFAULT_LYRICS_TRANS_BRIGHTNESS)
+            .coerceIn(MIN_LYRICS_TRANS_BRIGHTNESS, MAX_LYRICS_TRANS_BRIGHTNESS)
+    }
+
+    fun setLyricsTransBrightness(context: Context, brightness: Float) {
+        val clamped = brightness.coerceIn(MIN_LYRICS_TRANS_BRIGHTNESS, MAX_LYRICS_TRANS_BRIGHTNESS)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putFloat(KEY_LYRICS_TRANS_BRIGHTNESS, clamped).commit()
+        getLyricsTransBrightnessFlow(context).value = clamped
+    }
 
     private fun getTranslationFlow(context: Context): MutableStateFlow<Boolean> {
         return _stripTranslationFlow ?: synchronized(this) {
@@ -718,6 +748,7 @@ object CustomSettings {
         _glassIslandBlurFlow?.value = isGlassIslandBlurEnabled(context)
         _liquidGlassCrystalFlow?.value = isLiquidGlassCrystalEnabled(context)
         _liquidAmbientBackdropFlow?.value = isLiquidAmbientBackdropEnabled(context)
+        _lyricsTransBrightnessFlow?.value = getLyricsTransBrightness(context)
     }
 
     @Composable
@@ -940,6 +971,14 @@ object CustomSettings {
     fun rememberMoodEffectOverride(): String {
         val context = LocalContext.current
         val flow = remember(context) { getMoodEffectOverrideFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberLyricsTransBrightness(): Float {
+        val context = LocalContext.current
+        val flow = remember(context) { getLyricsTransBrightnessFlow(context) }
         val state by flow.collectAsState()
         return state
     }

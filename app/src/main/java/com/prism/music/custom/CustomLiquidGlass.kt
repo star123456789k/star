@@ -694,89 +694,87 @@ object CustomLiquidGlass {
         )
         return this
             .border(if (crystal) 1.15.dp else 1.dp, rimBrush, shape)
-            .drawWithContent {
-                drawContent()
-                val vis = visibility().coerceIn(0f, 1f)
-                if (vis <= 0.01f || size.width <= 4f || size.height <= 4f) return@drawWithContent
+            .drawWithCache {
                 val w = size.width
                 val h = size.height
-                val minSide = min(w, h)
-                val energy = energyProvider().coerceIn(0f, 1f)
-
-                // 1. 좌상단 모서리 유리 글린트 (크리스탈 톤 시 아쿠아 다이아몬드 광택 포함)
-                val glintAlpha = ((if (crystal) 0.095f else 0.070f) + energy * (if (crystal) 0.045f else 0.032f)) * scale * vis
-                val glintCapped = glintAlpha.coerceIn(0f, if (crystal) 0.165f else 0.120f)
-                if (glintCapped > 0.005f) {
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            0.0f to (if (crystal) CrystalIce else Color.White).copy(alpha = glintCapped),
-                            0.45f to (if (crystal) CrystalCyan else Color.White).copy(alpha = glintCapped * 0.38f),
-                            1.0f to Color.Transparent,
-                            center = Offset(w * 0.14f, h * 0.08f),
-                            radius = minSide * 0.58f,
-                        ),
-                        blendMode = BlendMode.Screen,
-                    )
-                }
-
-                // 1b. 크리스탈 톤 ON: 우하단 대각선 프리즘 보조 커스틱 글린트
-                if (crystal) {
-                    val botGlint = ((0.055f + energy * 0.032f) * scale * vis).coerceIn(0f, 0.105f)
-                    if (botGlint > 0.005f) {
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                0.0f to CrystalViolet.copy(alpha = botGlint),
-                                0.50f to CrystalCyan.copy(alpha = botGlint * 0.32f),
-                                1.0f to Color.Transparent,
-                                center = Offset(w * 0.86f, h * 0.90f),
-                                radius = minSide * 0.44f,
-                            ),
-                            blendMode = BlendMode.Screen,
-                        )
-                    }
-                }
-
-                // 2. 상단 모서리 메니스커스 미세 광택
-                val topAlpha = ((if (crystal) 0.072f else 0.052f) * scale * vis).coerceIn(0f, if (crystal) 0.10f else 0.075f)
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.White.copy(alpha = topAlpha),
-                        0.16f to Color.Transparent,
-                    ),
-                    blendMode = BlendMode.Screen,
+                val minSide = min(w, h).coerceAtLeast(1f)
+                val glintBrush = Brush.radialGradient(
+                    0.0f to (if (crystal) CrystalIce else Color.White),
+                    0.45f to (if (crystal) CrystalCyan else Color.White).copy(alpha = 0.38f),
+                    1.0f to Color.Transparent,
+                    center = Offset(w * 0.14f, h * 0.08f),
+                    radius = minSide * 0.58f,
                 )
+                val botCrystalBrush = if (crystal) {
+                    Brush.radialGradient(
+                        0.0f to CrystalViolet,
+                        0.50f to CrystalCyan.copy(alpha = 0.32f),
+                        1.0f to Color.Transparent,
+                        center = Offset(w * 0.86f, h * 0.90f),
+                        radius = minSide * 0.44f,
+                    )
+                } else null
+                val topMeniscusBrush = Brush.verticalGradient(
+                    0.0f to Color.White,
+                    0.16f to Color.Transparent,
+                )
+                onDrawWithContent {
+                    drawContent()
+                    val vis = visibility().coerceIn(0f, 1f)
+                    if (vis <= 0.01f || w <= 4f || h <= 4f) return@onDrawWithContent
+                    val energy = energyProvider().coerceIn(0f, 1f)
 
-                // 3. 좌우 스와이프 시 각도에 맞춰 표지를 스치는 대각선 유리/프리즘 반사 리본
-                if (!reduceMotion) {
-                    val swipeFrac = swipeFractionProvider().coerceIn(-1f, 1f)
-                    val swipeMag = abs(swipeFrac)
-                    if (swipeMag > 0.015f) {
-                        val centerFrac = 0.5f - swipeFrac * 0.42f
-                        val bandHalf = 0.24f
-                        val cx = w * centerFrac
-                        val sheenAlpha = (min(1f, swipeMag * 1.45f) * (if (crystal) 0.16f else 0.125f) * scale * vis).coerceIn(0f, 0.21f)
-                        val ribbonBrush = if (crystal) {
-                            Brush.linearGradient(
-                                0.0f to Color.Transparent,
-                                0.30f to CrystalCyan.copy(alpha = sheenAlpha * 0.55f),
-                                0.50f to Color.White.copy(alpha = sheenAlpha),
-                                0.70f to CrystalViolet.copy(alpha = sheenAlpha * 0.55f),
-                                1.0f to Color.Transparent,
-                                start = Offset(cx - w * bandHalf, 0f),
-                                end = Offset(cx + w * bandHalf, h),
-                            )
-                        } else {
-                            Brush.linearGradient(
-                                0.0f to Color.Transparent,
-                                0.35f to Color.White.copy(alpha = sheenAlpha * 0.45f),
-                                0.5f to Color.White.copy(alpha = sheenAlpha),
-                                0.65f to Color.White.copy(alpha = sheenAlpha * 0.45f),
-                                1.0f to Color.Transparent,
-                                start = Offset(cx - w * bandHalf, 0f),
-                                end = Offset(cx + w * bandHalf, h),
-                            )
+                    // 1. 좌상단 모서리 유리 글린트
+                    val glintAlpha = (((if (crystal) 0.095f else 0.070f) + energy * (if (crystal) 0.045f else 0.032f)) * scale * vis)
+                        .coerceIn(0f, if (crystal) 0.165f else 0.120f)
+                    if (glintAlpha > 0.005f) {
+                        drawRect(brush = glintBrush, alpha = glintAlpha, blendMode = BlendMode.Screen)
+                    }
+
+                    // 1b. 크리스탈 톤 ON: 우하단 대각선 프리즘 보조 커스틱 글린트
+                    if (botCrystalBrush != null) {
+                        val botGlint = ((0.055f + energy * 0.032f) * scale * vis).coerceIn(0f, 0.105f)
+                        if (botGlint > 0.005f) {
+                            drawRect(brush = botCrystalBrush, alpha = botGlint, blendMode = BlendMode.Screen)
                         }
-                        drawRect(brush = ribbonBrush, blendMode = BlendMode.Screen)
+                    }
+
+                    // 2. 상단 모서리 메니스커스 미세 광택
+                    val topAlpha = ((if (crystal) 0.072f else 0.052f) * scale * vis).coerceIn(0f, if (crystal) 0.10f else 0.075f)
+                    drawRect(brush = topMeniscusBrush, alpha = topAlpha, blendMode = BlendMode.Screen)
+
+                    // 3. 좌우 스와이프 시 각도에 맞춰 표지를 스치는 대각선 유리/프리즘 반사 리본
+                    if (!reduceMotion) {
+                        val swipeFrac = swipeFractionProvider().coerceIn(-1f, 1f)
+                        val swipeMag = abs(swipeFrac)
+                        if (swipeMag > 0.015f) {
+                            val centerFrac = 0.5f - swipeFrac * 0.42f
+                            val bandHalf = 0.24f
+                            val cx = w * centerFrac
+                            val sheenAlpha = (min(1f, swipeMag * 1.45f) * (if (crystal) 0.16f else 0.125f) * scale * vis).coerceIn(0f, 0.21f)
+                            val ribbonBrush = if (crystal) {
+                                Brush.linearGradient(
+                                    0.0f to Color.Transparent,
+                                    0.30f to CrystalCyan.copy(alpha = sheenAlpha * 0.55f),
+                                    0.50f to Color.White.copy(alpha = sheenAlpha),
+                                    0.70f to CrystalViolet.copy(alpha = sheenAlpha * 0.55f),
+                                    1.0f to Color.Transparent,
+                                    start = Offset(cx - w * bandHalf, 0f),
+                                    end = Offset(cx + w * bandHalf, h),
+                                )
+                            } else {
+                                Brush.linearGradient(
+                                    0.0f to Color.Transparent,
+                                    0.35f to Color.White.copy(alpha = sheenAlpha * 0.45f),
+                                    0.5f to Color.White.copy(alpha = sheenAlpha),
+                                    0.65f to Color.White.copy(alpha = sheenAlpha * 0.45f),
+                                    1.0f to Color.Transparent,
+                                    start = Offset(cx - w * bandHalf, 0f),
+                                    end = Offset(cx + w * bandHalf, h),
+                                )
+                            }
+                            drawRect(brush = ribbonBrush, blendMode = BlendMode.Screen)
+                        }
                     }
                 }
             }

@@ -84,6 +84,8 @@ class FloatingLyricsOverlayView(
         CustomSettings.liquidGlassIntensityMultiplier(CustomSettings.getLiquidGlassTone(context))
     private var liquidGlassCrystal: Boolean =
         CustomSettings.isLiquidGlassCrystalEnabled(context)
+    private var transBrightness: Float =
+        CustomSettings.getLyricsTransBrightness(context)
 
     private var currentConfig = FloatingLyricsConfig()
     private var topCutoutClearancePx = 0
@@ -193,7 +195,6 @@ class FloatingLyricsOverlayView(
         }
 
         secondaryText = TextView(context).apply {
-            setTextColor(Color.argb(220, 206, 224, 255))
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             gravity = Gravity.CENTER_HORIZONTAL
             maxLines = 2
@@ -211,6 +212,7 @@ class FloatingLyricsOverlayView(
 
         textColumn.addView(primaryText)
         textColumn.addView(secondaryText)
+        setTranslationBrightness(transBrightness)
 
         // 우측 미니 3막대 파형 (실시간 20Hz-20kHz 파형 OFF 시 폴백)
         waveView = IslandWaveView(context)
@@ -474,6 +476,16 @@ class FloatingLyricsOverlayView(
 
     fun setMoodTheme(theme: MoodEffectTheme?) {
         islandContainer.setMoodTheme(theme)
+    }
+
+    fun setTranslationBrightness(brightness: Float) {
+        val b = brightness.coerceIn(CustomSettings.MIN_LYRICS_TRANS_BRIGHTNESS, CustomSettings.MAX_LYRICS_TRANS_BRIGHTNESS)
+        transBrightness = b
+        val lift = ((b - 0.80f) / 0.20f).coerceIn(0f, 1f)
+        val r = (206 + (255 - 206) * lift).roundToInt().coerceIn(0, 255)
+        val g = (224 + (255 - 224) * lift).roundToInt().coerceIn(0, 255)
+        val a = (b * 255f).roundToInt().coerceIn(115, 255)
+        secondaryText.setTextColor(Color.argb(a, r, g, 255))
     }
 
     fun setLiquidGlassStyle(enabled: Boolean, strength: Float, crystal: Boolean = false) {

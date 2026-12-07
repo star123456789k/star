@@ -399,6 +399,7 @@ internal fun LsLanguageRows(d: AppSettings) {
         changed = s.lyricsExtraPlace != d.lyricsExtraPlace,
     ) { prefs.setLyricsExtraPlace(it) }
     SliderRow(tr(R.string.translation_size), s.lyricsExtraSize, 0.55f..1.80f, ::lsPercent, info = "원문과 독립적으로 전체 가사·몰입형 화면의 번역 글자 크기를 조절합니다", changed = s.lyricsExtraSize != d.lyricsExtraSize) { prefs.setLyricsExtraSize(it) }
+    com.prism.music.custom.CustomSettingsUi.LyricsTranslationBrightnessRow()
     ChoiceRow(
         tr(R.string.translation_color), LyricsColor.entries, s.lyricsExtraColor, { it.label },
         info = if (s.lyricsExtraColor == LyricsColor.CUSTOM) tr(R.string.your_color_here_is_the_one) else null,

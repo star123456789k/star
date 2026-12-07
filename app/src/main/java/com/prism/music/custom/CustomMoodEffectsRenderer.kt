@@ -119,6 +119,8 @@ internal class MoodRenderCache {
         isAntiAlias = false
     }
 
+    var maxAmbientParticles: Int = MOOD_PARTICLE_COUNT
+
     val nativePath: AndroidPath = AndroidPath()
     val auxNativePath: AndroidPath = AndroidPath()
 
@@ -208,14 +210,14 @@ internal class MoodRenderCache {
         a1: Float,
         slot: Int = 0,
     ) {
-        val b0 = (a0.coerceIn(0f, 1f) * 28f).roundToInt()
-        val b1 = (a1.coerceIn(0f, 1f) * 28f).roundToInt()
+        val b0 = (a0.coerceIn(0f, 1f) * 12f).roundToInt()
+        val b1 = (a1.coerceIn(0f, 1f) * 12f).roundToInt()
         if (b0 == 0 && b1 == 0) return
         val wi = w.toInt()
         val hi = maxOf(y1, y0 + 1f).toInt()
         val key = shaderKey(tag, wi, hi, b0, b1, rgb0)
-        tmpColors2[0] = argb(rgb0, b0 / 28f)
-        tmpColors2[1] = argb(rgb1, b1 / 28f)
+        tmpColors2[0] = argb(rgb0, b0 / 12f)
+        tmpColors2[1] = argb(rgb1, b1 / 12f)
         bgPaint.shader = updateLinearSlot(slot, key, 0f, y0, 0f, maxOf(y1, y0 + 1f), tmpColors2, null)
         nc.drawRect(0f, y0, w, y1, bgPaint)
         bgPaint.shader = null
@@ -234,13 +236,13 @@ internal class MoodRenderCache {
         rgb2: Int,
         a2: Float,
     ) {
-        val b0 = (a0.coerceIn(0f, 1f) * 28f).roundToInt()
-        val b1 = (a1.coerceIn(0f, 1f) * 28f).roundToInt()
-        val b2 = (a2.coerceIn(0f, 1f) * 28f).roundToInt()
+        val b0 = (a0.coerceIn(0f, 1f) * 12f).roundToInt()
+        val b1 = (a1.coerceIn(0f, 1f) * 12f).roundToInt()
+        val b2 = (a2.coerceIn(0f, 1f) * 12f).roundToInt()
         val key = shaderKey(tag, w.toInt(), h.toInt(), (b0 shl 6) or b1, b2)
-        tmpColors3[0] = argb(rgb0, b0 / 28f)
-        tmpColors3[1] = argb(rgb1, b1 / 28f)
-        tmpColors3[2] = argb(rgb2, b2 / 28f)
+        tmpColors3[0] = argb(rgb0, b0 / 12f)
+        tmpColors3[1] = argb(rgb1, b1 / 12f)
+        tmpColors3[2] = argb(rgb2, b2 / 12f)
         tmpStops3[0] = 0f
         tmpStops3[1] = stop1
         tmpStops3[2] = 1f
@@ -265,15 +267,15 @@ internal class MoodRenderCache {
         rgb3: Int,
         a3: Float,
     ) {
-        val b0 = (a0.coerceIn(0f, 1f) * 28f).roundToInt()
-        val b1 = (a1.coerceIn(0f, 1f) * 28f).roundToInt()
-        val b2 = (a2.coerceIn(0f, 1f) * 28f).roundToInt()
-        val b3 = (a3.coerceIn(0f, 1f) * 28f).roundToInt()
+        val b0 = (a0.coerceIn(0f, 1f) * 12f).roundToInt()
+        val b1 = (a1.coerceIn(0f, 1f) * 12f).roundToInt()
+        val b2 = (a2.coerceIn(0f, 1f) * 12f).roundToInt()
+        val b3 = (a3.coerceIn(0f, 1f) * 12f).roundToInt()
         val key = shaderKey(tag, w.toInt(), h.toInt(), (b0 shl 6) or b1, (b2 shl 6) or b3)
-        tmpColors4[0] = argb(rgb0, b0 / 28f)
-        tmpColors4[1] = argb(rgb1, b1 / 28f)
-        tmpColors4[2] = argb(rgb2, b2 / 28f)
-        tmpColors4[3] = argb(rgb3, b3 / 28f)
+        tmpColors4[0] = argb(rgb0, b0 / 12f)
+        tmpColors4[1] = argb(rgb1, b1 / 12f)
+        tmpColors4[2] = argb(rgb2, b2 / 12f)
+        tmpColors4[3] = argb(rgb3, b3 / 12f)
         tmpStops4[0] = 0f
         tmpStops4[1] = stop1
         tmpStops4[2] = stop2
@@ -298,15 +300,17 @@ internal class MoodRenderCache {
         clipFullScreen: Boolean = false,
     ) {
         val r = radius.coerceAtLeast(1f)
-        val b0 = (a0.coerceIn(0f, 1f) * 24f).roundToInt()
-        if (b0 == 0) return
-        val key = shaderKey(tag, w.toInt(), h.toInt(), b0, slot)
-        tmpColors2[0] = argb(rgb0, b0 / 24f)
+        val aInt = (a0.coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+        if (aInt <= 2) return
+        val key = shaderKey(tag, w.toInt(), h.toInt(), rgb0, rgb1, slot)
+        tmpColors2[0] = argb(rgb0, 1f)
         tmpColors2[1] = rgb1 and 0x00FFFFFF
         bgPaint.shader = updateRadialSlot(slot, key, cx, cy, r, tmpColors2, null)
+        bgPaint.alpha = aInt
         if (clipFullScreen) nc.drawRect(0f, 0f, w, h, bgPaint)
         else nc.drawCircle(cx, cy, r, bgPaint)
         bgPaint.shader = null
+        bgPaint.alpha = 255
     }
 
     fun drawRadial3(
@@ -326,12 +330,12 @@ internal class MoodRenderCache {
         clipFullScreen: Boolean = false,
     ) {
         val r = radius.coerceAtLeast(1f)
-        val b0 = (a0.coerceIn(0f, 1f) * 24f).roundToInt()
-        val b1 = (a1.coerceIn(0f, 1f) * 24f).roundToInt()
+        val b0 = (a0.coerceIn(0f, 1f) * 12f).roundToInt()
+        val b1 = (a1.coerceIn(0f, 1f) * 12f).roundToInt()
         if (b0 == 0 && b1 == 0) return
         val key = shaderKey(tag, w.toInt(), h.toInt(), (b0 shl 6) or b1, slot)
-        tmpColors3[0] = argb(rgb0, b0 / 24f)
-        tmpColors3[1] = argb(rgb1, b1 / 24f)
+        tmpColors3[0] = argb(rgb0, b0 / 12f)
+        tmpColors3[1] = argb(rgb1, b1 / 12f)
         tmpColors3[2] = rgb1 and 0x00FFFFFF
         tmpStops3[0] = 0f
         tmpStops3[1] = stop1
@@ -355,11 +359,11 @@ internal class MoodRenderCache {
         aMid: Float,
         strokeWidth: Float,
     ) {
-        val bm = (aMid.coerceIn(0f, 1f) * 24f).roundToInt()
-        if (bm == 0) return
-        val key = shaderKey(tag, w.toInt(), h.toInt(), bm, 1)
+        val aInt = (aMid.coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+        if (aInt <= 2) return
+        val key = shaderKey(tag, w.toInt(), h.toInt(), rgbMid, 1)
         tmpColors3[0] = rgbMid and 0x00FFFFFF
-        tmpColors3[1] = argb(rgbMid, bm / 24f)
+        tmpColors3[1] = argb(rgbMid, 1f)
         tmpColors3[2] = rgbMid and 0x00FFFFFF
         tmpStops3[0] = 0f
         tmpStops3[1] = 0.5f
@@ -367,9 +371,11 @@ internal class MoodRenderCache {
         val shader = updateLinearSlot(1, key, x0, y0, x1, y1, tmpColors3, tmpStops3)
         addStrokePaint.shader = shader
         addStrokePaint.color = argb(0xFFFFFF, 1f)
+        addStrokePaint.alpha = aInt
         addStrokePaint.strokeWidth = strokeWidth
         nc.drawLine(x0, y0, x1, y1, addStrokePaint)
         addStrokePaint.shader = null
+        addStrokePaint.alpha = 255
     }
 }
 
@@ -797,7 +803,7 @@ internal fun DrawScope.drawMoodAmbientTheme(
     val d = density
     val capped = vis.coerceIn(0f, 1.4f)
     val audioLift = 1f + rms * 0.24f + midHigh * 0.14f
-    val pCount = particles.size
+    val pCount = min(particles.size, cache.maxAmbientParticles)
     val nc = drawContext.canvas.nativeCanvas
     val fillP = cache.addFillPaint
     val strokeP = cache.addStrokePaint

@@ -1,6 +1,16 @@
 package com.prism.music.ui.player
 
+import android.graphics.BlendMode as AndroidBlendMode
+import android.graphics.LinearGradient as AndroidLinearGradient
+import android.graphics.Paint as AndroidPaint
+import android.graphics.Path as AndroidPath
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient as AndroidRadialGradient
+import android.graphics.RectF as AndroidRectF
+import android.graphics.Shader as AndroidShader
 import android.os.Build
+import android.view.View
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -13,24 +23,22 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -46,6 +54,7 @@ import com.prism.music.playback.ReactiveAudioFrame
 import com.prism.music.ui.theme.LocalContainer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.WeakHashMap
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -53,8 +62,215 @@ import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+
+/**
+ * View.requestedFrameRate(120f) 참조 카운터 게이트 (API 35+).
+ * 비주얼라이저와 분위기 이펙트 레이어가 독립적으로 켜지고 꺼져도 한쪽 해제 시 다른 쪽의 120Hz 요청이 덮어써지지 않습니다.
+ */
+internal object FrameRate120Gate {
+    private class RefState(var count: Int = 0, var baseline: Float = 0f)
+    private val owners = WeakHashMap<View, RefState>()
+
+    fun acquire(view: View) {
+        if (Build.VERSION.SDK_INT < 35) return
+        val st = owners.getOrPut(view) { RefState(0, view.requestedFrameRate) }
+        if (st.count == 0) {
+            st.baseline = view.requestedFrameRate
+            view.requestedFrameRate = 120f
+        }
+        st.count++
+    }
+
+    fun release(view: View) {
+        if (Build.VERSION.SDK_INT < 35) return
+        val st = owners[view] ?: return
+        st.count--
+        if (st.count <= 0) {
+            view.requestedFrameRate = st.baseline
+            owners.remove(view)
+        }
+    }
+}
+
+private inline fun withArgbAlpha(rgbInt: Int, alpha: Float): Int {
+    val a = (alpha.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
+    return (a shl 24) or (rgbInt and 0x00FFFFFF)
+}
+
+/**
+ * 120fps 비주얼라이저 제로-할당 네이티브 드로잉 캐시 (Paint · Path · Shader · Contour).
+ */
+internal class ReactiveDrawCache {
+    private fun makeScreenPaint(style: AndroidPaint.Style): AndroidPaint =
+        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            this.style = style
+            strokeCap = AndroidPaint.Cap.ROUND
+            strokeJoin = AndroidPaint.Join.ROUND
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                blendMode = AndroidBlendMode.SCREEN
+            } else {
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
+            }
+        }
+
+    val screenFillPaint: AndroidPaint = makeScreenPaint(AndroidPaint.Style.FILL)
+    val screenStrokePaint: AndroidPaint = makeScreenPaint(AndroidPaint.Style.STROKE)
+    val srcFillPaint: AndroidPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        style = AndroidPaint.Style.FILL
+    }
+    val srcStrokePaint: AndroidPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        style = AndroidPaint.Style.STROKE
+        strokeCap = AndroidPaint.Cap.ROUND
+        strokeJoin = AndroidPaint.Join.ROUND
+    }
+
+    val nativeWavePath: AndroidPath = AndroidPath()
+    val nativeFillPath: AndroidPath = AndroidPath()
+    val nativeEchoPath: AndroidPath = AndroidPath()
+    val tempRect: AndroidRectF = AndroidRectF()
+
+    // 4면 통짜 웨이브 외곽선/노멀 정적 캐시
+    var contourW = -1f
+    var contourH = -1f
+    var contourRound = false
+    var contourCorner = -1f
+    var contourCount = -1
+    val basePx = FloatArray(MAX_PATH_PTS)
+    val basePy = FloatArray(MAX_PATH_PTS)
+    val rawNx = FloatArray(MAX_PATH_PTS)
+    val rawNy = FloatArray(MAX_PATH_PTS)
+    val dirX = FloatArray(MAX_PATH_PTS)
+    val dirY = FloatArray(MAX_PATH_PTS)
+    val midWeight = FloatArray(MAX_PATH_PTS)
+    val cornerScale = FloatArray(MAX_PATH_PTS)
+    val bottomSoft = FloatArray(MAX_PATH_PTS)
+    val bottomSoftClassic = FloatArray(MAX_PATH_PTS)
+
+    fun ensureContour(w: Float, h: Float, round: Boolean, cornerPx: Float, count: Int, sampleOut: FloatArray) {
+        if (contourW == w && contourH == h && contourRound == round && contourCorner == cornerPx && contourCount == count) {
+            return
+        }
+        contourW = w
+        contourH = h
+        contourRound = round
+        contourCorner = cornerPx
+        contourCount = count
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        for (i in 0 until count) {
+            val u = i.toFloat() / count
+            contourPointAndNormal(u, w, h, round, cornerPx, sampleOut)
+            val px = sampleOut[0]
+            val py = sampleOut[1]
+            val nx = sampleOut[2]
+            val ny = sampleOut[3]
+            basePx[i] = px
+            basePy[i] = py
+            rawNx[i] = nx
+            rawNy[i] = ny
+
+            val dx = px - cx
+            val dy = py - cy
+            val dist = hypot(dx, dy).coerceAtLeast(1f)
+            val ux = dx / dist
+            val uy = dy / dist
+            val bx = nx * 0.45f + ux * 0.55f
+            val by = ny * 0.45f + uy * 0.55f
+            val bLen = hypot(bx, by).coerceAtLeast(0.001f)
+            val dX = bx / bLen
+            val dY = by / bLen
+            dirX[i] = dX
+            dirY[i] = dY
+
+            val cos2t = ux * ux - uy * uy
+            val mw = cos2t * cos2t
+            midWeight[i] = mw
+            cornerScale[i] = if (round) 1f else (0.70f + 0.30f * mw)
+            bottomSoft[i] = if (dY > 0.35f) 1f - ((dY - 0.35f) / 0.65f) * 0.32f else 1f
+            bottomSoftClassic[i] = if (ny > 0.35f) 1f - ((ny - 0.35f) / 0.65f) * 0.28f else 1f
+        }
+    }
+
+    // 정규화 알파 비율 기반 RadialGradient 캐시 (paint.alpha로 매 프레임 투명도 조절 -> 할당 0)
+    private val radialKeys = LongArray(4)
+    private val radialShaders = arrayOfNulls<AndroidShader>(4)
+    private val tmpColors3 = IntArray(3)
+    private val tmpStops3 = floatArrayOf(0f, 0.5f, 1f)
+
+    fun radial3(
+        slot: Int,
+        cx: Float,
+        cy: Float,
+        radius: Float,
+        c0Argb: Int,
+        stop1: Float,
+        c1Argb: Int,
+        c2Argb: Int,
+        cxBucket: Int = (cx / 6f).toInt(),
+        cyBucket: Int = (cy / 6f).toInt(),
+    ): AndroidShader {
+        val rSafe = radius.coerceAtLeast(1f)
+        val rB = (rSafe / 4f).toInt()
+        val sB = (stop1 * 100f).toInt()
+        var k = (slot.toLong() + 17L) * -7046029254386353131L
+        k = (k xor cxBucket.toLong()) * -7046029254386353131L
+        k = (k xor cyBucket.toLong()) * -7046029254386353131L
+        k = (k xor rB.toLong()) * -7046029254386353131L
+        k = (k xor sB.toLong()) * -7046029254386353131L
+        k = (k xor c0Argb.toLong()) * -7046029254386353131L
+        k = (k xor c1Argb.toLong()) * -7046029254386353131L
+        val existing = radialShaders[slot]
+        if (existing != null && radialKeys[slot] == k) return existing
+        tmpColors3[0] = c0Argb
+        tmpColors3[1] = c1Argb
+        tmpColors3[2] = c2Argb and 0x00FFFFFF
+        tmpStops3[0] = 0f
+        tmpStops3[1] = stop1
+        tmpStops3[2] = 1f
+        val created = AndroidRadialGradient(cx, cy, rSafe, tmpColors3.clone(), tmpStops3.clone(), AndroidShader.TileMode.CLAMP)
+        radialKeys[slot] = k
+        radialShaders[slot] = created
+        return created
+    }
+
+    // 4면 통짜 스펙트럼 LinearGradient 캐시 (paint.alpha로 가시성 조절)
+    private val sideKeys = LongArray(4)
+    private val sideShaders = arrayOfNulls<AndroidShader>(4)
+
+    fun bassSideGradient(
+        side: Int,
+        w: Float,
+        h: Float,
+        gradReach: Float,
+        edgeInsetPx: Float,
+        deepRgb: Int,
+        midRgb: Int,
+        brightRgb: Int,
+    ): AndroidShader {
+        var k = (side.toLong() + 31L) * -7046029254386353131L
+        k = (k xor w.toInt().toLong()) * -7046029254386353131L
+        k = (k xor h.toInt().toLong()) * -7046029254386353131L
+        k = (k xor gradReach.toInt().toLong()) * -7046029254386353131L
+        k = (k xor midRgb.toLong()) * -7046029254386353131L
+        val existing = sideShaders[side]
+        if (existing != null && sideKeys[side] == k) return existing
+        val brightC = withArgbAlpha(brightRgb, 0.94f)
+        val midC = withArgbAlpha(midRgb, 0.88f)
+        val deepC = withArgbAlpha(deepRgb, 0.82f)
+        val created = when (side) {
+            0 -> AndroidLinearGradient(0f, -gradReach, 0f, edgeInsetPx, intArrayOf(brightC, midC, deepC), null, AndroidShader.TileMode.CLAMP)
+            1 -> AndroidLinearGradient(w - edgeInsetPx, 0f, w + gradReach, 0f, intArrayOf(deepC, midC, brightC), null, AndroidShader.TileMode.CLAMP)
+            2 -> AndroidLinearGradient(0f, h - edgeInsetPx, 0f, h + gradReach, intArrayOf(deepC, midC, brightC), null, AndroidShader.TileMode.CLAMP)
+            else -> AndroidLinearGradient(-gradReach, 0f, edgeInsetPx, 0f, intArrayOf(brightC, midC, deepC), null, AndroidShader.TileMode.CLAMP)
+        }
+        sideKeys[side] = k
+        sideShaders[side] = created
+        return created
+    }
+}
 
 // ---------------------------------------------------------------------------- 앨범 아트 3색 오로라 팔레트
 
@@ -182,6 +398,8 @@ internal class WarpStar(
  */
 internal class ReactiveVisualizerState {
     val frameTick = mutableLongStateOf(0L)
+    val presenceState = mutableFloatStateOf(0f)
+    val drawCache = ReactiveDrawCache()
     val frame = ReactiveAudioFrame(ReactiveAudioEngine.BAND_COUNT)
 
     /** 0f(완전 정지) ~ 1f(활성). 일시정지/재개 시 부드러운 페이드 전환 담당. */
@@ -302,8 +520,6 @@ internal class ReactiveVisualizerState {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) MelodyAuroraClassicShader() else null
     val bassShader: BassPulseBackdropShader? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) BassPulseBackdropShader() else null
-    val chromaEffect: BassChromaEffect? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) BassChromaEffect() else null
 
     /** Smoothstep easing 적용된 최종 가시 계수 (0f..1f). */
     fun smoothPresence(): Float {
@@ -326,6 +542,7 @@ internal class ReactiveVisualizerState {
     fun resetToRest() {
         frame.clear()
         presence = 0f
+        presenceState.floatValue = 0f
         sceneBlend = 0f
         climaxFusion = 0f
         autoKickDensity = 0f
@@ -467,6 +684,12 @@ internal class ReactiveVisualizerState {
         }
 
         prevBass = bass
+        if (abs(pEase - presenceState.floatValue) > 0.005f ||
+            (pEase == 0f && presenceState.floatValue != 0f) ||
+            (pEase == 1f && presenceState.floatValue != 1f)
+        ) {
+            presenceState.floatValue = pEase
+        }
         frameTick.longValue++
     }
 
@@ -712,11 +935,10 @@ internal fun rememberReactiveVisualizer(
         onDispose { }
     }
 
-    DisposableEffect(audioActive) {
+    DisposableEffect(audioActive, view) {
         if (audioActive && Build.VERSION.SDK_INT >= 35) {
-            val before = view.requestedFrameRate
-            view.requestedFrameRate = 120f
-            onDispose { view.requestedFrameRate = before }
+            FrameRate120Gate.acquire(view)
+            onDispose { FrameRate120Gate.release(view) }
         } else {
             onDispose { }
         }
@@ -903,12 +1125,44 @@ internal fun ReactiveBackdropLayer(
             VisualizerStyle.AUTO -> {
                 val b = state.smoothSceneBlend()
                 val f = state.smoothClimaxFusion()
-                // 클라이맥스 융합 시: 화려한 멜로디 오로라 커튼을 유지하면서 우주 워프 빛 파티클 + 은은한 베이스 엣지가 동시 폭발
+                // 클라이맥스 융합 시: 단일 AGSL 패스에 베이스 네온 림을 통합해 풀스크린 셰이더 중복 패스 제거
                 val mVis = vis * maxOf(1f - b, f * 0.86f)
                 val bStarVis = vis * maxOf(b, f)
                 val bNebulaWeight = if (f > 0.01f) (b * (1f - f * 0.70f) + f * 0.28f).coerceIn(0f, 1f) else 1f
-                if (mVis > 0.008f) drawMelodyBackdrop(state, albumColors, accent, mVis, glassOptics, crystalBoost)
-                if (bStarVis > 0.008f) drawBassBackdrop(state, accent, coverCenterYFraction, bStarVis, nebulaWeight = bNebulaWeight, glassOptics = glassOptics, crystalBoost = crystalBoost)
+                val fusedBassMix = if (bStarVis > 0.008f) (bStarVis * bNebulaWeight).coerceIn(0f, 1f) else 0f
+                if (mVis > 0.008f) {
+                    drawMelodyBackdrop(
+                        state = state,
+                        albumColors = albumColors,
+                        accent = accent,
+                        vis = mVis,
+                        glassOptics = glassOptics,
+                        crystalBoost = crystalBoost,
+                        bassMix = fusedBassMix,
+                        bassPulse = state.bassBackdropPulse,
+                    )
+                    if (bStarVis > 0.008f) {
+                        drawBassBackdrop(
+                            state = state,
+                            accent = accent,
+                            coverCenterYFraction = coverCenterYFraction,
+                            vis = bStarVis,
+                            nebulaWeight = 0f,
+                            glassOptics = glassOptics,
+                            crystalBoost = crystalBoost,
+                        )
+                    }
+                } else if (bStarVis > 0.008f) {
+                    drawBassBackdrop(
+                        state = state,
+                        accent = accent,
+                        coverCenterYFraction = coverCenterYFraction,
+                        vis = bStarVis,
+                        nebulaWeight = bNebulaWeight,
+                        glassOptics = glassOptics,
+                        crystalBoost = crystalBoost,
+                    )
+                }
             }
             VisualizerStyle.OFF -> {}
         }
@@ -922,15 +1176,21 @@ private fun DrawScope.drawMelodyBackdrop(
     vis: Float,
     glassOptics: Float = 0f,
     crystalBoost: Float = 0f,
+    bassMix: Float = 0f,
+    bassPulse: Float = 0f,
 ) {
     if (state.melodyClassicBuild42) {
-        drawMelodyBackdropBuild42(state, albumColors, accent, vis, glassOptics, crystalBoost)
+        drawMelodyBackdropBuild42(state, albumColors, accent, vis, glassOptics, crystalBoost, bassMix, bassPulse)
         return
     }
     val rms = state.melodyHaloRms
     val bass = state.melodyBreath
     val midHigh = state.melodyShimmer
     val t = state.auroraTimeSec
+    val cache = state.drawCache
+    val nc = drawContext.canvas.nativeCanvas
+    val fillP = cache.screenFillPaint
+    val strokeP = cache.screenStrokePaint
 
     val shader = state.melodyShader
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null) {
@@ -949,127 +1209,116 @@ private fun DrawScope.drawMelodyBackdrop(
                 alpha = vis,
                 glassOptics = glassOptics,
                 crystal = crystalBoost,
+                bassMix = bassMix,
+                bassPulse = bassPulse,
             ),
         )
     } else {
-        // API 26~32 폴백: 한층 화려하고 풍성한 4블롭 실크 오로라 + 프리즘 4면 가장자리 글로우
-        val minSide = min(size.width, size.height)
+        // API 26~32 폴백: 제로-할당 네이티브 캐시 방사형 블롭 + 4면 가장자리 글로우
+        val w = size.width
+        val h = size.height
+        val minSide = min(w, h)
         val spread = 1.06f + rms * 0.22f
         val baseAlpha = (0.32f + rms * 0.18f + bass * 0.06f) * vis
 
-        val cx0 = size.width * (0.40f + sin(t * 0.25f) * 0.28f)
-        val cy0 = size.height * (0.20f + cos(t * 0.18f) * 0.12f)
+        val c0Rgb = albumColors.c0.toArgb()
+        val c1Rgb = albumColors.c1.toArgb()
+        val c2Rgb = albumColors.c2.toArgb()
+        val accRgb = accent.toArgb()
+
+        val cx0 = w * (0.40f + sin(t * 0.25f) * 0.28f)
+        val cy0 = h * (0.20f + cos(t * 0.18f) * 0.12f)
         val r0 = minSide * 0.88f * spread
-        drawCircle(
-            Brush.radialGradient(listOf(albumColors.c0.copy(alpha = baseAlpha), Color.Transparent), Offset(cx0, cy0), r0),
-            radius = r0,
-            center = Offset(cx0, cy0),
-            blendMode = BlendMode.Screen,
-        )
+        fillP.shader = cache.radial3(0, cx0, cy0, r0, withArgbAlpha(c0Rgb, 1f), 0.55f, withArgbAlpha(c0Rgb, 0.42f), c0Rgb)
+        fillP.alpha = (baseAlpha * 255f).roundToInt().coerceIn(0, 255)
+        nc.drawCircle(cx0, cy0, r0, fillP)
 
-        val cx1 = size.width * (0.62f + cos(t * 0.20f + 1.8f) * 0.30f)
-        val cy1 = size.height * (0.50f + sin(t * 0.16f + 1.1f) * 0.16f)
+        val cx1 = w * (0.62f + cos(t * 0.20f + 1.8f) * 0.30f)
+        val cy1 = h * (0.50f + sin(t * 0.16f + 1.1f) * 0.16f)
         val r1 = minSide * 0.86f * spread
-        drawCircle(
-            Brush.radialGradient(listOf(albumColors.c1.copy(alpha = baseAlpha * 0.94f), Color.Transparent), Offset(cx1, cy1), r1),
-            radius = r1,
-            center = Offset(cx1, cy1),
-            blendMode = BlendMode.Screen,
-        )
+        fillP.shader = cache.radial3(1, cx1, cy1, r1, withArgbAlpha(c1Rgb, 1f), 0.55f, withArgbAlpha(c1Rgb, 0.42f), c1Rgb)
+        fillP.alpha = (baseAlpha * 0.94f * 255f).roundToInt().coerceIn(0, 255)
+        nc.drawCircle(cx1, cy1, r1, fillP)
 
-        val cx2 = size.width * (0.46f + sin(t * 0.17f + 4.1f) * 0.30f)
-        val cy2 = size.height * (0.84f + cos(t * 0.20f + 2.4f) * 0.12f)
+        val cx2 = w * (0.46f + sin(t * 0.17f + 4.1f) * 0.30f)
+        val cy2 = h * (0.84f + cos(t * 0.20f + 2.4f) * 0.12f)
         val r2 = minSide * 0.90f * spread
-        drawCircle(
-            Brush.radialGradient(listOf(albumColors.c2.copy(alpha = baseAlpha * 0.90f), Color.Transparent), Offset(cx2, cy2), r2),
-            radius = r2,
-            center = Offset(cx2, cy2),
-            blendMode = BlendMode.Screen,
-        )
+        fillP.shader = cache.radial3(2, cx2, cy2, r2, withArgbAlpha(c2Rgb, 1f), 0.55f, withArgbAlpha(c2Rgb, 0.42f), c2Rgb)
+        fillP.alpha = (baseAlpha * 0.90f * 255f).roundToInt().coerceIn(0, 255)
+        nc.drawCircle(cx2, cy2, r2, fillP)
 
-        val cx3 = size.width * (0.52f + cos(t * 0.15f + 0.7f) * 0.24f)
-        val cy3 = size.height * (0.36f + sin(t * 0.21f + 3.2f) * 0.18f)
+        val cx3 = w * (0.52f + cos(t * 0.15f + 0.7f) * 0.24f)
+        val cy3 = h * (0.36f + sin(t * 0.21f + 3.2f) * 0.18f)
         val r3 = minSide * 0.72f * (1f + midHigh * 0.18f)
-        drawCircle(
-            Brush.radialGradient(listOf(accent.copy(alpha = (0.22f + rms * 0.14f + midHigh * 0.10f) * vis), Color.Transparent), Offset(cx3, cy3), r3),
-            radius = r3,
-            center = Offset(cx3, cy3),
-            blendMode = BlendMode.Screen,
-        )
+        fillP.shader = cache.radial3(3, cx3, cy3, r3, withArgbAlpha(accRgb, 1f), 0.55f, withArgbAlpha(accRgb, 0.42f), accRgb)
+        fillP.alpha = ((0.22f + rms * 0.14f + midHigh * 0.10f) * vis * 255f).roundToInt().coerceIn(0, 255)
+        nc.drawCircle(cx3, cy3, r3, fillP)
 
-        drawSoftEdgeFrameGlow(accent, (0.22f + rms * 0.12f + midHigh * 0.06f) * vis)
-        if (glassOptics > 0.05f) {
-            drawRect(
-                Brush.verticalGradient(
-                    0.0f to Color.White.copy(alpha = (0.042f * glassOptics * vis).coerceIn(0f, 0.07f)),
-                    0.26f to Color.Transparent,
-                ),
-                blendMode = BlendMode.Screen,
-            )
-        }
+        fillP.shader = null
+        fillP.alpha = 255
+
+        val edgeAlpha = (0.22f + rms * 0.12f + midHigh * 0.06f + bassMix * (0.14f + bassPulse * 0.14f)) * vis
+        drawSoftEdgeFrameGlow(accent, edgeAlpha)
     }
 
-    // 화려하고 깊이감 있는 28개 보케 오브 + 반짝이는 별빛 모트 (상단~최하단 전체 유영)
+    // 분위기 자동 이펙트가 활성일 때는 보케 밀도·강도를 부드럽게 낮춰 GPU 필레이트 확보
+    val moodPresence = com.prism.music.custom.CustomMoodEffects.activeVisualPresence.coerceIn(0f, 1f)
+    val bokehMoodScale = 1f - moodPresence * 0.45f
+    if (bokehMoodScale <= 0.05f) return
+
     val minSide = min(size.width, size.height)
+    val accRgb = accent.toArgb()
+    val whiteMixAccRgb = ColorUtils.blendARGB(accRgb, android.graphics.Color.WHITE, 0.38f)
+    val sparkCoreRgb = ColorUtils.blendARGB(accRgb, android.graphics.Color.WHITE, 0.55f)
+    val c0Rgb = albumColors.c0.toArgb()
+    val c1Rgb = albumColors.c1.toArgb()
+    val strokeW = 1.dp.toPx()
+
+    fillP.shader = null
+    strokeP.shader = null
+    strokeP.strokeWidth = strokeW
+
     for (p in state.bokeh) {
         val twinkle = 0.48f + 0.52f * sin(t * (if (p.isSpark) 2.6f else 1.35f) + p.phase)
         val px = (p.x + sin(t * 0.34f + p.phase) * p.driftX) * size.width
         val py = p.y * size.height
-        val col = when (p.colorSlot) {
-            0 -> accent
-            1 -> lerp(accent, Color.White, 0.38f)
-            2 -> albumColors.c0
-            else -> albumColors.c1
+        val colRgb = when (p.colorSlot) {
+            0 -> accRgb
+            1 -> whiteMixAccRgb
+            2 -> c0Rgb
+            else -> c1Rgb
         }
 
         if (p.isSpark) {
-            // 멜로디 반짝임 모트 (보컬/심벌 midHighEnergy에 반응해 별처럼 영롱하게 빛남)
-            val sparkAlpha = (0.14f + 0.22f * midHigh + 0.14f * rms) * twinkle * p.depth * vis
+            val sparkAlpha = (0.14f + 0.22f * midHigh + 0.14f * rms) * twinkle * p.depth * vis * bokehMoodScale
             if (sparkAlpha <= 0.015f) continue
             val r = minSide * p.radiusFrac * (0.9f + 0.5f * midHigh)
-            drawCircle(
-                Brush.radialGradient(listOf(col.copy(alpha = sparkAlpha * 0.55f), Color.Transparent), Offset(px, py), r * 3.4f),
-                radius = r * 3.4f,
-                center = Offset(px, py),
-                blendMode = BlendMode.Screen,
-            )
-            drawCircle(
-                color = lerp(col, Color.White, 0.55f).copy(alpha = (sparkAlpha * 1.15f).coerceAtMost(0.75f)),
-                radius = r,
-                center = Offset(px, py),
-                blendMode = BlendMode.Screen,
-            )
+            fillP.color = withArgbAlpha(colRgb, sparkAlpha * 0.24f)
+            nc.drawCircle(px, py, r * 3.1f, fillP)
+            fillP.color = withArgbAlpha(colRgb, sparkAlpha * 0.52f)
+            nc.drawCircle(px, py, r * 1.85f, fillP)
+            fillP.color = withArgbAlpha(sparkCoreRgb, (sparkAlpha * 1.15f).coerceAtMost(0.75f))
+            nc.drawCircle(px, py, r, fillP)
         } else {
-            // 유리빛 보케 오브 (입체감 있는 부드러운 내부 글로우 + 전경 오브 미세 링)
-            val orbAlpha = (0.09f + 0.13f * rms + 0.09f * midHigh) * twinkle * p.depth * vis
+            val orbAlpha = (0.09f + 0.13f * rms + 0.09f * midHigh) * twinkle * p.depth * vis * bokehMoodScale
             if (orbAlpha <= 0.01f) continue
             val rad = minSide * p.radiusFrac * (0.95f + 0.34f * rms)
-            drawCircle(
-                Brush.radialGradient(
-                    0.0f to col.copy(alpha = orbAlpha * 0.85f),
-                    0.62f to col.copy(alpha = orbAlpha * 0.38f),
-                    1.0f to Color.Transparent,
-                    center = Offset(px, py),
-                    radius = rad * 2.1f,
-                ),
-                radius = rad * 2.1f,
-                center = Offset(px, py),
-                blendMode = BlendMode.Screen,
-            )
+            fillP.shader = null
+            fillP.color = withArgbAlpha(colRgb, orbAlpha * 0.28f)
+            nc.drawCircle(px, py, rad * 1.95f, fillP)
+            fillP.color = withArgbAlpha(colRgb, orbAlpha * 0.65f)
+            nc.drawCircle(px, py, rad * 1.15f, fillP)
             if (p.depth > 0.72f) {
-                drawCircle(
-                    color = lerp(col, Color.White, 0.30f).copy(alpha = orbAlpha * 0.45f),
-                    radius = rad * 1.15f,
-                    center = Offset(px, py),
-                    style = Stroke(width = 1.dp.toPx()),
-                    blendMode = BlendMode.Screen,
-                )
+                strokeP.color = withArgbAlpha(ColorUtils.blendARGB(colRgb, android.graphics.Color.WHITE, 0.30f), orbAlpha * 0.45f)
+                nc.drawCircle(px, py, rad * 1.15f, strokeP)
             }
         }
     }
+    fillP.alpha = 255
+    strokeP.alpha = 255
 }
 
-/** 빌드 42(클래식) 멜로디 배경: 간결하고 차분한 오로라 + 18개 은은한 보케 입자. */
+/** 빌드 42(클래식) 멜로디 배경: 간결하고 차분한 오로라 + 18개 은은한 보케 입자 (제로 할당). */
 private fun DrawScope.drawMelodyBackdropBuild42(
     state: ReactiveVisualizerState,
     albumColors: AlbumThreeColors,
@@ -1077,11 +1326,16 @@ private fun DrawScope.drawMelodyBackdropBuild42(
     vis: Float,
     glassOptics: Float = 0f,
     crystalBoost: Float = 0f,
+    bassMix: Float = 0f,
+    bassPulse: Float = 0f,
 ) {
     val rms = state.melodyHaloRms
     val bass = state.melodyBreath
     val midHigh = state.melodyShimmer
     val t = state.auroraTimeSec
+    val cache = state.drawCache
+    val nc = drawContext.canvas.nativeCanvas
+    val fillP = cache.screenFillPaint
 
     val shader = state.melodyClassicShader
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null) {
@@ -1100,73 +1354,77 @@ private fun DrawScope.drawMelodyBackdropBuild42(
                 alpha = vis,
                 glassOptics = glassOptics,
                 crystal = crystalBoost,
+                bassMix = bassMix,
+                bassPulse = bassPulse,
             ),
         )
     } else {
-        val minSide = min(size.width, size.height)
+        val w = size.width
+        val h = size.height
+        val minSide = min(w, h)
         val spread = 1.06f + rms * 0.16f
         val baseAlpha = (0.22f + rms * 0.10f + bass * 0.03f) * vis
+        val c0Rgb = albumColors.c0.toArgb()
+        val c1Rgb = albumColors.c1.toArgb()
+        val c2Rgb = albumColors.c2.toArgb()
 
-        val cx0 = size.width * (0.42f + sin(t * 0.22f) * 0.26f)
-        val cy0 = size.height * (0.22f + cos(t * 0.16f) * 0.12f)
+        val cx0 = w * (0.42f + sin(t * 0.22f) * 0.26f)
+        val cy0 = h * (0.22f + cos(t * 0.16f) * 0.12f)
         val r0 = minSide * 0.85f * spread
-        drawCircle(
-            Brush.radialGradient(listOf(albumColors.c0.copy(alpha = baseAlpha), Color.Transparent), Offset(cx0, cy0), r0),
-            radius = r0,
-            center = Offset(cx0, cy0),
-            blendMode = BlendMode.Screen,
-        )
+        fillP.shader = cache.radial3(0, cx0, cy0, r0, withArgbAlpha(c0Rgb, 1f), 0.55f, withArgbAlpha(c0Rgb, 0.40f), c0Rgb)
+        fillP.alpha = (baseAlpha * 255f).roundToInt().coerceIn(0, 255)
+        nc.drawCircle(cx0, cy0, r0, fillP)
 
-        val cx1 = size.width * (0.58f + cos(t * 0.18f + 1.8f) * 0.28f)
-        val cy1 = size.height * (0.52f + sin(t * 0.14f + 1.1f) * 0.15f)
+        val cx1 = w * (0.58f + cos(t * 0.18f + 1.8f) * 0.28f)
+        val cy1 = h * (0.52f + sin(t * 0.14f + 1.1f) * 0.15f)
         val r1 = minSide * 0.82f * spread
-        drawCircle(
-            Brush.radialGradient(listOf(albumColors.c1.copy(alpha = baseAlpha * 0.92f), Color.Transparent), Offset(cx1, cy1), r1),
-            radius = r1,
-            center = Offset(cx1, cy1),
-            blendMode = BlendMode.Screen,
-        )
+        fillP.shader = cache.radial3(1, cx1, cy1, r1, withArgbAlpha(c1Rgb, 1f), 0.55f, withArgbAlpha(c1Rgb, 0.40f), c1Rgb)
+        fillP.alpha = (baseAlpha * 0.92f * 255f).roundToInt().coerceIn(0, 255)
+        nc.drawCircle(cx1, cy1, r1, fillP)
 
-        val cx2 = size.width * (0.48f + sin(t * 0.15f + 4.1f) * 0.28f)
-        val cy2 = size.height * (0.84f + cos(t * 0.18f + 2.4f) * 0.10f)
+        val cx2 = w * (0.48f + sin(t * 0.15f + 4.1f) * 0.28f)
+        val cy2 = h * (0.84f + cos(t * 0.18f + 2.4f) * 0.10f)
         val r2 = minSide * 0.88f * spread
-        drawCircle(
-            Brush.radialGradient(listOf(albumColors.c2.copy(alpha = baseAlpha * 0.88f), Color.Transparent), Offset(cx2, cy2), r2),
-            radius = r2,
-            center = Offset(cx2, cy2),
-            blendMode = BlendMode.Screen,
-        )
+        fillP.shader = cache.radial3(2, cx2, cy2, r2, withArgbAlpha(c2Rgb, 1f), 0.55f, withArgbAlpha(c2Rgb, 0.40f), c2Rgb)
+        fillP.alpha = (baseAlpha * 0.88f * 255f).roundToInt().coerceIn(0, 255)
+        nc.drawCircle(cx2, cy2, r2, fillP)
 
-        drawSoftEdgeFrameGlow(accent, (0.14f + rms * 0.08f) * vis)
+        fillP.shader = null
+        fillP.alpha = 255
+
+        drawSoftEdgeFrameGlow(accent, (0.14f + rms * 0.08f + bassMix * (0.12f + bassPulse * 0.12f)) * vis)
     }
 
+    val moodPresence = com.prism.music.custom.CustomMoodEffects.activeVisualPresence.coerceIn(0f, 1f)
+    val bokehMoodScale = 1f - moodPresence * 0.45f
+    if (bokehMoodScale <= 0.05f) return
+
     val minSide = min(size.width, size.height)
+    val accRgb = accent.toArgb()
+    val whiteMixRgb = ColorUtils.blendARGB(accRgb, android.graphics.Color.WHITE, 0.28f)
+    val c0Rgb = albumColors.c0.toArgb()
+    val c1Rgb = albumColors.c1.toArgb()
+    fillP.shader = null
+
     for (p in state.classicBokeh) {
         val twinkle = 0.55f + 0.45f * sin(t * 1.25f + p.phase)
-        val alpha = (0.055f + 0.085f * rms + 0.085f * midHigh) * twinkle * p.depth * vis
+        val alpha = (0.055f + 0.085f * rms + 0.085f * midHigh) * twinkle * p.depth * vis * bokehMoodScale
         if (alpha <= 0.008f) continue
         val px = (p.x + sin(t * 0.30f + p.phase) * p.driftX) * size.width
         val py = p.y * size.height
         val rad = minSide * p.radiusFrac * (0.95f + 0.28f * rms)
-        val col = when (p.colorSlot) {
-            0 -> accent
-            1 -> lerp(accent, Color.White, 0.28f)
-            2 -> albumColors.c0
-            else -> albumColors.c1
+        val colRgb = when (p.colorSlot) {
+            0 -> accRgb
+            1 -> whiteMixRgb
+            2 -> c0Rgb
+            else -> c1Rgb
         }
-        drawCircle(
-            Brush.radialGradient(
-                0.0f to col.copy(alpha = alpha * 0.95f),
-                0.55f to col.copy(alpha = alpha * 0.35f),
-                1.0f to Color.Transparent,
-                center = Offset(px, py),
-                radius = rad * 2.4f,
-            ),
-            radius = rad * 2.4f,
-            center = Offset(px, py),
-            blendMode = BlendMode.Screen,
-        )
+        fillP.color = withArgbAlpha(colRgb, alpha * 0.32f)
+        nc.drawCircle(px, py, rad * 2.15f, fillP)
+        fillP.color = withArgbAlpha(colRgb, alpha * 0.72f)
+        nc.drawCircle(px, py, rad * 1.15f, fillP)
     }
+    fillP.alpha = 255
 }
 
 private fun DrawScope.drawBassBackdrop(
@@ -1183,6 +1441,10 @@ private fun DrawScope.drawBassBackdrop(
     val rms = state.bassRmsSmooth
     val t = state.auroraTimeSec
     val nebVis = (vis * nebulaWeight).coerceIn(0f, 1f)
+    val cache = state.drawCache
+    val nc = drawContext.canvas.nativeCanvas
+    val fillP = cache.screenFillPaint
+    val strokeP = cache.screenStrokePaint
 
     // 1. 한층 화사하고 균형 잡힌 4면 가장자리 + 우주 성운(Nebula) 강조색 발광
     if (nebVis > 0.01f) {
@@ -1207,18 +1469,14 @@ private fun DrawScope.drawBassBackdrop(
             drawSoftEdgeFrameGlow(accent, (0.28f + rms * 0.10f + bass * 0.18f) * nebVis)
             val minSide = min(size.width, size.height)
             val nebulaR = minSide * 0.98f
-            val nebulaCenter = Offset(size.width * 0.5f, size.height * 0.50f)
-            drawCircle(
-                Brush.radialGradient(
-                    0.0f to accent.copy(alpha = (0.16f + bass * 0.18f + rms * 0.08f) * nebVis),
-                    1.0f to Color.Transparent,
-                    center = nebulaCenter,
-                    radius = nebulaR,
-                ),
-                radius = nebulaR,
-                center = nebulaCenter,
-                blendMode = BlendMode.Screen,
-            )
+            val nCx = size.width * 0.5f
+            val nCy = size.height * 0.50f
+            val accRgb = accent.toArgb()
+            fillP.shader = cache.radial3(0, nCx, nCy, nebulaR, withArgbAlpha(accRgb, 1f), 0.50f, withArgbAlpha(accRgb, 0.35f), accRgb, cxBucket = 1, cyBucket = 1)
+            fillP.alpha = ((0.16f + bass * 0.18f + rms * 0.08f) * nebVis * 255f).roundToInt().coerceIn(0, 255)
+            nc.drawCircle(nCx, nCy, nebulaR, fillP)
+            fillP.shader = null
+            fillP.alpha = 255
         }
     }
 
@@ -1231,8 +1489,14 @@ private fun DrawScope.drawBassBackdrop(
     val originY = size.height * coverCenterYFraction
     val maxReach = hypot(size.width, size.height) * 0.72f
     val speedMul = state.bassStarSpeedMultiplier.coerceIn(0.25f, 3.0f)
-    // 느린 속도에서는 은은한 별빛 점으로, 빠른 속도에서는 날렵한 워프 꼬리로 자연스럽게 전환
     val streakBoost = (0.55f + state.bassBounce * 1.45f) * speedMul.pow(0.75f)
+    val accRgb = accent.toArgb()
+    val glowColRgb = ColorUtils.blendARGB(android.graphics.Color.WHITE, accRgb, 0.38f)
+    val headGlowRgb = ColorUtils.blendARGB(android.graphics.Color.WHITE, accRgb, 0.25f)
+    val dPx = density
+
+    fillP.shader = null
+    strokeP.shader = null
 
     for (star in state.warpStars) {
         val z = star.z
@@ -1260,54 +1524,35 @@ private fun DrawScope.drawBassBackdrop(
             .coerceIn(0f, 0.84f)
         if (alpha <= 0.015f) continue
 
-        val headRadius = ((0.75f + depthBoost * 1.45f) * star.sizeScale).dp.toPx()
+        val headRadius = ((0.75f + depthBoost * 1.45f) * star.sizeScale) * dPx
         val dx = nx - px
         val dy = ny - py
         val streakLenSq = dx * dx + dy * dy
 
-        // 날렵한 테이퍼드 워프 꼬리 (투명 -> 흰색 그라데이션으로 매끄럽게 이어짐)
+        // 제로-할당 2-세그먼트 테이퍼드 워프 꼬리
         if (streakLenSq > 2.2f) {
-            val tailBrush = Brush.linearGradient(
-                colors = listOf(Color.Transparent, Color.White.copy(alpha = alpha * 0.80f)),
-                start = Offset(px, py),
-                end = Offset(nx, ny),
-            )
-            val glowBrush = Brush.linearGradient(
-                colors = listOf(Color.Transparent, lerp(Color.White, accent, 0.38f).copy(alpha = alpha * 0.30f)),
-                start = Offset(px, py),
-                end = Offset(nx, ny),
-            )
-            drawLine(
-                brush = glowBrush,
-                start = Offset(px, py),
-                end = Offset(nx, ny),
-                strokeWidth = headRadius * 2.2f,
-                cap = StrokeCap.Round,
-                blendMode = BlendMode.Screen,
-            )
-            drawLine(
-                brush = tailBrush,
-                start = Offset(px, py),
-                end = Offset(nx, ny),
-                strokeWidth = headRadius * 0.95f,
-                cap = StrokeCap.Round,
-                blendMode = BlendMode.Screen,
-            )
+            val mx = px + dx * 0.45f
+            val my = py + dy * 0.45f
+            strokeP.strokeWidth = headRadius * 2.1f
+            strokeP.color = withArgbAlpha(glowColRgb, alpha * 0.26f)
+            nc.drawLine(mx, my, nx, ny, strokeP)
+
+            strokeP.strokeWidth = headRadius * 0.95f
+            strokeP.color = withArgbAlpha(android.graphics.Color.WHITE, alpha * 0.72f)
+            nc.drawLine(mx, my, nx, ny, strokeP)
+
+            strokeP.strokeWidth = headRadius * 0.55f
+            strokeP.color = withArgbAlpha(android.graphics.Color.WHITE, alpha * 0.24f)
+            nc.drawLine(px, py, mx, my, strokeP)
         }
 
-        drawCircle(
-            color = lerp(Color.White, accent, 0.25f).copy(alpha = alpha * 0.28f),
-            radius = headRadius * 2.4f,
-            center = Offset(nx, ny),
-            blendMode = BlendMode.Screen,
-        )
-        drawCircle(
-            color = Color.White.copy(alpha = (alpha * 0.94f).coerceAtMost(0.86f)),
-            radius = headRadius,
-            center = Offset(nx, ny),
-            blendMode = BlendMode.Screen,
-        )
+        fillP.color = withArgbAlpha(headGlowRgb, alpha * 0.28f)
+        nc.drawCircle(nx, ny, headRadius * 2.4f, fillP)
+        fillP.color = withArgbAlpha(android.graphics.Color.WHITE, (alpha * 0.94f).coerceAtMost(0.86f))
+        nc.drawCircle(nx, ny, headRadius, fillP)
     }
+    fillP.alpha = 255
+    strokeP.alpha = 255
 }
 
 private fun DrawScope.drawSoftEdgeFrameGlow(accent: Color, alpha: Float) {
@@ -1343,19 +1588,19 @@ internal fun ReactiveControlLegibilityScrim(
     Box(
         modifier
             .fillMaxSize()
-            .drawBehind {
-                @Suppress("UNUSED_VARIABLE")
-                val tick = state.frameTick.longValue
-                val vis = (visibility().coerceIn(0f, 1f) * state.smoothPresence()).coerceIn(0f, 1f)
-                if (vis <= 0.01f) return@drawBehind
-                drawRect(
-                    Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.60f to Color.Transparent,
-                        0.82f to Color.Black.copy(alpha = 0.09f * vis),
-                        1.0f to Color.Black.copy(alpha = 0.16f * vis),
-                    ),
+            .graphicsLayer {
+                alpha = (visibility().coerceIn(0f, 1f) * state.presenceState.floatValue).coerceIn(0f, 1f)
+            }
+            .drawWithCache {
+                val scrimBrush = Brush.verticalGradient(
+                    0.0f to Color.Transparent,
+                    0.60f to Color.Transparent,
+                    0.82f to Color.Black.copy(alpha = 0.09f),
+                    1.0f to Color.Black.copy(alpha = 0.16f),
                 )
+                onDrawBehind {
+                    drawRect(scrimBrush)
+                }
             },
     )
 }
@@ -1426,19 +1671,34 @@ internal fun Modifier.reactiveCoverChroma(
     state: ReactiveVisualizerState?,
     style: VisualizerStyle,
     visibility: () -> Float,
-): Modifier = if (state == null || (style != VisualizerStyle.BASS && style != VisualizerStyle.AUTO) || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+): Modifier = if (state == null || (style != VisualizerStyle.BASS && style != VisualizerStyle.AUTO)) {
     this
 } else {
-    this.graphicsLayer {
+    this.drawWithContent {
+        drawContent()
         @Suppress("UNUSED_VARIABLE")
         val tick = state.frameTick.longValue
         val sceneMul = if (style == VisualizerStyle.AUTO) maxOf(state.smoothSceneBlend(), state.smoothClimaxFusion()) else 1f
         val pVis = visibility().coerceIn(0f, 1f) * state.smoothPresence() * sceneMul
-        val chroma = state.chromaEffect
-        renderEffect = if (pVis > 0.02f && chroma != null && state.kickImpulse > 0.008f && state.chromaPx > 0.08f) {
-            chroma.renderEffectOrNull(size.width, size.height, state.chromaPx * pVis)
-        } else {
-            null
+        if (pVis > 0.02f && state.kickImpulse > 0.02f && state.chromaPx > 0.08f) {
+            val shiftPx = (state.chromaPx * pVis * 1.35f).coerceIn(0.4f, 4.0f)
+            val alpha = (state.kickImpulse * 0.34f * pVis).coerceIn(0f, 0.34f)
+            if (alpha > 0.01f) {
+                val w = size.width
+                val h = size.height
+                val corner = min(w, h) * 0.08f
+                val paint = state.drawCache.screenStrokePaint
+                val rect = state.drawCache.tempRect
+                paint.shader = null
+                paint.strokeWidth = 2.0.dp.toPx()
+                paint.color = android.graphics.Color.argb((alpha * 255f).roundToInt().coerceIn(0, 255), 0x67, 0xE8, 0xF9)
+                rect.set(shiftPx, 0f, w + shiftPx, h)
+                drawContext.canvas.nativeCanvas.drawRoundRect(rect, corner, corner, paint)
+                paint.color = android.graphics.Color.argb((alpha * 255f).roundToInt().coerceIn(0, 255), 0xFB, 0x71, 0x85)
+                rect.set(-shiftPx, 0f, w - shiftPx, h)
+                drawContext.canvas.nativeCanvas.drawRoundRect(rect, corner, corner, paint)
+                paint.alpha = 255
+            }
         }
     }
 }
@@ -1458,9 +1718,6 @@ internal fun ReactiveCoverAura(
     visibility: () -> Float,
     modifier: Modifier = Modifier,
 ) {
-    val wavePath = remember { Path() }
-    val fillPath = remember { Path() }
-    val echoPath = remember { Path() }
     val ptX = remember { FloatArray(MAX_PATH_PTS) }
     val ptY = remember { FloatArray(MAX_PATH_PTS) }
     val sampleOut = remember { FloatArray(4) }
@@ -1483,7 +1740,6 @@ internal fun ReactiveCoverAura(
                 cornerPx = cornerPx,
                 safeReach = safeMelodyReach,
                 vis = vis,
-                silkPath = wavePath,
                 ptX = ptX,
                 ptY = ptY,
                 sampleOut = sampleOut,
@@ -1496,9 +1752,6 @@ internal fun ReactiveCoverAura(
                 cornerPx = cornerPx,
                 safeReach = safeBassReach,
                 vis = vis,
-                crestPath = wavePath,
-                fillPath = fillPath,
-                echoPath = echoPath,
                 ptX = ptX,
                 ptY = ptY,
                 glassOptics = glassOptics,
@@ -1506,7 +1759,6 @@ internal fun ReactiveCoverAura(
             VisualizerStyle.AUTO -> {
                 val b = state.smoothSceneBlend()
                 val f = state.smoothClimaxFusion()
-                // 클라이맥스 융합 구간: 외곽에 멜로디 실크 웨이브가 더 넓게 넘실거리고, 안쪽엔 베이스 통짜 스펙트럼이 동시에 터짐!
                 val mVis = vis * maxOf(1f - b, f * 0.94f)
                 val bVis = vis * maxOf(b, f)
                 val fusedMelodyReach = safeMelodyReach * (1f + f * 0.14f)
@@ -1519,7 +1771,6 @@ internal fun ReactiveCoverAura(
                         cornerPx = cornerPx,
                         safeReach = fusedMelodyReach,
                         vis = mVis,
-                        silkPath = wavePath,
                         ptX = ptX,
                         ptY = ptY,
                         sampleOut = sampleOut,
@@ -1534,32 +1785,29 @@ internal fun ReactiveCoverAura(
                         cornerPx = cornerPx,
                         safeReach = safeBassReach,
                         vis = bVis,
-                        crestPath = wavePath,
-                        fillPath = fillPath,
-                        echoPath = echoPath,
                         ptX = ptX,
                         ptY = ptY,
                         glassOptics = glassOptics,
                     )
                 }
-                // 클라이맥스 융합 시 표지 뒤쪽 은은한 듀얼 컬러 블룸
+                // 클라이맥스 융합 시 표지 뒤쪽 은은한 듀얼 컬러 블룸 (캐시된 Shader 사용 -> 할당 0)
                 if (f > 0.02f) {
                     val cx = size.width * 0.5f
                     val cy = size.height * 0.5f
                     val burstR = min(size.width, size.height) * 0.58f + safeBassReach * (1.25f + state.bassBounce * 0.65f)
                     val burstA = ((0.14f + state.bassBounce * 0.14f + state.melodyHaloRms * 0.08f) * f * vis).coerceIn(0f, 0.34f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            0.45f to lerp(accent, albumTint, 0.35f).copy(alpha = burstA),
-                            0.78f to lerp(accent, Color.White, 0.25f).copy(alpha = burstA * 0.45f),
-                            1.00f to Color.Transparent,
-                            center = Offset(cx, cy),
-                            radius = burstR,
-                        ),
-                        radius = burstR,
-                        center = Offset(cx, cy),
-                        blendMode = BlendMode.Screen,
-                    )
+                    if (burstA > 0.008f) {
+                        val accRgb = accent.toArgb()
+                        val albRgb = albumTint.toArgb()
+                        val c0 = withArgbAlpha(ColorUtils.blendARGB(accRgb, albRgb, 0.35f), 1f)
+                        val c1 = withArgbAlpha(ColorUtils.blendARGB(accRgb, android.graphics.Color.WHITE, 0.25f), 0.45f)
+                        val fillP = state.drawCache.screenFillPaint
+                        fillP.shader = state.drawCache.radial3(3, cx, cy, burstR, c0, 0.72f, c1, accRgb, cxBucket = 1, cyBucket = 1)
+                        fillP.alpha = (burstA * 255f).roundToInt().coerceIn(0, 255)
+                        drawContext.canvas.nativeCanvas.drawCircle(cx, cy, burstR, fillP)
+                        fillP.shader = null
+                        fillP.alpha = 255
+                    }
                 }
             }
             VisualizerStyle.OFF -> {}
@@ -1598,7 +1846,6 @@ private fun DrawScope.drawMelodyCoverAura(
     cornerPx: Float,
     safeReach: Float,
     vis: Float,
-    silkPath: Path,
     ptX: FloatArray,
     ptY: FloatArray,
     sampleOut: FloatArray,
@@ -1613,7 +1860,6 @@ private fun DrawScope.drawMelodyCoverAura(
             cornerPx = cornerPx,
             safeReach = safeReach,
             vis = vis,
-            silkPath = silkPath,
             ptX = ptX,
             ptY = ptY,
             sampleOut = sampleOut,
@@ -1621,36 +1867,43 @@ private fun DrawScope.drawMelodyCoverAura(
         )
         return
     }
-    val cx = size.width * 0.5f
-    val cy = size.height * 0.5f
-    val halfMin = min(size.width, size.height) * 0.5f
+    val w = size.width
+    val h = size.height
+    val cx = w * 0.5f
+    val cy = h * 0.5f
+    val halfMin = min(w, h) * 0.5f
     val rms = state.melodyHaloRms
     val bass = state.melodyBreath
     val midHigh = state.melodyShimmer
     val phase = state.silkPhase
     val bands = state.frame.bands
+    val cache = state.drawCache
+    val silkPath = cache.nativeWavePath
+    val nc = drawContext.canvas.nativeCanvas
+    val screenFill = cache.screenFillPaint
+    val screenStroke = cache.screenStrokePaint
+    val srcStroke = cache.srcStrokePaint
 
-    // 1. 풍성하고 영롱한 듀얼 톤 후광(Halo) — 사비(rmsEnergy)에 맞춰 부유감 있게 피어오름
+    val accRgb = accent.toArgb()
+    val albRgb = albumTint.toArgb()
+
+    // 1. 풍성하고 영롱한 듀얼 톤 후광(Halo)
     val haloRadius = halfMin + safeReach * (1.15f + rms * 0.70f)
-    val haloColor = lerp(accent, albumTint, 0.34f)
+    val haloRgb = ColorUtils.blendARGB(accRgb, albRgb, 0.34f)
     val haloAlpha = (0.22f + rms * 0.22f + bass * 0.08f) * vis
-    drawCircle(
-        Brush.radialGradient(
-            0.38f to haloColor.copy(alpha = haloAlpha),
-            0.70f to accent.copy(alpha = haloAlpha * 0.46f),
-            1.0f to Color.Transparent,
-            center = Offset(cx, cy),
-            radius = haloRadius,
-        ),
-        radius = haloRadius,
-        center = Offset(cx, cy),
-        blendMode = BlendMode.Screen,
-    )
+    if (haloAlpha > 0.008f) {
+        screenFill.shader = cache.radial3(0, cx, cy, haloRadius, withArgbAlpha(haloRgb, 1f), 0.65f, withArgbAlpha(accRgb, 0.46f), accRgb, cxBucket = 1, cyBucket = 1)
+        screenFill.alpha = (haloAlpha * 255f).roundToInt().coerceIn(0, 255)
+        nc.drawCircle(cx, cy, haloRadius, screenFill)
+        screenFill.shader = null
+        screenFill.alpha = 255
+    }
 
-    // 2. 4겹 유려한 오로라 실크 베지어 웨이브 (널널한 한계 높이 + 소프트-니 압축 + 비정형 큰 파동, 별가루 입자 없음)
-    val pearlAccent = lerp(accent, Color.White, 0.38f)
-    val warmTint = lerp(albumTint, accent, 0.45f)
-    val minTroughPx = (-3).dp.toPx()
+    // 2. 4겹 유려한 오로라 실크 베지어 웨이브 (ContourCache + 제로 할당)
+    cache.ensureContour(w, h, round, cornerPx, SILK_SAMPLES, sampleOut)
+    val pearlRgb = ColorUtils.blendARGB(accRgb, android.graphics.Color.WHITE, 0.38f)
+    val warmRgb = ColorUtils.blendARGB(albRgb, accRgb, 0.45f)
+    val minTroughPx = -3.dp.toPx()
     val softCap = safeReach * 1.22f
 
     for (layer in 3 downTo 0) {
@@ -1666,28 +1919,9 @@ private fun DrawScope.drawMelodyCoverAura(
 
         for (i in 0 until SILK_SAMPLES) {
             val u = i.toFloat() / SILK_SAMPLES
-            contourPointAndNormal(u, size.width, size.height, round, cornerPx, sampleOut)
-            val px = sampleOut[0]
-            val py = sampleOut[1]
-            val nx = sampleOut[2]
-            val ny = sampleOut[3]
-
-            // 표지 중심 기준 방사 방향을 혼합하고 모서리/변 비율을 유기적으로 보정해 사각형 테두리 느낌 제거
-            val dx = px - cx
-            val dy = py - cy
-            val dist = hypot(dx, dy).coerceAtLeast(1f)
-            val ux = dx / dist
-            val uy = dy / dist
-            val blendX = nx * 0.45f + ux * 0.55f
-            val blendY = ny * 0.45f + uy * 0.55f
-            val bLen = hypot(blendX, blendY).coerceAtLeast(0.001f)
-            val dirX = blendX / bLen
-            val dirY = blendY / bLen
-
-            val cos2t = ux * ux - uy * uy
-            val midWeight = cos2t * cos2t // 변 중앙 1.0, 45도 모서리 0.0
-            val petalLift = if (round) 0f else midWeight * safeReach * (0.14f + rms * 0.12f) * layerScale
-            val cornerScale = if (round) 1f else (0.70f + 0.30f * midWeight)
+            val mw = cache.midWeight[i]
+            val petalLift = if (round) 0f else mw * safeReach * (0.14f + rms * 0.12f) * layerScale
+            val cScale = cache.cornerScale[i]
 
             val sym = if (u <= 0.5f) u * 2f else (1f - u) * 2f
             val bandVal = sampleSmoothBand(bands, sym * (bands.size - 1))
@@ -1700,42 +1934,36 @@ private fun DrawScope.drawMelodyCoverAura(
             val flutter = sin(angle * (5f + layer) + layerPhase * 1.45f) * flutterAmp * (0.45f + 0.55f * billow)
             val bandLift = bandVal * safeReach * (0.22f + bass * 0.24f) * layerScale * (0.38f + 0.62f * billow)
 
-            val bottomSoft = if (dirY > 0.35f) 1f - ((dirY - 0.35f) / 0.65f) * 0.32f else 1f
-            val rawOutward = (baseFloor + (petalLift + billowCurve * dynamicAmp + bandLift + flutter) * cornerScale) * bottomSoft
+            val rawOutward = (baseFloor + (petalLift + billowCurve * dynamicAmp + bandLift + flutter) * cScale) * cache.bottomSoft[i]
             val outward = if (rawOutward <= 0f) rawOutward.coerceAtLeast(minTroughPx) else softWaveCeiling(rawOutward, softCap)
 
-            ptX[i] = px + dirX * outward
-            ptY[i] = py + dirY * outward
+            ptX[i] = cache.basePx[i] + cache.dirX[i] * outward
+            ptY[i] = cache.basePy[i] + cache.dirY[i] * outward
         }
 
-        buildClosedCatmullRomPath(silkPath, ptX, ptY, SILK_SAMPLES)
+        buildClosedCatmullRomNativePath(silkPath, ptX, ptY, SILK_SAMPLES)
 
         if (layer == 3) {
-            // 최외곽 레이어: 가장자리로 갈수록 부드럽게 사라지는 반투명 오로라 실크 미스트 채움
-            drawPath(
-                path = silkPath,
-                brush = Brush.radialGradient(
-                    0.50f to warmTint.copy(alpha = (0.19f + rms * 0.13f) * vis),
-                    0.82f to accent.copy(alpha = (0.10f + rms * 0.08f) * vis),
-                    1.00f to Color.Transparent,
-                    center = Offset(cx, cy),
-                    radius = halfMin + softCap,
-                ),
-                blendMode = BlendMode.Screen,
-            )
-            drawPath(
-                path = silkPath,
-                color = warmTint.copy(alpha = (0.24f + midHigh * 0.12f) * vis),
-                style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
+            val mistA = ((0.19f + rms * 0.13f) * vis).coerceIn(0f, 1f)
+            if (mistA > 0.008f) {
+                screenFill.shader = cache.radial3(1, cx, cy, halfMin + softCap, withArgbAlpha(warmRgb, 1f), 0.72f, withArgbAlpha(accRgb, 0.52f), accRgb, cxBucket = 1, cyBucket = 1)
+                screenFill.alpha = (mistA * 255f).roundToInt().coerceIn(0, 255)
+                nc.drawPath(silkPath, screenFill)
+                screenFill.shader = null
+                screenFill.alpha = 255
+            }
+            srcStroke.shader = null
+            srcStroke.strokeWidth = 1.2.dp.toPx()
+            srcStroke.color = withArgbAlpha(warmRgb, (0.24f + midHigh * 0.12f) * vis)
+            nc.drawPath(silkPath, srcStroke)
             continue
         }
 
         val shimmer = 0.80f + 0.20f * midHigh
-        val strokeColor = when (layer) {
-            0 -> lerp(accent, pearlAccent, 0.25f + midHigh * 0.50f)
-            1 -> accent
-            else -> warmTint
+        val strokeRgb = when (layer) {
+            0 -> ColorUtils.blendARGB(accRgb, pearlRgb, 0.25f + midHigh * 0.50f)
+            1 -> accRgb
+            else -> warmRgb
         }
         val strokeAlpha = (when (layer) {
             0 -> 0.64f
@@ -1749,32 +1977,29 @@ private fun DrawScope.drawMelodyCoverAura(
             else -> 1.35f
         }).dp.toPx()
 
-        // 안쪽 두 리본에 부드러운 글로우 패스 부여 -> 넓고 유려한 오로라 리본 광채
         if (layer <= 1) {
-            drawPath(
-                path = silkPath,
-                color = strokeColor.copy(alpha = (if (layer == 0) 0.22f else 0.14f) * (0.75f + midHigh * 0.45f) * vis),
-                style = Stroke(width = widthPx * 3.4f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                blendMode = BlendMode.Screen,
-            )
+            screenStroke.shader = null
+            screenStroke.strokeWidth = widthPx * 3.4f
+            screenStroke.color = withArgbAlpha(strokeRgb, (if (layer == 0) 0.22f else 0.14f) * (0.75f + midHigh * 0.45f) * vis)
+            nc.drawPath(silkPath, screenStroke)
         }
-        drawPath(
-            path = silkPath,
-            color = strokeColor.copy(alpha = strokeAlpha),
-            style = Stroke(width = widthPx, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
+        srcStroke.shader = null
+        srcStroke.strokeWidth = widthPx
+        srcStroke.color = withArgbAlpha(strokeRgb, strokeAlpha)
+        nc.drawPath(silkPath, srcStroke)
+
         if (layer == 0 && glassOptics > 0.05f) {
-            drawPath(
-                path = silkPath,
-                color = Color.White.copy(alpha = ((0.28f + midHigh * 0.22f) * vis * glassOptics).coerceIn(0f, 0.56f)),
-                style = Stroke(width = 0.85.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                blendMode = BlendMode.Screen,
-            )
+            screenStroke.shader = null
+            screenStroke.strokeWidth = 0.85.dp.toPx()
+            screenStroke.color = withArgbAlpha(android.graphics.Color.WHITE, ((0.28f + midHigh * 0.22f) * vis * glassOptics).coerceIn(0f, 0.56f))
+            nc.drawPath(silkPath, screenStroke)
         }
     }
+    screenStroke.alpha = 255
+    srcStroke.alpha = 255
 }
 
-/** 빌드 42(클래식) 멜로디 표지 외곽: 간결하고 단정한 은은한 후광 + 3겹 반투명 실크 베지어 파동. */
+/** 빌드 42(클래식) 멜로디 표지 외곽: 제로 할당 네이티브 드로잉. */
 private fun DrawScope.drawMelodyCoverAuraBuild42(
     state: ReactiveVisualizerState,
     accent: Color,
@@ -1783,40 +2008,46 @@ private fun DrawScope.drawMelodyCoverAuraBuild42(
     cornerPx: Float,
     safeReach: Float,
     vis: Float,
-    silkPath: Path,
     ptX: FloatArray,
     ptY: FloatArray,
     sampleOut: FloatArray,
     glassOptics: Float = 0f,
 ) {
-    val cx = size.width * 0.5f
-    val cy = size.height * 0.5f
-    val halfMin = min(size.width, size.height) * 0.5f
+    val w = size.width
+    val h = size.height
+    val cx = w * 0.5f
+    val cy = h * 0.5f
+    val halfMin = min(w, h) * 0.5f
     val rms = state.melodyHaloRms
     val bass = state.melodyBreath
     val midHigh = state.melodyShimmer
     val phase = state.silkPhase
     val bands = state.frame.bands
+    val cache = state.drawCache
+    val silkPath = cache.nativeWavePath
+    val nc = drawContext.canvas.nativeCanvas
+    val screenFill = cache.screenFillPaint
+    val screenStroke = cache.screenStrokePaint
+    val srcStroke = cache.srcStrokePaint
+
+    val accRgb = accent.toArgb()
+    val albRgb = albumTint.toArgb()
 
     val haloRadius = halfMin + safeReach * (1.20f + rms * 0.70f)
-    val haloColor = lerp(accent, albumTint, 0.32f)
+    val haloRgb = ColorUtils.blendARGB(accRgb, albRgb, 0.32f)
     val haloAlpha = (0.14f + rms * 0.14f + bass * 0.05f) * vis
-    drawCircle(
-        Brush.radialGradient(
-            0.46f to haloColor.copy(alpha = haloAlpha),
-            0.78f to accent.copy(alpha = haloAlpha * 0.42f),
-            1.0f to Color.Transparent,
-            center = Offset(cx, cy),
-            radius = haloRadius,
-        ),
-        radius = haloRadius,
-        center = Offset(cx, cy),
-        blendMode = BlendMode.Screen,
-    )
+    if (haloAlpha > 0.008f) {
+        screenFill.shader = cache.radial3(0, cx, cy, haloRadius, withArgbAlpha(haloRgb, 1f), 0.70f, withArgbAlpha(accRgb, 0.42f), accRgb, cxBucket = 1, cyBucket = 1)
+        screenFill.alpha = (haloAlpha * 255f).roundToInt().coerceIn(0, 255)
+        nc.drawCircle(cx, cy, haloRadius, screenFill)
+        screenFill.shader = null
+        screenFill.alpha = 255
+    }
 
+    cache.ensureContour(w, h, round, cornerPx, SILK_SAMPLES_BUILD42, sampleOut)
     val baseGap = min(safeReach * 0.12f, 3.dp.toPx())
     val maxAmp = (safeReach - baseGap).coerceAtLeast(5.dp.toPx())
-    val pearlAccent = lerp(accent, Color.White, 0.30f)
+    val pearlRgb = ColorUtils.blendARGB(accRgb, android.graphics.Color.WHITE, 0.30f)
 
     for (layer in 2 downTo 0) {
         val layerFrac = layer / 2f
@@ -1827,12 +2058,6 @@ private fun DrawScope.drawMelodyCoverAuraBuild42(
 
         for (i in 0 until SILK_SAMPLES_BUILD42) {
             val u = i.toFloat() / SILK_SAMPLES_BUILD42
-            contourPointAndNormal(u, size.width, size.height, round, cornerPx, sampleOut)
-            val px = sampleOut[0]
-            val py = sampleOut[1]
-            val nx = sampleOut[2]
-            val ny = sampleOut[3]
-
             val sym = if (u <= 0.5f) u * 2f else (1f - u) * 2f
             val bIdx = (sym * (bands.size - 1)).toInt().coerceIn(0, bands.size - 1)
             val bandVal = bands[bIdx]
@@ -1842,21 +2067,20 @@ private fun DrawScope.drawMelodyCoverAuraBuild42(
             val microRipple = sin(angle * (10f + layer * 3f) - layerPhase * 1.6f) * rippleAmp
             val bandLift = bandVal * maxAmp * (0.24f + bass * 0.26f)
 
-            val bottomSoft = if (ny > 0.35f) 1f - ((ny - 0.35f) / 0.65f) * 0.28f else 1f
-            val outward = ((layerOffset + macroWave * layerAmp + bandLift + microRipple) * bottomSoft)
+            val outward = ((layerOffset + macroWave * layerAmp + bandLift + microRipple) * cache.bottomSoftClassic[i])
                 .coerceIn(1.5.dp.toPx(), safeReach)
 
-            ptX[i] = px + nx * outward
-            ptY[i] = py + ny * outward
+            ptX[i] = cache.basePx[i] + cache.rawNx[i] * outward
+            ptY[i] = cache.basePy[i] + cache.rawNy[i] * outward
         }
 
-        buildClosedCatmullRomPath(silkPath, ptX, ptY, SILK_SAMPLES_BUILD42)
+        buildClosedCatmullRomNativePath(silkPath, ptX, ptY, SILK_SAMPLES_BUILD42)
 
         val shimmer = 0.78f + 0.22f * midHigh
-        val strokeColor = when (layer) {
-            0 -> lerp(accent, pearlAccent, midHigh * 0.45f)
-            1 -> lerp(accent, albumTint, 0.24f)
-            else -> lerp(accent, albumTint, 0.48f)
+        val strokeRgb = when (layer) {
+            0 -> ColorUtils.blendARGB(accRgb, pearlRgb, midHigh * 0.45f)
+            1 -> ColorUtils.blendARGB(accRgb, albRgb, 0.24f)
+            else -> ColorUtils.blendARGB(accRgb, albRgb, 0.48f)
         }
         val strokeAlpha = (when (layer) {
             0 -> 0.48f
@@ -1867,34 +2091,29 @@ private fun DrawScope.drawMelodyCoverAuraBuild42(
         val widthPx = (if (layer == 0) 1.9f + midHigh * 0.7f else if (layer == 1) 1.45f else 1.15f).dp.toPx()
 
         if (layer == 0) {
-            drawPath(
-                path = silkPath,
-                color = accent.copy(alpha = (0.12f + midHigh * 0.12f) * vis),
-                style = Stroke(width = widthPx * 3.0f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                blendMode = BlendMode.Screen,
-            )
+            screenStroke.shader = null
+            screenStroke.strokeWidth = widthPx * 3.0f
+            screenStroke.color = withArgbAlpha(accRgb, (0.12f + midHigh * 0.12f) * vis)
+            nc.drawPath(silkPath, screenStroke)
         }
-        drawPath(
-            path = silkPath,
-            color = strokeColor.copy(alpha = strokeAlpha),
-            style = Stroke(width = widthPx, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
+        srcStroke.shader = null
+        srcStroke.strokeWidth = widthPx
+        srcStroke.color = withArgbAlpha(strokeRgb, strokeAlpha)
+        nc.drawPath(silkPath, srcStroke)
+
         if (layer == 0 && glassOptics > 0.05f) {
-            drawPath(
-                path = silkPath,
-                color = Color.White.copy(alpha = ((0.24f + midHigh * 0.18f) * vis * glassOptics).coerceIn(0f, 0.48f)),
-                style = Stroke(width = 0.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                blendMode = BlendMode.Screen,
-            )
+            screenStroke.shader = null
+            screenStroke.strokeWidth = 0.8.dp.toPx()
+            screenStroke.color = withArgbAlpha(android.graphics.Color.WHITE, ((0.24f + midHigh * 0.18f) * vis * glassOptics).coerceIn(0f, 0.48f))
+            nc.drawPath(silkPath, screenStroke)
         }
     }
+    screenStroke.alpha = 255
+    srcStroke.alpha = 255
 }
 
 /**
- * 베이스 모드 통짜(Solid Seamless Filled) 밀착 스펙트럼:
- * - 선/막대 구분 없이 매끄러운 큐빅 베지어 실루엣으로 통째로 채워지며,
- *   사용자 기준선 오프셋(-16dp 표지 안쪽 매립 ~ +16dp 바깥쪽 돌출)에 따라
- *   하한선이 표지 안쪽에서 바깥쪽으로 자연스럽게 빠져나오거나 더 깊게 매립됩니다.
+ * 베이스 모드 통짜(Solid Seamless Filled) 밀착 스펙트럼 (제로 할당 네이티브 드로잉 & 16-drawPath 패스 통합).
  */
 private fun DrawScope.drawBassSolidSpectrum(
     state: ReactiveVisualizerState,
@@ -1903,33 +2122,50 @@ private fun DrawScope.drawBassSolidSpectrum(
     cornerPx: Float,
     safeReach: Float,
     vis: Float,
-    crestPath: Path,
-    fillPath: Path,
-    echoPath: Path,
     ptX: FloatArray,
     ptY: FloatArray,
     glassOptics: Float = 0f,
 ) {
     val w = size.width
     val h = size.height
-    val deepAccent = lerp(accent, Color.Black, 0.24f)
-    val brightAccent = lerp(accent, Color.White, 0.30f)
+    val accRgb = accent.toArgb()
+    val deepRgb = ColorUtils.blendARGB(accRgb, android.graphics.Color.BLACK, 0.24f)
+    val brightRgb = ColorUtils.blendARGB(accRgb, android.graphics.Color.WHITE, 0.30f)
     val offsetPx = state.bassSpectrumOffsetDp.coerceIn(-16f, 16f).dp.toPx()
 
-    // 표지 뒤쪽 화사하고 안정적인 강조색 아우라
+    val cache = state.drawCache
+    val nc = drawContext.canvas.nativeCanvas
+    val screenFill = cache.screenFillPaint
+    val screenStroke = cache.screenStrokePaint
+    val srcFill = cache.srcFillPaint
+    val srcStroke = cache.srcStrokePaint
+    val fillPath = cache.nativeFillPath
+    val crestPath = cache.nativeWavePath
+    val echoPath = cache.nativeEchoPath
+
     val coreR = min(w, h) * 0.58f + safeReach * 0.85f + offsetPx.coerceAtLeast(0f) * 0.35f
-    drawCircle(
-        Brush.radialGradient(
-            0.48f to accent.copy(alpha = (0.22f + state.bassBounce * 0.22f) * vis),
-            0.80f to accent.copy(alpha = (0.09f + state.bassBounce * 0.10f) * vis),
-            1.0f to Color.Transparent,
-            center = Offset(w * 0.5f, h * 0.5f),
-            radius = coreR,
-        ),
-        radius = coreR,
-        center = Offset(w * 0.5f, h * 0.5f),
-        blendMode = BlendMode.Screen,
-    )
+    val coreAlpha = ((0.22f + state.bassBounce * 0.22f) * vis).coerceIn(0f, 1f)
+    if (coreAlpha > 0.008f) {
+        val c0 = withArgbAlpha(accRgb, 1f)
+        val c1 = withArgbAlpha(accRgb, 0.42f)
+        screenFill.shader = cache.radial3(2, w * 0.5f, h * 0.5f, coreR, c0, 0.70f, c1, accRgb, cxBucket = 1, cyBucket = 1)
+        screenFill.alpha = (coreAlpha * 255f).roundToInt().coerceIn(0, 255)
+        nc.drawCircle(w * 0.5f, h * 0.5f, coreR, screenFill)
+        screenFill.shader = null
+        screenFill.alpha = 255
+    }
+
+    // 유리 광학 하이라이트 + 킥 임펄스를 통합한 단일 림 스트로크 색상·두께 계산
+    val adaptiveRimRgb = when {
+        state.kickImpulse > 0.20f && glassOptics > 0.05f -> {
+            val whiteMix = ColorUtils.blendARGB(brightRgb, android.graphics.Color.WHITE, (0.45f * glassOptics).coerceIn(0f, 0.55f))
+            ColorUtils.blendARGB(whiteMix, 0xFF93C5FD.toInt(), (state.kickImpulse * 0.42f).coerceIn(0f, 0.45f))
+        }
+        glassOptics > 0.05f -> ColorUtils.blendARGB(brightRgb, android.graphics.Color.WHITE, (0.45f * glassOptics).coerceIn(0f, 0.55f))
+        else -> brightRgb
+    }
+    val adaptiveRimAlpha = ((0.52f + state.bassBounce * 0.26f + glassOptics * 0.14f + state.kickImpulse * 0.12f) * vis).coerceIn(0f, 0.92f)
+    val adaptiveRimWidth = (1.35f + glassOptics * 0.25f + state.kickImpulse * 0.45f).dp.toPx()
 
     if (round) {
         val cx = w * 0.5f
@@ -1944,49 +2180,26 @@ private fun DrawScope.drawBassSolidSpectrum(
             ptX[i] = cx + nx * (baseR + len)
             ptY[i] = cy + ny * (baseR + len)
         }
-        buildClosedCatmullRomPath(fillPath, ptX, ptY, count)
-        drawPath(
-            path = fillPath,
-            brush = Brush.radialGradient(
-                0.65f to deepAccent.copy(alpha = 0.78f * vis),
-                1.0f to brightAccent.copy(alpha = 0.92f * vis),
-                center = Offset(cx, cy),
-                radius = (baseR + safeReach).coerceAtLeast(min(w, h) * 0.5f + 4.dp.toPx()),
-            ),
-        )
-        drawPath(
-            path = fillPath,
-            color = accent.copy(alpha = (0.26f + state.bassBounce * 0.20f) * vis),
-            style = Stroke(width = 4.0.dp.toPx(), join = StrokeJoin.Round),
-            blendMode = BlendMode.Screen,
-        )
-        drawPath(
-            path = fillPath,
-            color = brightAccent.copy(alpha = 0.62f * vis),
-            style = Stroke(width = 1.3.dp.toPx(), join = StrokeJoin.Round),
-        )
-        if (glassOptics > 0.05f) {
-            drawPath(
-                path = fillPath,
-                color = lerp(brightAccent, Color.White, 0.65f).copy(alpha = ((0.36f + state.bassBounce * 0.24f) * vis * glassOptics).coerceIn(0f, 0.65f)),
-                style = Stroke(width = 0.95.dp.toPx(), join = StrokeJoin.Round),
-                blendMode = BlendMode.Screen,
-            )
-            if (state.kickImpulse > 0.28f) {
-                drawPath(
-                    path = fillPath,
-                    color = Color(0xFF93C5FD).copy(alpha = (state.kickImpulse * 0.19f * vis * glassOptics).coerceIn(0f, 0.22f)),
-                    style = Stroke(width = 1.2.dp.toPx(), join = StrokeJoin.Round),
-                    blendMode = BlendMode.Screen,
-                )
-            }
-        }
+        buildClosedCatmullRomNativePath(fillPath, ptX, ptY, count)
+        val roundR = (baseR + safeReach).coerceAtLeast(min(w, h) * 0.5f + 4.dp.toPx())
+        srcFill.shader = cache.radial3(0, cx, cy, roundR, withArgbAlpha(deepRgb, 0.78f), 0.76f, withArgbAlpha(brightRgb, 0.92f), brightRgb, cxBucket = 1, cyBucket = 1)
+        srcFill.alpha = (vis * 255f).roundToInt().coerceIn(0, 255)
+        nc.drawPath(fillPath, srcFill)
+        srcFill.shader = null
+        srcFill.alpha = 255
+
+        screenStroke.shader = null
+        screenStroke.strokeWidth = 4.0.dp.toPx()
+        screenStroke.color = withArgbAlpha(accRgb, (0.26f + state.bassBounce * 0.20f) * vis)
+        nc.drawPath(fillPath, screenStroke)
+
+        srcStroke.shader = null
+        srcStroke.strokeWidth = adaptiveRimWidth
+        srcStroke.color = withArgbAlpha(adaptiveRimRgb, adaptiveRimAlpha)
+        nc.drawPath(fillPath, srcStroke)
         return
     }
 
-    // 사각형/둥근 사각형 표지 4면 통짜(Solid Seamless) 연속 웨이브:
-    // - 양 끝점은 항상 라운드 안쪽(inset = cornerPx + 1.5dp) 표지 내부(-4.5dp 이하)에 고정해 모서리 돌출/단차 없음
-    // - offsetPx가 음수면 표지 안쪽으로 더 깊게 매립, 0dp면 테두리 밀착, 양수면 바깥으로 부드럽게 빠져나옴
     val count = ReactiveVisualizerState.BASS_WAVE_POINTS
     val safeCorner = cornerPx.coerceIn(0f, min(w, h) * 0.42f)
     val inset = maxOf(safeCorner + 1.5.dp.toPx(), 3.dp.toPx()).coerceAtMost(min(w, h) * 0.44f)
@@ -1994,6 +2207,8 @@ private fun DrawScope.drawBassSolidSpectrum(
     val spanY = (h - inset * 2f).coerceAtLeast(16f)
     val minEndBurialPx = 4.5.dp.toPx()
     val tuck = (maxOf(minEndBurialPx, -offsetPx) + 5.dp.toPx()).coerceAtMost(min(w, h) * 0.28f)
+    val edgeInsetPx = 2.dp.toPx()
+    val glowStrokePx = 4.0.dp.toPx()
 
     for (side in 0 until 4) {
         val wave = state.sideWave[side]
@@ -2003,75 +2218,37 @@ private fun DrawScope.drawBassSolidSpectrum(
         val reach = if (side == 2) safeReach * 0.78f else safeReach
         val sideOffsetPx = if (side == 2 && offsetPx > 0f) offsetPx * 0.80f else offsetPx
 
-        // 1) 뒤쪽 잔상 에코 통짜 웨이브 (동일한 기준선 오프셋 적용)
+        // 1) 뒤쪽 잔상 에코 통짜 웨이브
         fillSideWaveCoords(side, echo, count, inset, span, w, h, reach * 1.05f, sideOffsetPx, minEndBurialPx, ptX, ptY)
-        buildOpenSideSolidPaths(side, ptX, ptY, count, inset, w, h, tuck, echoPath, crestPath)
-        drawPath(
-            path = echoPath,
-            color = accent.copy(alpha = (0.22f + state.bassBounce * 0.16f) * vis),
-            blendMode = BlendMode.Screen,
-        )
+        buildOpenSideSolidNativePaths(side, ptX, ptY, count, inset, w, h, tuck, echoPath, crestPath)
+        screenFill.shader = null
+        screenFill.color = withArgbAlpha(accRgb, (0.22f + state.bassBounce * 0.16f) * vis)
+        nc.drawPath(echoPath, screenFill)
 
-        // 2) 전면 주 통짜 웨이브 (선 구분 없이 표지 경계에서 외곽 봉우리까지 그라데이션 통짜 채움)
+        // 2) 전면 주 통짜 웨이브 (캐시된 Shader + paint.alpha)
         fillSideWaveCoords(side, wave, count, inset, span, w, h, reach, sideOffsetPx, minEndBurialPx, ptX, ptY)
-        buildOpenSideSolidPaths(side, ptX, ptY, count, inset, w, h, tuck, fillPath, crestPath)
+        buildOpenSideSolidNativePaths(side, ptX, ptY, count, inset, w, h, tuck, fillPath, crestPath)
 
         val gradReach = (reach + sideOffsetPx.coerceAtLeast(0f)).coerceAtLeast(6.dp.toPx())
-        val gradBrush = when (side) {
-            0 -> Brush.verticalGradient(
-                listOf(brightAccent.copy(alpha = 0.94f * vis), accent.copy(alpha = 0.88f * vis), deepAccent.copy(alpha = 0.82f * vis)),
-                startY = -gradReach,
-                endY = 2.dp.toPx(),
-            )
-            1 -> Brush.horizontalGradient(
-                listOf(deepAccent.copy(alpha = 0.82f * vis), accent.copy(alpha = 0.88f * vis), brightAccent.copy(alpha = 0.94f * vis)),
-                startX = w - 2.dp.toPx(),
-                endX = w + gradReach,
-            )
-            2 -> Brush.verticalGradient(
-                listOf(deepAccent.copy(alpha = 0.82f * vis), accent.copy(alpha = 0.88f * vis), brightAccent.copy(alpha = 0.94f * vis)),
-                startY = h - 2.dp.toPx(),
-                endY = h + gradReach,
-            )
-            else -> Brush.horizontalGradient(
-                listOf(brightAccent.copy(alpha = 0.94f * vis), accent.copy(alpha = 0.88f * vis), deepAccent.copy(alpha = 0.82f * vis)),
-                startX = -gradReach,
-                endX = 2.dp.toPx(),
-            )
-        }
+        srcFill.shader = cache.bassSideGradient(side, w, h, gradReach, edgeInsetPx, deepRgb, accRgb, brightRgb)
+        srcFill.alpha = (vis * 255f).roundToInt().coerceIn(0, 255)
+        nc.drawPath(fillPath, srcFill)
+        srcFill.shader = null
+        srcFill.alpha = 255
 
-        // 통짜 채움
-        drawPath(path = fillPath, brush = gradBrush)
+        // 3) 외곽 네온 글로우 + 통합 크레스트 림 하이라이트 (4면 × 2스트로크)
+        screenStroke.shader = null
+        screenStroke.strokeWidth = glowStrokePx
+        screenStroke.color = withArgbAlpha(accRgb, (0.26f + state.bassBounce * 0.22f) * vis)
+        nc.drawPath(crestPath, screenStroke)
 
-        // 외곽 네온 글로우 + 선명한 림 하이라이트 (모서리 양 끝점은 표지 안쪽 고정이라 돌출 없음)
-        drawPath(
-            path = crestPath,
-            color = accent.copy(alpha = (0.26f + state.bassBounce * 0.22f) * vis),
-            style = Stroke(width = 4.0.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-            blendMode = BlendMode.Screen,
-        )
-        drawPath(
-            path = crestPath,
-            color = brightAccent.copy(alpha = (0.48f + state.bassBounce * 0.26f) * vis),
-            style = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-        if (glassOptics > 0.05f) {
-            drawPath(
-                path = crestPath,
-                color = lerp(brightAccent, Color.White, 0.65f).copy(alpha = ((0.38f + state.bassBounce * 0.24f) * vis * glassOptics).coerceIn(0f, 0.68f)),
-                style = Stroke(width = 0.95.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                blendMode = BlendMode.Screen,
-            )
-            if (state.kickImpulse > 0.28f) {
-                drawPath(
-                    path = crestPath,
-                    color = Color(0xFF93C5FD).copy(alpha = (state.kickImpulse * 0.19f * vis * glassOptics).coerceIn(0f, 0.22f)),
-                    style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                    blendMode = BlendMode.Screen,
-                )
-            }
-        }
+        srcStroke.shader = null
+        srcStroke.strokeWidth = adaptiveRimWidth
+        srcStroke.color = withArgbAlpha(adaptiveRimRgb, adaptiveRimAlpha)
+        nc.drawPath(crestPath, srcStroke)
     }
+    screenStroke.alpha = 255
+    srcStroke.alpha = 255
 }
 
 private fun fillSideWaveCoords(
@@ -2116,7 +2293,7 @@ private fun fillSideWaveCoords(
  * 한 변의 웨이브 좌표 [ptX]/[ptY]를 부드러운 Catmull-Rom 큐빅 베지어 곡선으로 변환하여
  * [solidOut](표지 안쪽까지 닫힌 통짜 채움 경로)와 [crestOut](외곽 윤곽선 경로)를 생성합니다.
  */
-private fun buildOpenSideSolidPaths(
+private fun buildOpenSideSolidNativePaths(
     side: Int,
     ptX: FloatArray,
     ptY: FloatArray,
@@ -2125,13 +2302,12 @@ private fun buildOpenSideSolidPaths(
     w: Float,
     h: Float,
     tuck: Float,
-    solidOut: Path,
-    crestOut: Path,
+    solidOut: AndroidPath,
+    crestOut: AndroidPath,
 ) {
     solidOut.rewind()
     crestOut.rewind()
 
-    // 표지 경계 안쪽 시작점
     when (side) {
         0 -> solidOut.moveTo(inset, tuck)
         1 -> solidOut.moveTo(w - tuck, inset)
@@ -2163,7 +2339,7 @@ private fun buildOpenSideSolidPaths(
     solidOut.close()
 }
 
-private fun buildClosedCatmullRomPath(path: Path, ptX: FloatArray, ptY: FloatArray, count: Int) {
+private fun buildClosedCatmullRomNativePath(path: AndroidPath, ptX: FloatArray, ptY: FloatArray, count: Int) {
     path.rewind()
     path.moveTo(ptX[0], ptY[0])
     for (i in 0 until count) {

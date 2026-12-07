@@ -150,6 +150,15 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
         strokeJoin = Paint.Join.ROUND
     }
     private val washPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var washCacheW = -1f
+    private var washCacheH = -1f
+    private var washCacheReach = -1
+    private var washCachePrimary = 0
+    private var washCacheSecondary = 0
+    private var washTopGrad: LinearGradient? = null
+    private var washBottomGrad: LinearGradient? = null
+    private var washLeftGrad: LinearGradient? = null
+    private var washRightGrad: LinearGradient? = null
     private val microPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         strokeCap = Paint.Cap.ROUND
@@ -1008,21 +1017,38 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
     ) {
         if (alpha <= 0.008f) return
         val aInt = (alpha * 255f).roundToInt().coerceIn(0, 118)
-        val c0 = ColorUtils.setAlphaComponent(primaryCol, aInt)
-        val c1 = ColorUtils.setAlphaComponent(secondaryCol, aInt)
+        val reachInt = reach.toInt().coerceAtLeast(1)
+        if (washCacheW != w || washCacheH != h || washCacheReach != reachInt ||
+            washCachePrimary != primaryCol || washCacheSecondary != secondaryCol || washTopGrad == null
+        ) {
+            washCacheW = w
+            washCacheH = h
+            washCacheReach = reachInt
+            washCachePrimary = primaryCol
+            washCacheSecondary = secondaryCol
+            val c0 = ColorUtils.setAlphaComponent(primaryCol, 255)
+            val c1 = ColorUtils.setAlphaComponent(secondaryCol, 255)
+            washTopGrad = LinearGradient(0f, 0f, 0f, reach, c0, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            washBottomGrad = LinearGradient(0f, h, 0f, h - reach, c1, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            washLeftGrad = LinearGradient(0f, 0f, reach * 0.85f, 0f, c0, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            washRightGrad = LinearGradient(w, 0f, w - reach * 0.85f, 0f, c1, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        }
 
-        washPaint.shader = LinearGradient(0f, 0f, 0f, reach, c0, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        washPaint.alpha = aInt
+        washPaint.shader = washTopGrad
         canvas.drawRect(0f, 0f, w, reach, washPaint)
 
-        washPaint.shader = LinearGradient(0f, h, 0f, h - reach, c1, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        washPaint.shader = washBottomGrad
         canvas.drawRect(0f, h - reach, w, h, washPaint)
 
-        washPaint.shader = LinearGradient(0f, 0f, reach * 0.85f, 0f, c0, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        washPaint.shader = washLeftGrad
         canvas.drawRect(0f, 0f, reach * 0.85f, h, washPaint)
 
-        washPaint.shader = LinearGradient(w, 0f, w - reach * 0.85f, 0f, c1, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        washPaint.shader = washRightGrad
         canvas.drawRect(w - reach * 0.85f, 0f, w, h, washPaint)
+
         washPaint.shader = null
+        washPaint.alpha = 255
     }
 
     companion object {

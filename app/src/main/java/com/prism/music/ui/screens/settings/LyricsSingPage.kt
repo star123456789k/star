@@ -151,6 +151,7 @@ val lyricsSingIndex: List<SettingEntry> by lazy {
             SettingEntry(page, g.language, tr(R.string.japanese_kanji_readings), tr(R.string.romaji_kanji_dictionary_download_kuromoji_japane)),
             SettingEntry(page, g.language, tr(R.string.translation_place), tr(R.string.translation_look) + " " + tr(R.string.translation_romanization_size_color_italic_above)),
             SettingEntry(page, g.language, tr(R.string.translation_size), tr(R.string.translation_romanization_size_color_italic_above)),
+            SettingEntry(page, g.language, "번역 가사 명도", "번역 가사 명도 밝기 투명도 translation brightness opacity alpha"),
             SettingEntry(page, g.language, tr(R.string.translation_color), tr(R.string.translation_romanization_size_color_italic_above)),
             SettingEntry(page, g.language, tr(R.string.translation_in_italics), tr(R.string.italics)),
             // Sources and timing

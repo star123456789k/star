@@ -74,6 +74,7 @@ import com.prism.music.ui.components.shareTarget
 import com.prism.music.ui.theme.LocalContainer
 import com.prism.music.ui.theme.LocalUi
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * The player's ⋯ menu, in the app's frosted look (the song's cover as frosted glass): like and share up top, four quick
@@ -151,6 +152,8 @@ fun PlayerOptionsSheet(
     val customSortArtist = remember(song.id, sortArtistVersion) { com.prism.music.custom.CustomArtistSortStore.getOverrideDisplay(context, song) }
     var editTranslatedTitle by remember { mutableStateOf(false) }
     if (editTranslatedTitle) { com.prism.music.custom.TranslatedTitleEditSheet(song) { editTranslatedTitle = false; onDismiss() }; return }
+    var showLyricsDisplay by remember { mutableStateOf(false) }
+    if (showLyricsDisplay) { com.prism.music.custom.LyricsQuickSizeSheet { showLyricsDisplay = false; onDismiss() }; return }
     val titleCacheVersion = com.prism.music.custom.CustomTitleTranslator.rememberCacheVersion()
     if (pickPlaylist) { PlaylistPicker(song) { pickPlaylist = false; onDismiss() }; return }
     var tagging by remember { mutableStateOf(false) }
@@ -460,8 +463,15 @@ fun PlayerOptionsSheet(
                 }
             }
         }
+        val transBrightness = com.prism.music.custom.CustomSettings.rememberLyricsTransBrightness()
+        val lyricsDisplayRow = if (song.isEpisode) null else ActionItem(
+            PrismIcons.Lyrics,
+            "가사 크기 · 번역 명도 조절",
+            value = "${(transBrightness * 100).roundToInt()}%",
+            keepOpen = true,
+        ) { showLyricsDisplay = true }
         val editRow = ActionItem(PrismIcons.Edit, tr(R.string.edit_this_menu), keepOpen = true) { editing = true }
-        ActionGroup(null, listOfNotNull(refineLyricsRow, retranslateLyricsRow, editTranslatedTitleRow, retranslateTitleRow, sortArtistRow, settingsRow, editRow)) { runAction(it, close) }
+        ActionGroup(null, listOfNotNull(lyricsDisplayRow, refineLyricsRow, retranslateLyricsRow, editTranslatedTitleRow, retranslateTitleRow, sortArtistRow, settingsRow, editRow)) { runAction(it, close) }
 
         // 비주얼라이저 · 서브우퍼 햅틱 · 분위기 자동 이펙트 카드 (옵션 시트 최하단 배치)
         val storedViz = c.settings.stored.collectAsState().value.visualizer

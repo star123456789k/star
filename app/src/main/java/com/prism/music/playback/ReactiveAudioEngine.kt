@@ -434,6 +434,30 @@ class TimestampedFftRingBuffer(
         writeCount.incrementAndGet()
     }
 
+    private val scalarScratch = FloatArray(4)
+
+    private fun readSlot(
+        slotIdx: Int,
+        mediaIdHash: Int,
+        expectedFlushGen: Int,
+        dstBands: FloatArray,
+    ): Boolean {
+        val slot = slots[slotIdx]
+        for (attempt in 0 until 3) {
+            val s1 = slot.seq
+            if ((s1 and 1) != 0) continue
+            if (slot.flushGen != expectedFlushGen || slot.timestampMs == Long.MIN_VALUE) return false
+            if (mediaIdHash != 0 && slot.mediaIdHash != 0 && slot.mediaIdHash != mediaIdHash) return false
+            scalarScratch[0] = slot.bassImpact
+            scalarScratch[1] = slot.subBassEnergy
+            scalarScratch[2] = slot.midHighEnergy
+            scalarScratch[3] = slot.rmsEnergy
+            System.arraycopy(slot.bands, 0, dstBands, 0, bandCount)
+            if (slot.seq == s1) return true
+        }
+        return false
+    }
+
     /**
      * [playheadMs] 시점과 가장 가까운 전/후 FFT 프레임을 찾아 선형 보간 결과를 [out]에 기록합니다.
      * 일치하는 유효 프레임이 없으면 false를 반환합니다.
@@ -443,73 +467,71 @@ class TimestampedFftRingBuffer(
         if (total <= 0L) return false
         val scanCount = min(total, capacity.toLong()).toInt()
 
-        var hasBefore = false
-        var beforeTs = Long.MIN_VALUE
-        var beforeBass = 0f
-        var beforeSub = 0f
-        var beforeMid = 0f
-        var beforeRms = 0f
+        var bestBeforeIdx = -1
+        var bestBeforeTs = Long.MIN_VALUE
+        var bestAfterIdx = -1
+        var bestAfterTs = Long.MAX_VALUE
 
-        var hasAfter = false
-        var afterTs = Long.MAX_VALUE
-        var afterBass = 0f
-        var afterSub = 0f
-        var afterMid = 0f
-        var afterRms = 0f
-
-        // 최신 슬롯부터 역순 탐색 (보통 최근 수십 개 안에 playheadMs가 위치)
+        // 최신 슬롯부터 역순 탐색 (인덱스·타임스탬프만 비교해 스캔 중 불필요한 배열 복사 제거)
         for (offset in 0 until scanCount) {
-            val slot = slots[((total - 1L - offset) and mask.toLong()).toInt()]
-            var s1 = slot.seq
+            val idx = ((total - 1L - offset) and mask.toLong()).toInt()
+            val slot = slots[idx]
+            val s1 = slot.seq
             if ((s1 and 1) != 0) continue // 작성 중 슬롯 건너뜀
 
             val fg = slot.flushGen
             val mh = slot.mediaIdHash
             val ts = slot.timestampMs
+            if (slot.seq != s1) continue
             if (fg != expectedFlushGen || ts == Long.MIN_VALUE) continue
             if (mediaIdHash != 0 && mh != 0 && mh != mediaIdHash) continue
 
-            val b = slot.bassImpact
-            val sb = slot.subBassEnergy
-            val m = slot.midHighEnergy
-            val r = slot.rmsEnergy
-
             if (ts <= playheadMs) {
-                if (!hasBefore || ts > beforeTs) {
-                    System.arraycopy(slot.bands, 0, beforeBands, 0, bandCount)
-                    val s2 = slot.seq
-                    if (s1 == s2) {
-                        hasBefore = true
-                        beforeTs = ts
-                        beforeBass = b
-                        beforeSub = sb
-                        beforeMid = m
-                        beforeRms = r
-                        // 이미 playhead 직전과 직후를 모두 찾았으면 더 과거는 볼 필요 없음
-                        if (hasAfter && playheadMs - beforeTs <= 30L) break
-                    }
+                if (bestBeforeIdx < 0 || ts > bestBeforeTs) {
+                    bestBeforeIdx = idx
+                    bestBeforeTs = ts
+                    // 이미 playhead 직전과 직후를 모두 찾았으면 더 과거는 볼 필요 없음
+                    if (bestAfterIdx >= 0 && playheadMs - bestBeforeTs <= 30L) break
                 }
             } else {
-                if (!hasAfter || ts < afterTs) {
-                    System.arraycopy(slot.bands, 0, afterBands, 0, bandCount)
-                    val s2 = slot.seq
-                    if (s1 == s2) {
-                        hasAfter = true
-                        afterTs = ts
-                        afterBass = b
-                        afterSub = sb
-                        afterMid = m
-                        afterRms = r
-                    }
+                if (bestAfterIdx < 0 || ts < bestAfterTs) {
+                    bestAfterIdx = idx
+                    bestAfterTs = ts
                 }
             }
         }
 
+        var hasBefore = false
+        var beforeBass = 0f
+        var beforeSub = 0f
+        var beforeMid = 0f
+        var beforeRms = 0f
+        if (bestBeforeIdx >= 0 && readSlot(bestBeforeIdx, mediaIdHash, expectedFlushGen, beforeBands)) {
+            hasBefore = true
+            beforeBass = scalarScratch[0]
+            beforeSub = scalarScratch[1]
+            beforeMid = scalarScratch[2]
+            beforeRms = scalarScratch[3]
+        }
+
+        var hasAfter = false
+        var afterBass = 0f
+        var afterSub = 0f
+        var afterMid = 0f
+        var afterRms = 0f
+        if (bestAfterIdx >= 0 && readSlot(bestAfterIdx, mediaIdHash, expectedFlushGen, afterBands)) {
+            hasAfter = true
+            afterBass = scalarScratch[0]
+            afterSub = scalarScratch[1]
+            afterMid = scalarScratch[2]
+            afterRms = scalarScratch[3]
+        }
+
         return when {
             hasBefore && hasAfter -> {
-                val span = afterTs - beforeTs
+                val span = bestAfterTs - bestBeforeTs
                 if (span in 1L..160L) {
-                    val t = ((playheadMs - beforeTs).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+                    val t = ((playheadMs - bestBeforeTs).toFloat() / span.toFloat()).coerceIn(0f, 1f)
                     out.bassImpact = beforeBass + (afterBass - beforeBass) * t
                     out.subBassEnergy = beforeSub + (afterSub - beforeSub) * t
                     out.midHighEnergy = beforeMid + (afterMid - beforeMid) * t
@@ -519,34 +541,34 @@ class TimestampedFftRingBuffer(
                     }
                     out.timestampMs = playheadMs
                     true
-                } else if (playheadMs - beforeTs <= 120L) {
+                } else if (playheadMs - bestBeforeTs <= 120L) {
                     out.bassImpact = beforeBass
                     out.subBassEnergy = beforeSub
                     out.midHighEnergy = beforeMid
                     out.rmsEnergy = beforeRms
                     System.arraycopy(beforeBands, 0, out.bands, 0, bandCount)
-                    out.timestampMs = beforeTs
+                    out.timestampMs = bestBeforeTs
                     true
                 } else {
                     false
                 }
             }
-            hasBefore && (playheadMs - beforeTs) in 0L..120L -> {
+            hasBefore && (playheadMs - bestBeforeTs) in 0L..120L -> {
                 out.bassImpact = beforeBass
                 out.subBassEnergy = beforeSub
                 out.midHighEnergy = beforeMid
                 out.rmsEnergy = beforeRms
                 System.arraycopy(beforeBands, 0, out.bands, 0, bandCount)
-                out.timestampMs = beforeTs
+                out.timestampMs = bestBeforeTs
                 true
             }
-            hasAfter && (afterTs - playheadMs) in 0L..120L -> {
+            hasAfter && (bestAfterTs - playheadMs) in 0L..120L -> {
                 out.bassImpact = afterBass
                 out.subBassEnergy = afterSub
                 out.midHighEnergy = afterMid
                 out.rmsEnergy = afterRms
                 System.arraycopy(afterBands, 0, out.bands, 0, bandCount)
-                out.timestampMs = afterTs
+                out.timestampMs = bestAfterTs
                 true
             }
             else -> false

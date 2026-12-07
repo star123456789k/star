@@ -143,6 +143,21 @@ object CustomSettingsUi {
             onSave = { CustomSettings.setStripTopGap(context, it) }
         )
     }
+
+    @Composable
+    fun LyricsTranslationBrightnessRow() {
+        val context = LocalContext.current
+        val brightness = CustomSettings.rememberLyricsTransBrightness()
+        SliderRow(
+            title = "번역 가사 명도",
+            value = brightness,
+            range = CustomSettings.MIN_LYRICS_TRANS_BRIGHTNESS..CustomSettings.MAX_LYRICS_TRANS_BRIGHTNESS,
+            valueText = { "${(it * 100).roundToInt()}%" },
+            info = "원문 가사 대비 번역 가사의 밝기(명도)를 조절합니다. 100%로 올리면 원문과 같은 밝기로 표시됩니다",
+            changed = kotlin.math.abs(brightness - CustomSettings.DEFAULT_LYRICS_TRANS_BRIGHTNESS) > 0.01f,
+            onSave = { CustomSettings.setLyricsTransBrightness(context, it) }
+        )
+    }
 }
 
 /**
@@ -159,6 +174,8 @@ fun LyricsQuickSizeSheet(onDismiss: () -> Unit) {
     val transScale = s.lyricsExtraSize.coerceIn(0.55f, 1.80f)
     val titleTransEnabled = CustomSettings.rememberTitleTranslationEnabled()
     val titleTransScale = CustomSettings.rememberTitleTranslationScale().coerceIn(0.65f, 1.60f)
+    val transBrightness = CustomSettings.rememberLyricsTransBrightness()
+        .coerceIn(CustomSettings.MIN_LYRICS_TRANS_BRIGHTNESS, CustomSettings.MAX_LYRICS_TRANS_BRIGHTNESS)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -182,12 +199,12 @@ fun LyricsQuickSizeSheet(onDismiss: () -> Unit) {
             ) {
                 Column {
                     Text(
-                        text = "가사 글자 크기 조절",
+                        text = "가사 크기 · 번역 명도 조절",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "원문과 번역문 크기를 서로 영향 없이 따로 조절합니다",
+                        text = "원문·번역 크기와 번역 가사 밝기를 독립적으로 조절합니다",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -196,6 +213,7 @@ fun LyricsQuickSizeSheet(onDismiss: () -> Unit) {
                     onClick = {
                         prefs.setLyricsScale(1.0f)
                         prefs.setLyricsExtraSize(1.0f)
+                        CustomSettings.setLyricsTransBrightness(context, CustomSettings.DEFAULT_LYRICS_TRANS_BRIGHTNESS)
                         CustomSettings.setTitleTranslationScale(context, CustomSettings.DEFAULT_TITLE_TRANS_SCALE)
                     }
                 ) {
@@ -224,7 +242,7 @@ fun LyricsQuickSizeSheet(onDismiss: () -> Unit) {
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = "다이아몬드처럼 환하게 빛나",
-                    color = Color.White.copy(alpha = 0.78f),
+                    color = Color.White.copy(alpha = transBrightness),
                     fontSize = (13.5f * transScale).sp,
                     lineHeight = (17.5f * transScale).sp,
                     textAlign = TextAlign.Center
@@ -260,6 +278,22 @@ fun LyricsQuickSizeSheet(onDismiss: () -> Unit) {
                     value = transScale,
                     onValueChange = { prefs.setLyricsExtraSize(it) },
                     valueRange = 0.55f..1.80f
+                )
+            }
+
+            // 번역문 명도 슬라이더
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("번역 가사 명도", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Text("${(transBrightness * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
+                Slider(
+                    value = transBrightness,
+                    onValueChange = { CustomSettings.setLyricsTransBrightness(context, it) },
+                    valueRange = CustomSettings.MIN_LYRICS_TRANS_BRIGHTNESS..CustomSettings.MAX_LYRICS_TRANS_BRIGHTNESS
                 )
             }
 

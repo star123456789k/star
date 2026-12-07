@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.prism.music.data.SongVersions
 import com.prism.music.data.lyrics.LyricLine
 import com.prism.music.data.model.Song
+import com.prism.music.ui.player.FrameRate120Gate
 import com.prism.music.ui.theme.LocalContainer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -1151,11 +1152,10 @@ fun MoodEffectOverlayLayer(
     val hasEffect = activeTheme != null || resolvedAccentMode || anim.currentTheme != null || anim.prevTheme != null || anim.currentAccentActive || anim.prevAccentActive
     val activeAnim = visible && lifecycleStarted && (isPlaying || canvasMounted) && hasEffect
     val view = LocalView.current
-    DisposableEffect(activeAnim && isPlaying) {
+    DisposableEffect(activeAnim && isPlaying, view) {
         if (activeAnim && isPlaying && Build.VERSION.SDK_INT >= 35) {
-            val before = view.requestedFrameRate
-            view.requestedFrameRate = 120f
-            onDispose { view.requestedFrameRate = before }
+            FrameRate120Gate.acquire(view)
+            onDispose { FrameRate120Gate.release(view) }
         } else {
             onDispose { }
         }
@@ -1250,8 +1250,13 @@ fun MoodEffectOverlayLayer(
         val ox = size.width * 0.5f
         val oy = size.height * coverCenterYFraction
 
-        // 베이스 모드에서는 일반 파티클을 살짝 낮추고 테마 전용 3D 원근 워프가 주인공이 되도록 균형 조절
+        // 베이스 모드(또는 클라이맥스 융합)에서는 일반 파티클을 살짝 낮추고 테마 전용 3D 원근 워프가 주인공이 되도록 균형 조절
         val ambientFactor = if (bw > 0.1f) (1f - bw * 0.42f).coerceIn(0.45f, 1f) else 1f
+        renderCache.maxAmbientParticles = if (bw > 0.15f) {
+            (34 + ((1f - bw) * 18f).toInt()).coerceIn(34, MOOD_PARTICLE_COUNT)
+        } else {
+            MOOD_PARTICLE_COUNT
+        }
 
         if (pT < 0.99f && (oldT != null || prevAcc)) {
             val ov = vis * (1f - pT)

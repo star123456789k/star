@@ -362,6 +362,8 @@ private fun TvLyricLine(
     val alpha = 1f
     val shown = remember(line, romanLine, romanInstead, look.uppercase) { look.shown(if (romanInstead && romanLine != null) romanLine else line) }
     val extraInk = if (onCard) Color.Black else look.extraColor
+    val transBrightness = com.prism.music.custom.CustomSettings.rememberLyricsTransBrightness()
+        .coerceIn(com.prism.music.custom.CustomSettings.MIN_LYRICS_TRANS_BRIGHTNESS, com.prism.music.custom.CustomSettings.MAX_LYRICS_TRANS_BRIGHTNESS)
     Column(
         Modifier.fillMaxWidth().then(settle).testTag("$TAG_LYRICS/line/$index")
             .then(if (picked) Modifier.background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp)) else Modifier)
@@ -369,7 +371,7 @@ private fun TvLyricLine(
     ) {
         val translation = @Composable {
             translated?.takeUnless { it.equals(line.text.trim(), ignoreCase = true) }?.let { t ->
-                Text(t, style = look.extraStyle(style, 0.52f, 0.56f), color = extraInk.copy(alpha = if (active) 0.8f else alpha * 0.75f), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                Text(t, style = look.extraStyle(style, 0.52f, 0.56f), color = extraInk.copy(alpha = if (active) transBrightness else (alpha * transBrightness).coerceIn(0f, 1f)), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
             }
         }
         val romanised = @Composable {

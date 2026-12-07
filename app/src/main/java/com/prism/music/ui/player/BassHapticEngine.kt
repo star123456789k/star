@@ -8,6 +8,9 @@ import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -74,6 +77,41 @@ internal class BassHapticEngine(context: Context) {
     private var lastAmp: Int = 0
     private var rumbling: Boolean = false
 
+    private val pendingOp = AtomicReference<Any?>(null)
+    private val drainScheduled = AtomicBoolean(false)
+
+    private fun scheduleDrain() {
+        if (drainScheduled.compareAndSet(false, true)) {
+            hapticExecutor.execute {
+                try {
+                    while (true) {
+                        val op = pendingOp.getAndSet(null) ?: break
+                        if (op === CANCEL_SENTINEL) {
+                            runCatching { vibrator?.cancel() }
+                        } else if (op is VibrationEffect) {
+                            performVibrate(op)
+                        }
+                    }
+                } finally {
+                    drainScheduled.set(false)
+                    if (pendingOp.get() != null) {
+                        scheduleDrain()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun enqueueEffect(effect: VibrationEffect) {
+        pendingOp.set(effect)
+        scheduleDrain()
+    }
+
+    private fun enqueueCancel() {
+        pendingOp.set(CANCEL_SENTINEL)
+        scheduleDrain()
+    }
+
     fun reset(cancelActive: Boolean = false) {
         prevBass = 0f
         prevSub = 0f
@@ -81,7 +119,7 @@ internal class BassHapticEngine(context: Context) {
         kickHoldUntilMs = 0L
         subHighSinceMs = 0L
         if (rumbling && cancelActive) {
-            runCatching { vibrator?.cancel() }
+            enqueueCancel()
         }
         rumbling = false
     }
@@ -234,7 +272,7 @@ internal class BassHapticEngine(context: Context) {
             } else if (now >= kickHoldUntilMs && rumbling && !subActive) {
                 // 드랍이 끝나는 순간 잔진동 없이 즉시 깔끔하게 정지
                 if (lastAmp <= 12) {
-                    runCatching { vibrator?.cancel() }
+                    enqueueCancel()
                 } else {
                     val tailAmp = (lastAmp * 0.25f).roundToInt().coerceIn(4, 20)
                     emit(VibrationEffect.createOneShot(12L, tailAmp))
@@ -375,6 +413,11 @@ internal class BassHapticEngine(context: Context) {
     }
 
     private fun emit(effect: VibrationEffect) {
+        if (!hasVibrator) return
+        enqueueEffect(effect)
+    }
+
+    private fun performVibrate(effect: VibrationEffect) {
         val vib = vibrator ?: return
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && mediaVibrationAttributes != null) {
@@ -382,6 +425,15 @@ internal class BassHapticEngine(context: Context) {
             } else {
                 @Suppress("DEPRECATION")
                 vib.vibrate(effect, legacyMediaAudioAttributes)
+            }
+        }
+    }
+
+    private companion object {
+        private val CANCEL_SENTINEL = Any()
+        private val hapticExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "PrismHapticIPC").apply {
+                isDaemon = true
             }
         }
     }

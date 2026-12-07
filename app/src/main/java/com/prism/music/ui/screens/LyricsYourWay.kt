@@ -193,8 +193,10 @@ fun LyricsSample(
 
 @Composable
 private fun SampleExtra(text: String, style: TextStyle, look: LyricsLook) {
+    val transBrightness = com.prism.music.custom.CustomSettings.rememberLyricsTransBrightness()
+        .coerceIn(com.prism.music.custom.CustomSettings.MIN_LYRICS_TRANS_BRIGHTNESS, com.prism.music.custom.CustomSettings.MAX_LYRICS_TRANS_BRIGHTNESS)
     Text(
-        text, style = look.extraStyle(style, 0.6f, 0.66f), color = (if (look.card != null) Color.Black else look.extraColor).copy(alpha = 0.78f),
+        text, style = look.extraStyle(style, 0.6f, 0.66f), color = (if (look.card != null) Color.Black else look.extraColor).copy(alpha = transBrightness),
         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
     )
 }

@@ -93,6 +93,7 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -539,6 +540,8 @@ fun CurrentLyricStrip(
     val centered = settings.lyrics.stripAlign == com.prism.music.data.prefs.LyricsAlign.CENTER
     val stripScale = com.prism.music.custom.CustomSettings.rememberStripLyricsScale().coerceIn(0.65f, 1.60f)
     val transScale = com.prism.music.custom.CustomSettings.rememberStripTransScale().coerceIn(0.55f, 1.50f)
+    val transBrightness = com.prism.music.custom.CustomSettings.rememberLyricsTransBrightness()
+        .coerceIn(com.prism.music.custom.CustomSettings.MIN_LYRICS_TRANS_BRIGHTNESS, com.prism.music.custom.CustomSettings.MAX_LYRICS_TRANS_BRIGHTNESS)
     val baseFontSize = 16.sp * stripScale
     val baseLineHeight = baseFontSize * 1.35f
     val transFontSize = 16.sp * transScale
@@ -608,26 +611,31 @@ fun CurrentLyricStrip(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .drawBehind {
-                                    if (!instrumental && vocalEnergy != null) {
-                                        val v = vocalEnergy().coerceIn(0f, 1f)
-                                        if (v > 0.04f) {
-                                            val glowAlpha = (v * v * 0.22f).coerceIn(0f, 0.22f)
-                                            val cx = if (centered) size.width * 0.5f else size.width * 0.28f
-                                            val cy = size.height * 0.5f
-                                            val rad = maxOf(size.width * 0.52f, size.height * 1.8f)
-                                            drawCircle(
-                                                brush = Brush.radialGradient(
-                                                    0.0f to stripAccent.copy(alpha = glowAlpha),
-                                                    0.65f to stripAccent.copy(alpha = glowAlpha * 0.35f),
-                                                    1.0f to Color.Transparent,
-                                                    center = Offset(cx, cy),
+                                .drawWithCache {
+                                    val cx = if (centered) size.width * 0.5f else size.width * 0.28f
+                                    val cy = size.height * 0.5f
+                                    val rad = maxOf(size.width * 0.52f, size.height * 1.8f).coerceAtLeast(1f)
+                                    val glowCenter = Offset(cx, cy)
+                                    val glowBrush = Brush.radialGradient(
+                                        0.0f to stripAccent,
+                                        0.65f to stripAccent.copy(alpha = 0.35f),
+                                        1.0f to Color.Transparent,
+                                        center = glowCenter,
+                                        radius = rad,
+                                    )
+                                    onDrawBehind {
+                                        if (!instrumental && vocalEnergy != null) {
+                                            val v = vocalEnergy().coerceIn(0f, 1f)
+                                            if (v > 0.04f) {
+                                                val glowAlpha = (v * v * 0.22f).coerceIn(0f, 0.22f)
+                                                drawCircle(
+                                                    brush = glowBrush,
                                                     radius = rad,
-                                                ),
-                                                radius = rad,
-                                                center = Offset(cx, cy),
-                                                blendMode = BlendMode.Screen,
-                                            )
+                                                    center = glowCenter,
+                                                    alpha = glowAlpha,
+                                                    blendMode = BlendMode.Screen,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -670,7 +678,7 @@ fun CurrentLyricStrip(
                                     trans,
                                     style = fittedTransStyle,
                                     textAlign = if (centered) TextAlign.Center else null,
-                                    color = Color.White.copy(alpha = 0.75f),
+                                    color = Color.White.copy(alpha = transBrightness),
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
@@ -837,6 +845,8 @@ fun FullscreenVideoLyricsOverlay(
     )
     val fsOrigScale = com.prism.music.custom.CustomSettings.rememberFullscreenVideoOrigScale().coerceIn(0.65f, 1.60f)
     val fsTransScale = com.prism.music.custom.CustomSettings.rememberFullscreenVideoTransScale().coerceIn(0.55f, 1.50f)
+    val transBrightness = com.prism.music.custom.CustomSettings.rememberLyricsTransBrightness()
+        .coerceIn(com.prism.music.custom.CustomSettings.MIN_LYRICS_TRANS_BRIGHTNESS, com.prism.music.custom.CustomSettings.MAX_LYRICS_TRANS_BRIGHTNESS)
 
     val clock = rememberLyricClock(isPlaying, CALM_LYRIC_MS)
     val index by remember(lines) { derivedStateOf { lines.indexAt(clock.value) } }
@@ -944,7 +954,7 @@ fun FullscreenVideoLyricsOverlay(
                                 lineHeight = transFontSize * 1.28f,
                                 fontWeight = FontWeight.Medium,
                             ),
-                            color = Color.White.copy(alpha = 0.88f),
+                            color = Color.White.copy(alpha = transBrightness),
                             textAlign = TextAlign.Center,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -1643,6 +1653,8 @@ fun LyricsPanel(
     val lyricsChoice = if (settings.lyrics.font.isEmpty()) settings.fontChoice
         else com.prism.music.data.prefs.FontChoice.entries.firstOrNull { it.name == settings.lyrics.font }
     val axisFamily = remember(lyricsChoice) { lyricsChoice?.let(com.prism.music.ui.theme.AppFonts::axis) }
+    val transBrightness = com.prism.music.custom.CustomSettings.rememberLyricsTransBrightness()
+        .coerceIn(com.prism.music.custom.CustomSettings.MIN_LYRICS_TRANS_BRIGHTNESS, com.prism.music.custom.CustomSettings.MAX_LYRICS_TRANS_BRIGHTNESS)
     // Bold card: the lines sit on the cover's own color (drawn behind the player), the words to come dark.
     val onCard = look.card != null
     androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
@@ -1727,30 +1739,35 @@ fun LyricsPanel(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .drawBehind {
-                        if (isActive && vocalEnergy != null) {
-                            val v = vocalEnergy().coerceIn(0f, 1f)
-                            if (v > 0.04f) {
-                                val glowAlpha = (v * v * 0.22f).coerceIn(0f, 0.22f)
-                                val cx = when {
-                                    centred && !line.alignEnd -> size.width * 0.5f
-                                    line.alignEnd != rtl -> size.width * 0.72f
-                                    else -> size.width * 0.28f
-                                }
-                                val cy = size.height * 0.5f
-                                val rad = maxOf(size.width * 0.55f, size.height * 1.4f)
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        0.0f to lyricAccent.copy(alpha = glowAlpha),
-                                        0.62f to lyricAccent.copy(alpha = glowAlpha * 0.35f),
-                                        1.0f to Color.Transparent,
-                                        center = Offset(cx, cy),
+                    .drawWithCache {
+                        val cx = when {
+                            centred && !line.alignEnd -> size.width * 0.5f
+                            line.alignEnd != rtl -> size.width * 0.72f
+                            else -> size.width * 0.28f
+                        }
+                        val cy = size.height * 0.5f
+                        val rad = maxOf(size.width * 0.55f, size.height * 1.4f).coerceAtLeast(1f)
+                        val glowCenter = Offset(cx, cy)
+                        val glowBrush = Brush.radialGradient(
+                            0.0f to lyricAccent,
+                            0.62f to lyricAccent.copy(alpha = 0.35f),
+                            1.0f to Color.Transparent,
+                            center = glowCenter,
+                            radius = rad,
+                        )
+                        onDrawBehind {
+                            if (isActive && vocalEnergy != null) {
+                                val v = vocalEnergy().coerceIn(0f, 1f)
+                                if (v > 0.04f) {
+                                    val glowAlpha = (v * v * 0.22f).coerceIn(0f, 0.22f)
+                                    drawCircle(
+                                        brush = glowBrush,
                                         radius = rad,
-                                    ),
-                                    radius = rad,
-                                    center = Offset(cx, cy),
-                                    blendMode = BlendMode.Screen,
-                                )
+                                        center = glowCenter,
+                                        alpha = glowAlpha,
+                                        blendMode = BlendMode.Screen,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1772,7 +1789,7 @@ fun LyricsPanel(
                 Box(Modifier.matchParentSize().clip(RoundedCornerShape(10.dp)).indication(press, androidx.compose.foundation.LocalIndication.current))
                 // Inactive lines sit back (as bright as the setting has them); the sung line is drawn in its style.
                 val lineAlpha = if (synced && !isActive) alpha * look.othersAlpha else alpha
-                val extraAlpha = if (isActive) 0.8f else lineAlpha * 0.8f
+                val transAlpha = if (isActive) transBrightness else (lineAlpha * transBrightness).coerceIn(0f, 1f)
                 val textAlign = if (rtl && !centred) TextAlign.End else style.textAlign
                 // A translation, as the look sets it (size decoupled from original lyrics scale so both adjust independently).
                 val extraBaseStyle = style.copy(
@@ -1784,7 +1801,9 @@ fun LyricsPanel(
                     translated?.let { t ->
                         Text(
                             t, style = look.extraStyle(extraBaseStyle, 0.52f, 0.56f),
-                            color = (if (onCard) Color.Black else look.extraColor).copy(alpha = if (onCard) 0.7f else extraAlpha.coerceAtMost(0.75f)),
+                            color = (if (onCard) Color.Black else look.extraColor).copy(
+                                alpha = if (onCard) (transBrightness * 0.90f).coerceIn(0.45f, 1f) else transAlpha,
+                            ),
                             modifier = Modifier.fillMaxWidth().padding(top = if (padTop) 4.dp else 0.dp, bottom = if (padTop) 0.dp else 4.dp),
                         )
                     }
