@@ -494,7 +494,7 @@ class FloatingLyricsOverlayView(
         if (liquidGlassEnabled) {
             val a = ((if (liquidGlassCrystal) 130f else 92f) * liquidGlassStrength).roundToInt().coerceIn(48, 185)
             val rimCol = if (liquidGlassCrystal) Color.argb(a, 196, 244, 255) else Color.argb(a, 255, 255, 255)
-            artBg.setStroke((if (liquidGlassCrystal) 1.0f else 0.8f * density).roundToInt().coerceAtLeast(1), rimCol)
+            artBg.setStroke(((if (liquidGlassCrystal) 1.0f else 0.8f) * density).roundToInt().coerceAtLeast(1), rimCol)
         } else {
             artBg.setStroke(0, Color.TRANSPARENT)
         }

@@ -428,7 +428,11 @@ fun BackdropLayer(style: Backdrop, photo: String?, dim: Float, motion: Boolean, 
         val wash = if (style.group == BackdropGroup.SIMPLE) base * 0.5f else base
         // A solid color asked for as it is (no softness) gets nothing over it: the wash's foot would grey it.
         // Liquid Glass backdrops handle contrast and softness cleanly inside their own optical shader.
-        if (style.kind != BackdropKind.LIQUID_GLASS && (style != Backdrop.COLOR || dim > 0f)) Box(
+        val liquidAmbientPreview = style == Backdrop.DEFAULT &&
+            ambientFrostShown(LocalAppSettings.current, dark) &&
+            com.prism.music.custom.CustomLiquidGlass.isEnabled() &&
+            com.prism.music.custom.CustomSettings.rememberLiquidAmbientBackdrop()
+        if (style.kind != BackdropKind.LIQUID_GLASS && !liquidAmbientPreview && (style != Backdrop.COLOR || dim > 0f)) Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(listOf(bg.copy(alpha = wash * 0.7f), bg.copy(alpha = wash), bg.copy(alpha = (wash + 0.25f).coerceAtMost(0.95f))))
             ),

@@ -173,7 +173,7 @@ private class LiquidBackdropShader {
                     float cAlb = pow(abs(sin(p.x * 4.8 + p.y * 3.8 + a) * cos(p.x * 3.6 - p.y * 4.5 - a)), 4.4);
                     prismBand = diagP * 0.55;
                     caust = cAlb * 0.36 + prismBand * 0.20;
-                    prismTint = lerp(uC0, uC2, uv.y) * diagP * 0.30;
+                    prismTint = mix(uC0, uC2, uv.y) * diagP * 0.30;
                 } else {
                     // 0: Liquid Silk / Ambient Default — 은은하고 맑은 리퀴드 실크
                     float cSilk = pow(abs(sin(p.x * 4.2 + p.y * 3.4 + a) * cos(p.x * 3.2 - p.y * 4.1 - a)), 5.0);
