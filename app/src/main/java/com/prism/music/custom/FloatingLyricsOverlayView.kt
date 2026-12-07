@@ -1427,7 +1427,7 @@ class FloatingLyricsOverlayView(
             canvas.drawPath(clipPath, rimPaint)
 
             if (liquidGlassEnabled) {
-                ensureGlassShaders(w, h, cPrimary)
+                ensureGlassShaders(w, h, moodTheme?.primaryColorInt ?: accentColor)
                 val bevelInset = rimStroke * 0.85f
                 rectF.set(bevelInset, bevelInset, w - bevelInset, h - bevelInset)
                 val brT = (topR - bevelInset).coerceAtLeast(0f)
