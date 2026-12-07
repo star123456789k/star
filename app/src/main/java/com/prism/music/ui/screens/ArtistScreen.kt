@@ -359,6 +359,7 @@ private fun ArtistContent(opened: ArtistOpened, bottomPadding: Dp) {
     ArtworkAccent(palette, override = ownColor) {
         Box(Modifier.fillMaxSize().onSizeChanged { with(density) { pageHeight = it.height.toDp(); pageWidth = it.width.toDp() } }) {
             FrostedBackdrop(frost, palette, heroHeight, heroScroll, bleed = true)
+            com.prism.music.custom.GlobalAppMoodBackdrop(Modifier.fillMaxSize())
             LazyColumn(state = list, contentPadding = PaddingValues(bottom = bottomPadding + 32.dp)) {
                 item("hero") {
                     Hero(

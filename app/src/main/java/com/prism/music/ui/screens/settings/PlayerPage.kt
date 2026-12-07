@@ -677,7 +677,7 @@ internal fun PlayerVisualizerRows() {
             listOf(0, 1, 2),
             moodIntensity,
             { com.prism.music.custom.CustomSettings.MOOD_EFFECT_INTENSITY_LABELS[it] },
-            info = "재생 화면 배경에 나타나는 분위기 이펙트의 선명도와 밀도를 조절합니다.",
+            info = "재생 화면과 홈·플레이리스트 등 앱 전역 배경에 나타나는 분위기 이펙트의 선명도와 밀도를 조절합니다.",
             changed = moodIntensity != com.prism.music.custom.CustomSettings.DEFAULT_MOOD_EFFECT_INTENSITY,
         ) { com.prism.music.custom.CustomSettings.setMoodEffectIntensity(context, it) }
     }

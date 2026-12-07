@@ -899,6 +899,7 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
     ArtworkAccent(palette) {
         Box(Modifier.fillMaxSize().onSizeChanged { with(density) { pageHeight = it.height.toDp(); pageWidth = it.width.toDp() } }) {
             FrostedBackdrop(frost, palette, heroHeight, heroScroll, parallax = if (hero) 0.5f else 0.35f, bleed = true)
+            com.prism.music.custom.GlobalAppMoodBackdrop(Modifier.fillMaxSize())
             val header: @Composable () -> Unit = {
                 if (hero) HeroHeader(type, shown, art, { if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset else 0 }, heroHeight)
                 else Header(type, shown, art, coverKey) { coverSheet = true }

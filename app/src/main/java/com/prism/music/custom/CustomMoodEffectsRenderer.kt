@@ -2,6 +2,8 @@ package com.prism.music.custom
 
 import android.graphics.BlendMode as AndroidBlendMode
 import android.graphics.Canvas as AndroidCanvas
+import android.graphics.ColorMatrix as AndroidColorMatrix
+import android.graphics.ColorMatrixColorFilter as AndroidColorMatrixColorFilter
 import android.graphics.LinearGradient as AndroidLinearGradient
 import android.graphics.Paint as AndroidPaint
 import android.graphics.Path as AndroidPath
@@ -117,6 +119,46 @@ internal class MoodRenderCache {
     val bgPaint: AndroidPaint = AndroidPaint().apply {
         style = AndroidPaint.Style.FILL
         isAntiAlias = false
+    }
+
+    private var configuredLightMode: Boolean = false
+    private val lightSurfaceColorFilter = AndroidColorMatrixColorFilter(
+        AndroidColorMatrix(
+            floatArrayOf(
+                0.84f, -0.05f, -0.05f, 0f, -12f,
+                -0.05f, 0.84f, -0.05f, 0f, -12f,
+                -0.05f, -0.05f, 0.84f, 0f, -12f,
+                0f, 0f, 0f, 1f, 0f,
+            ),
+        ),
+    )
+
+    /** 다크/라이트 배경 명도에 맞춰 파티클 블렌드 모드와 명도 보정 필터를 0-할당으로 전환합니다. */
+    fun setLightSurface(light: Boolean) {
+        if (configuredLightMode == light) return
+        configuredLightMode = light
+        if (light) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                addFillPaint.blendMode = AndroidBlendMode.SRC_OVER
+                addStrokePaint.blendMode = AndroidBlendMode.SRC_OVER
+            } else {
+                addFillPaint.xfermode = null
+                addStrokePaint.xfermode = null
+            }
+            addFillPaint.colorFilter = lightSurfaceColorFilter
+            addStrokePaint.colorFilter = lightSurfaceColorFilter
+        } else {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                addFillPaint.blendMode = AndroidBlendMode.PLUS
+                addStrokePaint.blendMode = AndroidBlendMode.PLUS
+            } else {
+                val add = PorterDuffXfermode(PorterDuff.Mode.ADD)
+                addFillPaint.xfermode = add
+                addStrokePaint.xfermode = add
+            }
+            addFillPaint.colorFilter = null
+            addStrokePaint.colorFilter = null
+        }
     }
 
     var maxAmbientParticles: Int = MOOD_PARTICLE_COUNT

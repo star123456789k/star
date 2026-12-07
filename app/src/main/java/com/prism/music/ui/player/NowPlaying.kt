@@ -853,9 +853,6 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         remember(reactiveAccent) { AlbumThreeColors(reactiveAccent, reactiveAccent, reactiveAccent) }
     }
 
-    // Only ever the song's album (tapping it opens the album); nothing for songs without one.
-    val originAlbum = song.album?.takeIf { it.id != null && it.title.isNotBlank() }
-
     // The bottom row's buttons that open something over the player (Settings → Player → Buttons).
     val onButton: (com.prism.music.data.prefs.PlayerButton) -> Unit = { b ->
         when (b) {
@@ -1257,7 +1254,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                     val handleGlass = com.prism.music.custom.CustomLiquidGlass.isEnabled()
                     Box(
                         Modifier.align(Alignment.TopCenter).testTag("playerHandle")
-                            .offset { IntOffset(0, lerp(6.dp, (DISMISS_STRIP - 5.dp) / 2, p()).roundToPx()) }
+                            .offset { IntOffset(0, lerp(10.dp, (DISMISS_STRIP - 5.dp) / 2, p()).roundToPx()) }
                             .size(width = if (handleGlass) 40.dp else 36.dp, height = 4.dp)
                             .clip(RoundedCornerShape(2.dp))
                             .then(
@@ -1270,13 +1267,6 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                 },
                             ),
                     )
-                }
-                if (collapse.value < 0.999f && settings.showPlayingFrom && originAlbum != null) PlaybackOriginCaption(
-                    // The song's own album, which needn't be what's playing (a playlist, a radio): not "Playing from".
-                    tr(R.string.from_the_album_2, originAlbum.title),
-                    Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = 1f - p() },
-                ) {
-                    onCollapse(); nav.go(Routes.album(originAlbum.id!!))
                 }
             }
 

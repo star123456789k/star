@@ -119,6 +119,7 @@ import com.prism.music.ui.theme.PrismIcons
 import com.prism.music.ui.theme.rememberHaptics
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlin.math.roundToInt
 
 val PLAYER_GUTTER = 30.dp
 private val BOTTOM_ACTION_SIZE = 44.dp
@@ -185,6 +186,8 @@ fun ThinSlider(
     highlightPeak: Float? = null,
     /** 유튜브 영상 챕터 경계 위치 목록(0..1): 재생바 위 구간 구분 노치. */
     chapterMarks: List<Float> = emptyList(),
+    /** 재생된 구간을 색상 대신 실시간 굴절 리퀴드 글래스 캡슐로 표시. */
+    liquidPlayed: Boolean = false,
 ) {
     var dragging by remember { mutableStateOf(false) }
     val markTapNow by androidx.compose.runtime.rememberUpdatedState(markTap.takeIf { onMarkTap != null })
@@ -228,14 +231,17 @@ fun ThinSlider(
     // later landed in the wrong place).
     val onChange by androidx.compose.runtime.rememberUpdatedState(onValueChange)
     val onFinished by androidx.compose.runtime.rememberUpdatedState(onValueChangeFinished)
-    val height by animateDpAsState(
-        if (dragging) activeHeight else idleHeight,
-        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
-        label = "sliderHeight",
-    )
     val liquidGlassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
     val crystalGlassOn = com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
+    val useLiquidPlayed = liquidPlayed && liquidGlassOn && wave == null && shape == null
+    val targetIdleHeight = if (useLiquidPlayed) idleHeight.coerceAtLeast(8.dp) else idleHeight
+    val targetActiveHeight = if (useLiquidPlayed) activeHeight.coerceAtLeast(13.dp) else activeHeight
+    val height by animateDpAsState(
+        if (dragging) targetActiveHeight else targetIdleHeight,
+        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "sliderHeight",
+    )
     val dragMorph by animateFloatAsState(
         if (dragging) 1f else 0f,
         spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium),
@@ -244,7 +250,7 @@ fun ThinSlider(
     Box(
         modifier
             .fillMaxWidth()
-            .height(activeHeight + if (hasHeatWave) 32.dp else 22.dp)
+            .height(targetActiveHeight + if (hasHeatWave) 32.dp else 22.dp)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -284,94 +290,12 @@ fun ThinSlider(
                 .then(if (markTag != null) Modifier.testTag(markTag) else Modifier)
                 .semantics { onClick(markLabel) { onMarkTap(); true } },
         )
-        Canvas(
-            Modifier
-                .fillMaxWidth()
-                .then(if (hasHeatWave) Modifier.padding(top = 10.dp) else Modifier)
-                .height(height)
-        ) {
-            val r = CornerRadius(size.height / 2f)
-            val filled = size.width * value.coerceIn(0f, 1f)
-            // 유튜브 앱 스타일 구간 인기도 물결 곡선 (재생바 바로 위)
-            if (hasHeatWave && smoothHeat != null) {
-                drawHeatmapWave(
-                    samples = smoothHeat,
-                    filledX = filled,
-                    fillPath = heatFillPath,
-                    strokePath = heatStrokePath,
-                    highlightRange = highlightRange,
-                    highlightPeak = highlightPeak,
-                )
-            }
-            // The player is always dark: White light's white (not its mid grey) on it (Reddit: "white is giving gray").
-            val brush = fill ?: if (spectrum) Brush.horizontalGradient(*com.prism.music.ui.theme.PrismTokens.spectrumColors(true).toTypedArray(), startX = 0f, endX = size.width) else null
-            if (wave != null && wave.isNotEmpty()) {
-                // The waveform: a bar per point, its height the song's loudness there; the played part in the fill.
-                val step = size.width / wave.size
-                val w = (step * 0.6f).coerceAtLeast(1f)
-                val bars = CornerRadius(w / 2)
-                wave.forEachIndexed { i, v ->
-                    val h = size.height * (0.18f + 0.82f * v.coerceIn(0f, 1f))
-                    val x = step * i + (step - w) / 2
-                    val top = Offset(x, (size.height - h) / 2)
-                    val bar = Size(w, h)
-                    if (x + w / 2 <= filled) {
-                        if (brush != null) drawRoundRect(brush, top, bar, bars) else drawRoundRect(Color.White.copy(alpha = 0.92f), top, bar, bars)
-                    } else drawRoundRect(Color.White.copy(alpha = 0.22f), top, bar, bars)
-                }
-            } else if (shape != null && outline != null) {
-                // Shaped by the crossfade (1.8.1, as the owner's mockup): the bar's outline, the played part of it in the
-                // fill up to the playhead, the rest in the track's grey.
-                val path = outline.outline(shape, size.width, size.height)
-                drawPath(path, Color.White.copy(alpha = 0.20f))
-                if (secondary > 0f) clipRect(right = size.width * secondary.coerceIn(0f, 1f)) { drawPath(path, Color.White.copy(alpha = 0.12f)) }
-                if (filled > 0f) {
-                    val beat = pulse?.invoke()?.coerceIn(0f, 1f) ?: 0f
-                    if (beat > 0.02f) {
-                        val grow = size.height * 1.6f * beat
-                        val glow = brush ?: androidx.compose.ui.graphics.SolidColor(Color.White)
-                        drawRoundRect(glow, Offset(0f, -grow), Size(filled, size.height + 2 * grow), CornerRadius(size.height / 2 + grow), alpha = 0.22f * beat)
-                    }
-                    clipRect(right = filled) {
-                        if (brush != null) drawPath(path, brush) else drawPath(path, Color.White.copy(alpha = 0.92f))
-                    }
-                }
-            } else {
-                drawRoundRect(Color.White.copy(alpha = if (liquidGlassOn) 0.18f else 0.20f), cornerRadius = r)
-                if (liquidGlassOn) {
-                    val grooveAlpha = (0.16f * glassScale).coerceAtMost(0.28f)
-                    drawLine(
-                        Color.White.copy(alpha = grooveAlpha),
-                        Offset(r.x * 0.6f, 0.45.dp.toPx()),
-                        Offset((size.width - r.x * 0.6f).coerceAtLeast(r.x), 0.45.dp.toPx()),
-                        strokeWidth = 0.75.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                }
-                if (secondary > 0f) drawRoundRect(Color.White.copy(alpha = 0.12f), size = Size(size.width * secondary.coerceIn(0f, 1f), size.height), cornerRadius = r)
-                val played = Size(filled.coerceAtLeast(size.height).coerceAtMost(size.width), size.height)
-                if (filled > 0f) {
-                    // Pulse: the played part swells around its middle and a soft glow rises from it.
-                    val beat = pulse?.invoke()?.coerceIn(0f, 1f) ?: 0f
-                    if (beat > 0.02f) {
-                        val grow = size.height * 1.6f * beat
-                        val glow = brush ?: androidx.compose.ui.graphics.SolidColor(Color.White)
-                        drawRoundRect(glow, Offset(0f, -grow), Size(played.width, size.height + 2 * grow), CornerRadius(size.height / 2 + grow), alpha = 0.22f * beat)
-                    }
-                    if (brush != null) drawRoundRect(brush, size = played, cornerRadius = r)
-                    else drawRoundRect(Color.White.copy(alpha = 0.92f), size = played, cornerRadius = r)
-                    if (liquidGlassOn && played.width > size.height * 1.2f) {
-                        drawLine(
-                            (if (crystalGlassOn) Color(0xFF99F6FF) else Color.White).copy(alpha = ((if (crystalGlassOn) 0.48f else 0.28f) * glassScale).coerceAtMost(0.62f)),
-                            Offset(r.x * 0.6f, 0.5.dp.toPx()),
-                            Offset((played.width - r.x * 0.6f).coerceAtLeast(r.x), 0.5.dp.toPx()),
-                            strokeWidth = (if (crystalGlassOn) 0.9.dp else 0.7.dp).toPx(),
-                            cap = StrokeCap.Round,
-                        )
-                    }
-                    ribbons?.let { drawRibbonStrands(strands, filled, it(), brush) }
-                }
-            }
+        val barMod = Modifier
+            .fillMaxWidth()
+            .then(if (hasHeatWave) Modifier.padding(top = 10.dp) else Modifier)
+            .height(height)
+
+        fun androidx.compose.ui.graphics.drawscope.DrawScope.drawForegroundMarkers(filled: Float) {
             // 유튜브 챕터(타임스탬프) 경계 구분 노치
             if (chapterMarks.isNotEmpty() && wave == null) {
                 val gapW = 1.8.dp.toPx()
@@ -523,6 +447,170 @@ fun ThinSlider(
                     corner,
                     style = androidx.compose.ui.graphics.drawscope.Stroke(1.05.dp.toPx()),
                 )
+            }
+        }
+
+        if (useLiquidPlayed) {
+            Canvas(barMod) {
+                val r = CornerRadius(size.height / 2f)
+                val filled = size.width * value.coerceIn(0f, 1f)
+                if (hasHeatWave && smoothHeat != null) {
+                    drawHeatmapWave(
+                        samples = smoothHeat,
+                        filledX = filled,
+                        fillPath = heatFillPath,
+                        strokePath = heatStrokePath,
+                        highlightRange = highlightRange,
+                        highlightPeak = highlightPeak,
+                    )
+                }
+                drawRoundRect(Color.White.copy(alpha = 0.14f), cornerRadius = r)
+                val grooveAlpha = (0.07f * glassScale).coerceAtMost(0.14f)
+                drawLine(
+                    Color.White.copy(alpha = grooveAlpha),
+                    Offset(r.x * 0.6f, 0.45.dp.toPx()),
+                    Offset((size.width - r.x * 0.6f).coerceAtLeast(r.x), 0.45.dp.toPx()),
+                    strokeWidth = 0.6.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+                if (secondary > 0f) {
+                    drawRoundRect(Color.White.copy(alpha = 0.10f), size = Size(size.width * secondary.coerceIn(0f, 1f), size.height), cornerRadius = r)
+                }
+                if (filled > 0f) {
+                    val beat = pulse?.invoke()?.coerceIn(0f, 1f) ?: 0f
+                    if (beat > 0.02f) {
+                        val grow = size.height * 1.6f * beat
+                        val glowColor = if (crystalGlassOn) Color(0xFFE0F2FE) else Color.White
+                        val playedW = filled.coerceAtLeast(size.height).coerceAtMost(size.width)
+                        drawRoundRect(
+                            androidx.compose.ui.graphics.SolidColor(glowColor),
+                            Offset(0f, -grow),
+                            Size(playedW, size.height + 2 * grow),
+                            CornerRadius(size.height / 2 + grow),
+                            alpha = 0.22f * beat,
+                        )
+                    }
+                }
+            }
+            if (value > 0.0005f) {
+                Box(barMod, contentAlignment = Alignment.CenterStart) {
+                    com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+                        modifier = Modifier.layout { measurable, constraints ->
+                            if (!constraints.hasBoundedWidth || !constraints.hasBoundedHeight) {
+                                val p = measurable.measure(constraints)
+                                return@layout layout(p.width, p.height) { p.place(0, 0) }
+                            }
+                            val maxW = constraints.maxWidth.coerceAtLeast(1)
+                            val barH = constraints.maxHeight.coerceAtLeast(1)
+                            val playedW = (maxW * value.coerceIn(0f, 1f)).roundToInt()
+                                .coerceAtLeast(barH)
+                                .coerceAtMost(maxW)
+                            val placeable = measurable.measure(Constraints.fixed(playedW, barH))
+                            layout(playedW, barH) { placeable.place(0, 0) }
+                        },
+                        shape = CircleShape,
+                        active = false,
+                        pressed = dragging,
+                        elevation = 6.dp,
+                        fallbackBg = Color.White.copy(alpha = 0.22f),
+                        fallbackBorder = Color.White.copy(alpha = 0.34f),
+                        glassTint = Color.Unspecified,
+                        accentTint = Color.Unspecified,
+                    ) {}
+                }
+            }
+            Canvas(barMod) {
+                val filled = size.width * value.coerceIn(0f, 1f)
+                if (filled > 0f) {
+                    ribbons?.let { drawRibbonStrands(strands, filled, it(), brush = null) }
+                }
+                drawForegroundMarkers(filled)
+            }
+        } else {
+            Canvas(barMod) {
+                val r = CornerRadius(size.height / 2f)
+                val filled = size.width * value.coerceIn(0f, 1f)
+                // 유튜브 앱 스타일 구간 인기도 물결 곡선 (재생바 바로 위)
+                if (hasHeatWave && smoothHeat != null) {
+                    drawHeatmapWave(
+                        samples = smoothHeat,
+                        filledX = filled,
+                        fillPath = heatFillPath,
+                        strokePath = heatStrokePath,
+                        highlightRange = highlightRange,
+                        highlightPeak = highlightPeak,
+                    )
+                }
+                // The player is always dark: White light's white (not its mid grey) on it (Reddit: "white is giving gray").
+                val brush = fill ?: if (spectrum) Brush.horizontalGradient(*com.prism.music.ui.theme.PrismTokens.spectrumColors(true).toTypedArray(), startX = 0f, endX = size.width) else null
+                if (wave != null && wave.isNotEmpty()) {
+                    // The waveform: a bar per point, its height the song's loudness there; the played part in the fill.
+                    val step = size.width / wave.size
+                    val w = (step * 0.6f).coerceAtLeast(1f)
+                    val bars = CornerRadius(w / 2)
+                    wave.forEachIndexed { i, v ->
+                        val h = size.height * (0.18f + 0.82f * v.coerceIn(0f, 1f))
+                        val x = step * i + (step - w) / 2
+                        val top = Offset(x, (size.height - h) / 2)
+                        val bar = Size(w, h)
+                        if (x + w / 2 <= filled) {
+                            if (brush != null) drawRoundRect(brush, top, bar, bars) else drawRoundRect(Color.White.copy(alpha = 0.92f), top, bar, bars)
+                        } else drawRoundRect(Color.White.copy(alpha = 0.22f), top, bar, bars)
+                    }
+                } else if (shape != null && outline != null) {
+                    // Shaped by the crossfade (1.8.1, as the owner's mockup): the bar's outline, the played part of it in the
+                    // fill up to the playhead, the rest in the track's grey.
+                    val path = outline.outline(shape, size.width, size.height)
+                    drawPath(path, Color.White.copy(alpha = 0.20f))
+                    if (secondary > 0f) clipRect(right = size.width * secondary.coerceIn(0f, 1f)) { drawPath(path, Color.White.copy(alpha = 0.12f)) }
+                    if (filled > 0f) {
+                        val beat = pulse?.invoke()?.coerceIn(0f, 1f) ?: 0f
+                        if (beat > 0.02f) {
+                            val grow = size.height * 1.6f * beat
+                            val glow = brush ?: androidx.compose.ui.graphics.SolidColor(Color.White)
+                            drawRoundRect(glow, Offset(0f, -grow), Size(filled, size.height + 2 * grow), CornerRadius(size.height / 2 + grow), alpha = 0.22f * beat)
+                        }
+                        clipRect(right = filled) {
+                            if (brush != null) drawPath(path, brush) else drawPath(path, Color.White.copy(alpha = 0.92f))
+                        }
+                    }
+                } else {
+                    drawRoundRect(Color.White.copy(alpha = if (liquidGlassOn) 0.18f else 0.20f), cornerRadius = r)
+                    if (liquidGlassOn) {
+                        val grooveAlpha = (0.16f * glassScale).coerceAtMost(0.28f)
+                        drawLine(
+                            Color.White.copy(alpha = grooveAlpha),
+                            Offset(r.x * 0.6f, 0.45.dp.toPx()),
+                            Offset((size.width - r.x * 0.6f).coerceAtLeast(r.x), 0.45.dp.toPx()),
+                            strokeWidth = 0.75.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                    if (secondary > 0f) drawRoundRect(Color.White.copy(alpha = 0.12f), size = Size(size.width * secondary.coerceIn(0f, 1f), size.height), cornerRadius = r)
+                    val played = Size(filled.coerceAtLeast(size.height).coerceAtMost(size.width), size.height)
+                    if (filled > 0f) {
+                        // Pulse: the played part swells around its middle and a soft glow rises from it.
+                        val beat = pulse?.invoke()?.coerceIn(0f, 1f) ?: 0f
+                        if (beat > 0.02f) {
+                            val grow = size.height * 1.6f * beat
+                            val glow = brush ?: androidx.compose.ui.graphics.SolidColor(Color.White)
+                            drawRoundRect(glow, Offset(0f, -grow), Size(played.width, size.height + 2 * grow), CornerRadius(size.height / 2 + grow), alpha = 0.22f * beat)
+                        }
+                        if (brush != null) drawRoundRect(brush, size = played, cornerRadius = r)
+                        else drawRoundRect(Color.White.copy(alpha = 0.92f), size = played, cornerRadius = r)
+                        if (liquidGlassOn && played.width > size.height * 1.2f) {
+                            drawLine(
+                                (if (crystalGlassOn) Color(0xFF99F6FF) else Color.White).copy(alpha = ((if (crystalGlassOn) 0.48f else 0.28f) * glassScale).coerceAtMost(0.62f)),
+                                Offset(r.x * 0.6f, 0.5.dp.toPx()),
+                                Offset((played.width - r.x * 0.6f).coerceAtLeast(r.x), 0.5.dp.toPx()),
+                                strokeWidth = (if (crystalGlassOn) 0.9.dp else 0.7.dp).toPx(),
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                        ribbons?.let { drawRibbonStrands(strands, filled, it(), brush) }
+                    }
+                }
+                drawForegroundMarkers(filled)
             }
         }
     }
@@ -777,7 +865,7 @@ fun PlayerScrubber(positionMs: Long, durationMs: Long, centerLabel: @Composable 
     // A live stream has no start or end: a full bar marked LIVE, not a clock of its rolling window.
     if (current?.isLive == true) {
         Column(Modifier.fillMaxWidth()) {
-            ThinSlider(value = 1f, onValueChange = {}, idleHeight = 7.dp, activeHeight = 7.dp)
+            ThinSlider(value = 1f, onValueChange = {}, idleHeight = 7.dp, activeHeight = 7.dp, liquidPlayed = true)
             Box(Modifier.fillMaxWidth().offset(y = (-9).dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(7.dp).background(Color(0xFFFF4D4D), androidx.compose.foundation.shape.CircleShape))
@@ -962,6 +1050,7 @@ fun PlayerScrubber(positionMs: Long, durationMs: Long, centerLabel: @Composable 
             highlightRange = highlight?.range,
             highlightPeak = highlight?.peakFrac,
             chapterMarks = chapterMarks,
+            liquidPlayed = true,
         )
         Box(Modifier.fillMaxWidth().offset(y = (-9).dp).heightIn(min = 16.dp)) {
             val elapsed = settings.player.times == com.prism.music.data.prefs.PlayerTimes.BOTH || settings.player.times == com.prism.music.data.prefs.PlayerTimes.ELAPSED

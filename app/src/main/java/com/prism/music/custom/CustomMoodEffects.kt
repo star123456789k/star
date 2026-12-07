@@ -4,9 +4,12 @@ import android.content.Context
 import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -24,8 +27,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.prism.music.data.SongVersions
 import com.prism.music.data.lyrics.LyricLine
 import com.prism.music.data.model.Song
+import com.prism.music.data.prefs.PerformancePart
+import com.prism.music.ui.components.rememberArtPalette
 import com.prism.music.ui.player.FrameRate120Gate
+import com.prism.music.ui.player.onDark
+import com.prism.music.ui.theme.LocalAppSettings
 import com.prism.music.ui.theme.LocalContainer
+import com.prism.music.ui.theme.LocalIsDark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -145,6 +153,24 @@ object CustomMoodEffects {
     private val resolvedIndex = LinkedHashMap<String, MoodCollectionEntry>()
     @Volatile private var indexLoaded = false
     @Volatile private var legacySynced = false
+
+    @Volatile
+    var resolvedSongId: String? = null
+
+    @Volatile
+    var resolvedOverride: String = ""
+
+    fun markResolved(songId: String?, overrideKey: String) {
+        resolvedSongId = songId
+        resolvedOverride = overrideKey
+    }
+
+    fun clearActiveMood() {
+        resolvedSongId = null
+        resolvedOverride = ""
+        _activeMoodFlow.value = null
+        _noLyricsAccentFlow.value = false
+    }
 
     fun setNoLyricsAccentMode(active: Boolean) {
         _noLyricsAccentFlow.value = active
@@ -976,7 +1002,22 @@ Return pure JSON only:
     }
 }
 
-private class MoodAnimState {
+private fun createMoodParticles(): Array<MoodParticle> = Array(MOOD_PARTICLE_COUNT) { i ->
+    MoodParticle(
+        x = (i * 0.6180339887f + 0.13f) % 1f,
+        y = (i * 0.3819660113f + 0.07f) % 1f,
+        vx = ((i % 7) - 3) * 0.014f,
+        vy = 0.08f + (i % 6) * 0.032f,
+        size = 0.65f + (i % 5) * 0.24f,
+        phase = i * 1.41f,
+        depth = 0.40f + (i % 5) * 0.15f,
+        rotDeg = (i * 37f) % 360f,
+        rotSpeed = ((i % 5) - 2) * 28f,
+        colorSlot = i % 4,
+    )
+}
+
+internal class MoodAnimState {
     var presence: Float = 0f
     var timeSec: Float = 0f
     var currentTheme: MoodEffectTheme? = null
@@ -1020,8 +1061,9 @@ fun MoodEffectOverlayLayer(
     if (!enabled || inkLight || reduceMotion) {
         LaunchedEffect(enabled, inkLight, reduceMotion) {
             CustomMoodEffects.activeVisualPresence = 0f
-            CustomMoodEffects.setNoLyricsAccentMode(false)
-            if (!enabled) CustomMoodEffects.updateActiveMood(null)
+            if (!enabled) {
+                CustomMoodEffects.clearActiveMood()
+            }
         }
         return
     }
@@ -1038,6 +1080,7 @@ fun MoodEffectOverlayLayer(
             resolvedAccentMode = false
             CustomMoodEffects.setNoLyricsAccentMode(false)
             CustomMoodEffects.updateActiveMood(res)
+            CustomMoodEffects.markResolved(song.id, overrideName)
             return@LaunchedEffect
         }
 
@@ -1070,12 +1113,14 @@ fun MoodEffectOverlayLayer(
                 resolvedMatch = null
                 CustomMoodEffects.updateActiveMood(null)
             }
+            CustomMoodEffects.markResolved(song.id, overrideName)
         } else if (!lyricsLoading) {
             // 가사 조회 완료 후 가사가 없는 곡(연주곡 등)은 제목 키워드 추측 없이 강조 색상 이펙트 적용
             resolvedMatch = null
             resolvedAccentMode = true
             CustomMoodEffects.updateActiveMood(null)
             CustomMoodEffects.setNoLyricsAccentMode(true)
+            CustomMoodEffects.markResolved(song.id, overrideName)
         } else {
             // 가사 로딩 중에는 잘못된 제목 키워드가 깜빡이지 않도록 잠시 대기
             resolvedMatch = null
@@ -1099,22 +1144,7 @@ fun MoodEffectOverlayLayer(
         }
     }
 
-    val particles = remember {
-        Array(MOOD_PARTICLE_COUNT) { i ->
-            MoodParticle(
-                x = (i * 0.6180339887f + 0.13f) % 1f,
-                y = (i * 0.3819660113f + 0.07f) % 1f,
-                vx = ((i % 7) - 3) * 0.014f,
-                vy = 0.08f + (i % 6) * 0.032f,
-                size = 0.65f + (i % 5) * 0.24f,
-                phase = i * 1.41f,
-                depth = 0.40f + (i % 5) * 0.15f,
-                rotDeg = (i * 37f) % 360f,
-                rotSpeed = ((i % 5) - 2) * 28f,
-                colorSlot = i % 4,
-            )
-        }
-    }
+    val particles = remember { createMoodParticles() }
     val warpParticles = remember {
         Array(MOOD_WARP_COUNT) { i ->
             val a = ((i * 2.3999632f) % (2.0 * PI).toFloat())
@@ -1290,6 +1320,276 @@ fun MoodEffectOverlayLayer(
             if (bw > 0.01f) {
                 drawAccentBassWarpEffect(warpParticles, renderCache, t, nv, bw, bb, ki, bassSpeedMultiplier, ox, oy, cA, cB, cC)
             }
+        }
+    }
+}
+
+/**
+ * 홈·플레이리스트·보관함 등 앱 전역 배경에서 공유하는 단일 분위기 이펙트 시뮬레이션 상태.
+ */
+class GlobalAppMoodState {
+    internal val particles: Array<MoodParticle> = createMoodParticles()
+    internal val anim = MoodAnimState()
+    val frameTick = mutableLongStateOf(0L)
+    var mounted by mutableStateOf(false)
+    var currentSongThumbnail by mutableStateOf<String?>(null)
+}
+
+val LocalGlobalAppMoodState = compositionLocalOf<GlobalAppMoodState?> { null }
+
+/**
+ * MainActivity 루트에서 한 번만 실행되어 현재 재생 곡의 분위기를 해석하고,
+ * 재생 화면이 앱을 가리지 않는 동안 [GlobalAppMoodState]의 파티클을 단일 루프로 진행시킵니다.
+ */
+@Composable
+fun GlobalAppMoodDriver(
+    state: GlobalAppMoodState,
+    playerOpen: Boolean,
+    hiddenByPlayer: () -> Boolean,
+) {
+    val c = LocalContainer.current
+    val context = LocalContext.current
+    val settings = LocalAppSettings.current
+    val enabled = CustomSettings.rememberMoodEffectEnabled()
+    val overrideName = CustomSettings.rememberMoodEffectOverride()
+    val song by c.player.currentSong.collectAsState()
+    val isPlaying by c.player.isPlaying.collectAsState()
+    val activeMood by CustomMoodEffects.activeMoodFlow.collectAsState()
+    val noLyricsAccent by CustomMoodEffects.noLyricsAccentFlow.collectAsState()
+
+    state.currentSongThumbnail = song?.thumbnail
+
+    val playerUsesWhite = settings.player.background == com.prism.music.data.prefs.PlayerBackground.WHITE
+    LaunchedEffect(song?.id, enabled, overrideName, playerOpen, playerUsesWhite) {
+        val curSong = song
+        if (!enabled || curSong == null) {
+            CustomMoodEffects.clearActiveMood()
+            return@LaunchedEffect
+        }
+        val manual = MoodEffectTheme.fromKey(overrideName)
+        if (manual != null) {
+            val res = MoodMatchResult(manual, manual.label, "직접 고정 선택")
+            CustomMoodEffects.setNoLyricsAccentMode(false)
+            CustomMoodEffects.updateActiveMood(res)
+            CustomMoodEffects.markResolved(curSong.id, overrideName)
+            return@LaunchedEffect
+        }
+        if (playerOpen && !playerUsesWhite) {
+            return@LaunchedEffect
+        }
+        if (CustomMoodEffects.resolvedSongId == curSong.id && CustomMoodEffects.resolvedOverride == overrideName) {
+            return@LaunchedEffect
+        }
+
+        val cachedInstant = withContext(Dispatchers.IO) {
+            CustomMoodEffects.getCachedAiMatch(context, curSong.id)
+        }
+        if (cachedInstant != null) {
+            CustomMoodEffects.setNoLyricsAccentMode(false)
+            CustomMoodEffects.updateActiveMood(cachedInstant)
+        }
+
+        kotlinx.coroutines.delay(150)
+
+        if (curSong.isEpisode || curSong.isLive) {
+            CustomMoodEffects.updateActiveMood(null)
+            CustomMoodEffects.setNoLyricsAccentMode(true)
+            CustomMoodEffects.markResolved(curSong.id, overrideName)
+            return@LaunchedEffect
+        }
+
+        val lyrics = withContext(Dispatchers.IO) {
+            runCatching { c.lyrics.savedOnly(curSong) ?: c.lyrics.auto(curSong) }.getOrNull()
+        }
+        val lines = lyrics?.lines.orEmpty()
+        if (CustomMoodEffects.hasActualLyrics(lines)) {
+            CustomMoodEffects.setNoLyricsAccentMode(false)
+            val targetLang = c.settings.current.lyrics.translateTo
+            val quick = withContext(Dispatchers.IO) {
+                val transTitle = runCatching { CustomTitleTranslator.getBestCached(context, curSong, targetLang) }.getOrNull()
+                val match = CustomMoodEffects.getCachedAiMatch(context, curSong.id)
+                    ?: CustomMoodEffects.matchByKeywords(context, curSong, lines, transTitle)
+                if (match != null) {
+                    CustomMoodEffects.recordResolvedMood(context, curSong, match)
+                }
+                match
+            }
+            if (quick != null) {
+                CustomMoodEffects.updateActiveMood(quick)
+            }
+            val ai = CustomMoodEffects.classifyWithAiIfAvailable(context, c.http, curSong, lines)
+            if (ai != null) {
+                withContext(Dispatchers.IO) {
+                    CustomMoodEffects.recordResolvedMood(context, curSong, ai)
+                }
+                CustomMoodEffects.updateActiveMood(ai)
+            } else if (quick == null) {
+                CustomMoodEffects.updateActiveMood(null)
+            }
+            CustomMoodEffects.markResolved(curSong.id, overrideName)
+        } else {
+            CustomMoodEffects.updateActiveMood(null)
+            CustomMoodEffects.setNoLyricsAccentMode(true)
+            CustomMoodEffects.markResolved(curSong.id, overrideName)
+        }
+    }
+
+    val activeTheme = activeMood?.theme
+    LaunchedEffect(activeTheme, noLyricsAccent) {
+        if (activeTheme != state.anim.currentTheme || noLyricsAccent != state.anim.currentAccentActive) {
+            val hadPrevious = state.anim.currentTheme != null || state.anim.currentAccentActive
+            state.anim.prevTheme = state.anim.currentTheme
+            state.anim.prevAccentActive = state.anim.currentAccentActive
+            state.anim.currentTheme = activeTheme
+            state.anim.currentAccentActive = noLyricsAccent
+            state.anim.transitionProgress = if (!hadPrevious) 1f else 0f
+        }
+    }
+
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var lifecycleStarted by remember(lifecycle) {
+        mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, _ ->
+            lifecycleStarted = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+
+    val perfPaused = settings.reduceMotion || settings.performancePauses(PerformancePart.VISUALIZER)
+    val hidden = hiddenByPlayer()
+    val hasEffect = activeTheme != null ||
+        noLyricsAccent ||
+        state.anim.currentTheme != null ||
+        state.anim.prevTheme != null ||
+        state.anim.currentAccentActive ||
+        state.anim.prevAccentActive
+
+    val offHard = !enabled || perfPaused || song == null
+    val activeAnim = !offHard && !hidden && lifecycleStarted && (isPlaying || state.mounted) && hasEffect
+
+    LaunchedEffect(offHard, hidden, lifecycleStarted, activeAnim, isPlaying, activeTheme, noLyricsAccent) {
+        if (offHard) {
+            state.anim.presence = 0f
+            state.mounted = false
+            return@LaunchedEffect
+        }
+        if (hidden || !lifecycleStarted || !activeAnim) {
+            return@LaunchedEffect
+        }
+        if (!state.mounted) state.mounted = true
+        var lastNanos = -1L
+        var smoothDt = 1f / 60f
+        var firstFrame = true
+        while (true) {
+            var keepRunning = true
+            withFrameNanos { nowNanos ->
+                val rawDt = if (lastNanos < 0L) (1f / 60f) else ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0.002f, 0.035f)
+                lastNanos = nowNanos
+                smoothDt = if (firstFrame) rawDt else (smoothDt * 0.72f + rawDt * 0.28f)
+                firstFrame = false
+                val dt = smoothDt.coerceIn(0.002f, 0.035f)
+
+                val wantOn = isPlaying && (state.anim.currentTheme != null || state.anim.currentAccentActive)
+                state.anim.presence = if (wantOn) {
+                    (state.anim.presence + dt / 0.65f).coerceAtMost(1f)
+                } else {
+                    (state.anim.presence - dt / 0.85f).coerceAtLeast(0f)
+                }
+
+                if (state.anim.transitionProgress < 1f) {
+                    state.anim.transitionProgress = (state.anim.transitionProgress + dt / 1.10f).coerceAtMost(1f)
+                    if (state.anim.transitionProgress >= 1f) {
+                        state.anim.prevTheme = null
+                        state.anim.prevAccentActive = false
+                    }
+                }
+
+                if (state.anim.presence <= 0.002f && !wantOn) {
+                    state.mounted = false
+                    keepRunning = false
+                } else {
+                    state.anim.timeSec += dt
+                    val activeT = state.anim.currentTheme ?: state.anim.prevTheme
+                    stepMoodParticles(state.particles, dt, activeT)
+                    state.frameTick.longValue++
+                }
+            }
+            if (!keepRunning) break
+        }
+    }
+}
+
+/**
+ * 홈·플레이리스트·보관함·아티스트 등 일반 화면 배경 레이어 위에 곡 분위기 이펙트를 부드럽게 그립니다.
+ */
+@Composable
+fun GlobalAppMoodBackdrop(
+    modifier: Modifier = Modifier,
+    darkSurface: Boolean = LocalIsDark.current,
+) {
+    val state = LocalGlobalAppMoodState.current ?: return
+    if (!state.mounted) return
+    val settings = LocalAppSettings.current
+    if (!CustomSettings.rememberMoodEffectEnabled() ||
+        settings.reduceMotion ||
+        settings.performancePauses(PerformancePart.VISUALIZER)
+    ) {
+        return
+    }
+
+    val intensityLevel = CustomSettings.rememberMoodEffectIntensity()
+    val intensityMul = when (intensityLevel) {
+        0 -> 0.52f
+        2 -> 1.15f
+        else -> 0.82f
+    }
+    val surfaceScale = if (darkSurface) 1.0f else 0.90f
+    val glassOptics = CustomLiquidGlass.visualizerOpticsStrength()
+    val crystalBoost = CustomLiquidGlass.crystalVisualizerStrength()
+
+    val palette = rememberArtPalette(state.currentSongThumbnail)
+    val scheme = MaterialTheme.colorScheme
+    val accentRaw = palette?.accent(darkSurface) ?: scheme.primary
+    val accentA = if (darkSurface) onDark(accentRaw) else accentRaw
+    val accentB = palette?.vibrant?.let { if (darkSurface) onDark(it) else it } ?: scheme.secondary
+    val accentC = palette?.dominant?.let { if (darkSurface) onDark(it) else it } ?: scheme.tertiary
+    val renderCache = remember { MoodRenderCache() }
+
+    Canvas(modifier.fillMaxSize()) {
+        @Suppress("UNUSED_VARIABLE")
+        val tick = state.frameTick.longValue
+        val p = state.anim.presence.coerceIn(0f, 1f)
+        val pEase = p * p * (3f - 2f * p)
+        val vis = (pEase * intensityMul * surfaceScale).coerceIn(0f, 1.18f)
+        if (vis <= 0.006f) return@Canvas
+
+        renderCache.setLightSurface(!darkSurface)
+        renderCache.maxAmbientParticles = 38
+
+        val t = state.anim.timeSec
+        val pT = state.anim.transitionProgress.coerceIn(0f, 1f)
+        val oldT = state.anim.prevTheme
+        val newT = state.anim.currentTheme
+        val prevAcc = state.anim.prevAccentActive
+        val currAcc = state.anim.currentAccentActive
+
+        if (pT < 0.99f && (oldT != null || prevAcc)) {
+            val ov = vis * (1f - pT)
+            if (oldT != null) {
+                drawMoodAmbientTheme(oldT, state.particles, renderCache, t, ov, 0f, 0.14f, 0.10f, accentA, glassOptics, crystalBoost)
+            } else {
+                drawAccentAmbientEffect(state.particles, renderCache, t, ov, 0f, 0.14f, 0.10f, accentA, accentB, accentC)
+            }
+        }
+        if (newT != null) {
+            val nv = vis * pT
+            drawMoodAmbientTheme(newT, state.particles, renderCache, t, nv, 0f, 0.14f, 0.10f, accentA, glassOptics, crystalBoost)
+        } else if (currAcc) {
+            val nv = vis * pT
+            drawAccentAmbientEffect(state.particles, renderCache, t, nv, 0f, 0.14f, 0.10f, accentA, accentB, accentC)
         }
     }
 }

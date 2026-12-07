@@ -359,6 +359,10 @@ fun ScreenBackdrop(screen: BackdropScreen, content: @Composable BoxScope.() -> U
         if (style != Backdrop.DEFAULT) draw(Modifier.fillMaxSize())
         else if (frosted && liveLiquidAmbient && motion) draw(Modifier.fillMaxSize())
         else if (frosted) draw(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen })
+        com.prism.music.custom.GlobalAppMoodBackdrop(
+            modifier = Modifier.fillMaxSize(),
+            darkSurface = if (solid != null) solidIsDark(solid) else LocalIsDark.current,
+        )
         // The background reaches under the navigation rail (wide windows); the page itself starts beside it.
         Box(Modifier.fillMaxSize().padding(start = LocalChromeStart.current)) {
             // Over any background (the ambient frost or a picked one), the page's panels and buttons are glass.

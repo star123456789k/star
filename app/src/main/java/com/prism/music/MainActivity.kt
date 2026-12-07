@@ -634,6 +634,7 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
         // What's under the full player holds its purely visual motion still while the player hides it.
         val playerCover = remember { com.prism.music.ui.components.PlayerCover() }
         val hiddenByPlayer = remember(playerCover) { { playerCover.hides } }
+        val globalAppMoodState = remember { com.prism.music.custom.GlobalAppMoodState() }
         // The playing bars stand still while the song is paused (#302); read where they're drawn.
         val musicPlaying = c.player.isPlaying.collectAsState()
         val playingNow = remember(musicPlaying) { { musicPlaying.value } }
@@ -647,6 +648,7 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
             com.prism.music.ui.components.LocalSongSelection provides selection,
             com.prism.music.ui.components.LocalPlayerCover provides playerCover,
             com.prism.music.ui.components.LocalMusicPlaying provides playingNow,
+            com.prism.music.custom.LocalGlobalAppMoodState provides globalAppMoodState,
             LocalNavigator provides navigator,
             LocalHazeState provides haze,
             com.prism.music.ui.theme.LocalChromeStart provides railInset,
@@ -655,6 +657,7 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
             // While the full player is open it covers everything else, so TalkBack shouldn't reach the screen, tabs and
             // mini player under it (they're only drawn, not hidden, to keep the player's slide smooth).
             val covered = playerOpen && song != null
+            com.prism.music.custom.GlobalAppMoodDriver(globalAppMoodState, covered, hiddenByPlayer)
             val underPlayer = if (covered) Modifier.semantics { hideFromAccessibility() } else Modifier
             // "Hide it on the player" (Reddit, 1.7.9.1): the status bar goes as the player opens and comes back as it closes.
             LaunchedEffect(covered, settings.hideStatusBarPlayer) {
@@ -788,7 +791,7 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
                         composable(Routes.UPLOADS) { ScreenBackdrop(BackdropScreen.LIBRARY) { com.prism.music.ui.screens.UploadsScreen(bottomPadding) } }
                         composable(Routes.SAVED) { ScreenBackdrop(BackdropScreen.LIBRARY) { com.prism.music.ui.screens.SavedWhilePlayingScreen(bottomPadding) } }
                         composable("podcast/{id}", listOf(navArgument("id") { type = NavType.StringType })) {
-                            Beside { com.prism.music.ui.screens.PodcastScreen(it.arguments?.getString("id")!!, bottomPadding) }
+                            Beside(withMood = true) { com.prism.music.ui.screens.PodcastScreen(it.arguments?.getString("id")!!, bottomPadding) }
                         }
                         composable(Routes.DOWNLOADS) { Beside { CollectionScreen(CollectionType.DOWNLOADS, "downloads", null, bottomPadding) } }
                         composable("folder/{id}", listOf(navArgument("id") { type = NavType.StringType })) {
@@ -845,7 +848,7 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
                             Beside { CollectionScreen(CollectionType.MOOD, it.arguments?.getString("theme")!!, null, bottomPadding) }
                         }
                         composable("library-search?q={q}", listOf(navArgument("q") { type = NavType.StringType; nullable = true; defaultValue = null })) {
-                            Beside { com.prism.music.ui.screens.LibrarySearchScreen(it.arguments?.getString("q").orEmpty(), bottomPadding) }
+                            Beside(withMood = true) { com.prism.music.ui.screens.LibrarySearchScreen(it.arguments?.getString("q").orEmpty(), bottomPadding) }
                         }
                         composable("liked?genre={genre}", listOf(navArgument("genre") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                             Beside { CollectionScreen(CollectionType.LIKED, "liked", it.arguments?.getString("genre"), bottomPadding) }
@@ -861,7 +864,7 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
                                 navArgument("title") { type = NavType.StringType; defaultValue = "" },
                             ),
                         ) {
-                            Beside {
+                            Beside(withMood = true) {
                                 BrowseScreen(
                                     it.arguments?.getString("id")!!,
                                     it.arguments?.getString("params")?.takeIf { p -> p.isNotBlank() },
@@ -1092,10 +1095,13 @@ private val RAIL_MARGIN = 12.dp
 
 /** A page that draws its own background, kept clear of the navigation rail (the [ScreenBackdrop] pages do it themselves). */
 @Composable
-private fun Beside(content: @Composable () -> Unit) {
+private fun Beside(withMood: Boolean = false, content: @Composable () -> Unit) {
     val start = com.prism.music.ui.theme.LocalChromeStart.current
-    Box(Modifier.fillMaxSize().padding(start = start)) {
-        CompositionLocalProvider(com.prism.music.ui.theme.LocalChromeStart provides 0.dp) { content() }
+    Box(Modifier.fillMaxSize()) {
+        if (withMood) com.prism.music.custom.GlobalAppMoodBackdrop(Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().padding(start = start)) {
+            CompositionLocalProvider(com.prism.music.ui.theme.LocalChromeStart provides 0.dp) { content() }
+        }
     }
 }
 
