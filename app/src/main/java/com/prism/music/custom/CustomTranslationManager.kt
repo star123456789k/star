@@ -30,6 +30,17 @@ data class CommentSummaryResult(
     val analyzedCount: Int
 )
 
+enum class LyricsTranslationSource(
+    val shortLabel: String,
+    val fullLabel: String,
+    val accentColorHex: Long,
+) {
+    NAMUWIKI("나무위키", "나무위키 번역", 0xFF34D399),
+    AI("AI", "AI 번역", 0xFFC084FC),
+    AI_REFINED("AI 개선", "AI 개선 번역", 0xFFFBBF24),
+    GOOGLE("Google", "Google 번역", 0xFF60A5FA),
+}
+
 object CustomTranslationManager {
 
     const val COMMENT_CACHE_DIR_NAME = "ai_comments_cache"
@@ -44,6 +55,8 @@ object CustomTranslationManager {
     val lyricsRetranslateFlow: StateFlow<Int> get() = _lyricsRetranslateFlow
     private val _refiningSongs = MutableStateFlow<Set<String>>(emptySet())
     val refiningSongs: StateFlow<Set<String>> get() = _refiningSongs
+    private val _translationSources = MutableStateFlow<Map<String, LyricsTranslationSource>>(emptyMap())
+    val translationSources: StateFlow<Map<String, LyricsTranslationSource>> get() = _translationSources
     private val refineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val diskLock = Any()
@@ -57,6 +70,20 @@ object CustomTranslationManager {
         return songId in set
     }
 
+    @Composable
+    fun rememberTranslationSource(songId: String): LyricsTranslationSource? {
+        val map by _translationSources.collectAsState()
+        return map[songId]
+    }
+
+    fun setTranslationSource(songId: String, source: LyricsTranslationSource?) {
+        _translationSources.value = if (source == null) {
+            _translationSources.value - songId
+        } else {
+            _translationSources.value + (songId to source)
+        }
+    }
+
     /** 캐시가 갱신되었음을 가사 화면·스트립·전체화면·플로팅 가사에 즉시 알립니다. */
     fun notifyLyricsUpdated() {
         _lyricsRetranslateFlow.value += 1
@@ -67,6 +94,7 @@ object CustomTranslationManager {
         val appCtx = context.applicationContext
         AiLyricsTranslator.clearCacheForSong(appCtx, songId)
         NamuwikiLyricsProvider.clearCacheForSong(appCtx, songId)
+        setTranslationSource(songId, null)
         _lyricsRetranslateFlow.value += 1
         Toast.makeText(appCtx, "AI 가사를 다시 번역하는 중...", Toast.LENGTH_SHORT).show()
     }
@@ -119,6 +147,7 @@ object CustomTranslationManager {
                     targetLang = targetLang,
                     config = config,
                 )
+                setTranslationSource(song.id, LyricsTranslationSource.AI_REFINED)
                 notifyLyricsUpdated()
                 mainHandler.post {
                     Toast.makeText(appCtx, "가사 번역이 문학·음악적으로 개선되었습니다", Toast.LENGTH_SHORT).show()
@@ -359,7 +388,11 @@ object CustomTranslationManager {
         targetLang: String,
     ): LyricsTranslator.Translation {
         val appCtx = context.applicationContext
-        if (CustomSettings.isNamuwikiLyricsEnabled(appCtx) && targetLang.lowercase().startsWith("ko")) {
+        val aiEnabled = isAiTranslationEnabled(appCtx)
+        val aiConfig = if (aiEnabled) AiTranslationConfigStore.getConfig(appCtx) else null
+        val hasRefinedAi = aiConfig != null && AiLyricsTranslator.isRefinedCached(appCtx, song.id, targetLang, aiConfig)
+
+        if (!hasRefinedAi && CustomSettings.isNamuwikiLyricsEnabled(appCtx) && targetLang.lowercase().startsWith("ko")) {
             val namu = NamuwikiLyricsProvider.translateWithNamuwiki(
                 context = appCtx,
                 http = http,
@@ -367,8 +400,7 @@ object CustomTranslationManager {
                 lines = lines,
                 targetLang = targetLang,
                 fallbackForUnmatched = { unmatchedLines ->
-                    if (isAiTranslationEnabled(appCtx)) {
-                        val config = AiTranslationConfigStore.getConfig(appCtx)
+                    if (aiEnabled && aiConfig != null) {
                         runCatching {
                             AiLyricsTranslator.translate(
                                 context = appCtx,
@@ -376,7 +408,7 @@ object CustomTranslationManager {
                                 songId = "${song.id}_namu_gap",
                                 lines = unmatchedLines,
                                 targetLang = targetLang,
-                                config = config,
+                                config = aiConfig,
                             )
                         }.onFailure { if (it is CancellationException) throw it }
                             .getOrNull()
@@ -386,19 +418,42 @@ object CustomTranslationManager {
                     }
                 },
             )
-            if (namu != null) return namu
+            if (namu != null) {
+                setTranslationSource(
+                    song.id,
+                    if (namu.sameLanguage) null else LyricsTranslationSource.NAMUWIKI,
+                )
+                return namu
+            }
         }
-        return if (isAiTranslationEnabled(appCtx)) {
-            translate(
+        return if (aiEnabled) {
+            var usedGoogleFallback = false
+            val res = translate(
                 context = appCtx,
                 http = http,
                 songId = song.id,
                 lines = lines,
                 targetLang = targetLang,
-                fallback = { translateWithGoogleRepair(translator, lines, targetLang) },
+                fallback = {
+                    usedGoogleFallback = true
+                    translateWithGoogleRepair(translator, lines, targetLang)
+                },
             )
+            val source = when {
+                res.sameLanguage -> null
+                usedGoogleFallback -> LyricsTranslationSource.GOOGLE
+                hasRefinedAi -> LyricsTranslationSource.AI_REFINED
+                else -> LyricsTranslationSource.AI
+            }
+            setTranslationSource(song.id, source)
+            res
         } else {
-            translateWithGoogleRepair(translator, lines, targetLang)
+            val res = translateWithGoogleRepair(translator, lines, targetLang)
+            setTranslationSource(
+                song.id,
+                if (res.sameLanguage) null else LyricsTranslationSource.GOOGLE,
+            )
+            res
         }
     }
 

@@ -533,6 +533,7 @@ fun CurrentLyricStrip(
 ) {
     val stripTranslationEnabled = com.prism.music.custom.CustomSettings.rememberStripTranslationEnabled()
     val customTranslation = com.prism.music.custom.CustomLyricsTranslation.rememberStripTranslation(state, stripTranslationEnabled)
+    val transSource = com.prism.music.custom.CustomTranslationManager.rememberTranslationSource(state.song.id)
     // Romanized "instead": the strip sings the Latin spelling too (same timings).
     val roman = rememberRomanized(state)
     val instead = romanizeMode(state.song.id) == com.prism.music.data.prefs.RomanizeMode.INSTEAD
@@ -590,7 +591,16 @@ fun CurrentLyricStrip(
                 // A right-to-left line (Arabic, Hebrew…) runs from the right of the strip, its arrow at its end on the left.
                 val rtl = !instrumental && isRtl(text)
                 val stripStyle = baseStyle.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content).withLyricsFont()
-                StripRow(onClick, note = instrumental, rtl = rtl, centered = centered) {
+                val showStripSourceBadge = stripTranslationEnabled && !instrumental && customTranslation != null && !customTranslation.sameLanguage && transSource != null
+                StripRow(
+                    onClick = onClick,
+                    note = instrumental,
+                    rtl = rtl,
+                    centered = centered,
+                    badge = if (showStripSourceBadge) {
+                        { TranslationSourceBadge(source = transSource!!, compact = true) }
+                    } else null,
+                ) {
                     AnimatedContent(
                         index to text,
                         transitionSpec = {
@@ -1111,7 +1121,51 @@ fun FullscreenVideoLyricsOverlay(
 }
 
 @Composable
-private fun StripRow(onClick: () -> Unit, note: Boolean, rtl: Boolean = false, centered: Boolean = false, content: @Composable () -> Unit) {
+private fun TranslationSourceBadge(
+    source: com.prism.music.custom.LyricsTranslationSource,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val accent = Color(source.accentColorHex)
+    val label = if (compact) source.shortLabel else source.fullLabel
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = if (compact) 0.28f else 0.36f))
+            .border(0.75.dp, accent.copy(alpha = 0.45f), CircleShape)
+            .padding(
+                horizontal = if (compact) 7.dp else 10.dp,
+                vertical = if (compact) 2.dp else 4.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(if (compact) 5.dp else 6.dp)
+                .clip(CircleShape)
+                .background(accent),
+        )
+        Spacer(Modifier.width(if (compact) 4.dp else 5.dp))
+        Text(
+            text = label,
+            color = accent.copy(alpha = 0.96f),
+            fontSize = if (compact) 10.sp else 11.5.sp,
+            lineHeight = if (compact) 13.sp else 15.sp,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun StripRow(
+    onClick: () -> Unit,
+    note: Boolean,
+    rtl: Boolean = false,
+    centered: Boolean = false,
+    badge: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
     val haptics = rememberHaptics()
     val interaction = remember { MutableInteractionSource() }
     val isPressed by interaction.collectIsPressedAsState()
@@ -1149,6 +1203,10 @@ private fun StripRow(onClick: () -> Unit, note: Boolean, rtl: Boolean = false, c
                     Spacer(Modifier.width(6.dp))
                 }
                 Box(Modifier.weight(1f, fill = false)) { content() }
+                if (badge != null) {
+                    Spacer(Modifier.width(8.dp))
+                    badge()
+                }
                 Spacer(Modifier.width(6.dp))
                 Icon(PrismIcons.ChevronRight, null, tint = Color.White.copy(alpha = 0.62f), modifier = Modifier.size(14.dp))
                 if (centered && before > STRIP_ARROW) Spacer(Modifier.width(before - STRIP_ARROW))
@@ -1750,6 +1808,8 @@ fun LyricsPanel(
 
     // A translation under each line, when it's turned on and the song isn't already in that language.
     val translation = rememberLyricTranslation(state)
+    val transSource = com.prism.music.custom.CustomTranslationManager.rememberTranslationSource(state.song.id)
+    val activeTransSource = if (settings.lyrics.translate && translation != null && !translation.sameLanguage) transSource else null
     // Turned on for a song already in that language, nothing changes: say why, once, right after it's turned on.
     val context = androidx.compose.ui.platform.LocalContext.current
     var translateWasOn by remember { mutableStateOf(settings.lyrics.translate) }
@@ -1986,8 +2046,11 @@ fun LyricsPanel(
                 ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val sourceSuffix = if (activeTransSource != null) " · ${activeTransSource.fullLabel}" else ""
                 Text(
-                    tr(R.string.lyrics_from, state.lyrics?.let { it.sourceLabelOverride ?: it.source.label } ?: "—") + if (state.lyrics?.wordSynced == true) " " + tr(R.string.karaoke).trimStart() else "",
+                    tr(R.string.lyrics_from, state.lyrics?.let { it.sourceLabelOverride ?: it.source.label } ?: "—") +
+                        (if (state.lyrics?.wordSynced == true) " " + tr(R.string.karaoke).trimStart() else "") +
+                        sourceSuffix,
                     style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.4f),
                 )
                 if (onChangeSource != null) Icon(PrismIcons.ChevronRight, null, Modifier.padding(start = 2.dp).size(14.dp), tint = Color.White.copy(alpha = 0.3f))
@@ -2012,6 +2075,13 @@ fun LyricsPanel(
                 )
             }
         }
+    }
+    if (activeTransSource != null) {
+        TranslationSourceBadge(
+            source = activeTransSource,
+            compact = false,
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp),
+        )
     }
     // Full-screen lyrics: the bottom of the screen brings the controls back (tap or swipe up).
     if (!controlsOpen) ControlsReveal(Modifier.align(Alignment.BottomCenter), onRevealControls)
