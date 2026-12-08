@@ -275,8 +275,8 @@ class LyricsState(
             lyrics = try { repo.auto(song) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
             waiting = false
         }
-        source = lyrics?.source
-        lyrics?.let { found[it.source] = it; providers[it.source] = it.state() }
+        source = lyrics?.takeIf { it.sourceLabelOverride == null }?.source
+        lyrics?.let { if (it.sourceLabelOverride == null) { found[it.source] = it; providers[it.source] = it.state() } }
         loading = false
         settled = true
     }
@@ -319,8 +319,8 @@ class LyricsState(
                 val l = try { repo.auto(song, force = true) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
                 found.clear(); providers.clear()
                 lyrics = l
-                source = l?.source
-                l?.let { found[it.source] = it; providers[it.source] = it.state() }
+                source = l?.takeIf { it.sourceLabelOverride == null }?.source
+                l?.let { if (it.sourceLabelOverride == null) { found[it.source] = it; providers[it.source] = it.state() } }
                 loading = false
             }
             return
@@ -355,8 +355,8 @@ class LyricsState(
         selectJob = scope.launch {
             val l = try { repo.auto(song, force = true) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
             lyrics = l
-            source = l?.source
-            l?.let { found[it.source] = it; providers[it.source] = it.state() }
+            source = l?.takeIf { it.sourceLabelOverride == null }?.source
+            l?.let { if (it.sourceLabelOverride == null) { found[it.source] = it; providers[it.source] = it.state() } }
             loading = false
             probeAll(sources)
         }
@@ -1641,18 +1641,14 @@ internal fun rememberLyricTranslation(state: LyricsState): com.prism.music.data.
         // Asked again while the lyrics stay open when Google isn't answering (#198), instead of showing nothing for good.
         for (attempt in 0 until TRANSLATE_TRIES) {
             val result = try {
-                if (com.prism.music.custom.CustomTranslationManager.isAiTranslationEnabled(translateContext)) {
-                    com.prism.music.custom.CustomTranslationManager.translate(
-                        context = translateContext,
-                        http = c.http,
-                        songId = state.song.id,
-                        lines = texts,
-                        targetLang = translateTo,
-                        fallback = { com.prism.music.custom.CustomTranslationManager.translateWithGoogleRepair(c.translator, texts, translateTo) }
-                    )
-                } else {
-                    com.prism.music.custom.CustomTranslationManager.translateWithGoogleRepair(c.translator, texts, translateTo)
-                }
+                com.prism.music.custom.CustomTranslationManager.translateSongLyrics(
+                    context = translateContext,
+                    http = c.http,
+                    translator = c.translator,
+                    song = state.song,
+                    lines = texts,
+                    targetLang = translateTo,
+                )
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1991,7 +1987,7 @@ fun LyricsPanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    tr(R.string.lyrics_from, state.lyrics?.source?.label ?: "—") + if (state.lyrics?.wordSynced == true) " " + tr(R.string.karaoke).trimStart() else "",
+                    tr(R.string.lyrics_from, state.lyrics?.let { it.sourceLabelOverride ?: it.source.label } ?: "—") + if (state.lyrics?.wordSynced == true) " " + tr(R.string.karaoke).trimStart() else "",
                     style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.4f),
                 )
                 if (onChangeSource != null) Icon(PrismIcons.ChevronRight, null, Modifier.padding(start = 2.dp).size(14.dp), tint = Color.White.copy(alpha = 0.3f))
@@ -2113,7 +2109,7 @@ fun LyricsStatusWithChange(state: LyricsState, onChange: () -> Unit) {
     val status = when {
         state.loading -> tr(R.string.looking_for_lyrics)
         state.lyrics == null -> tr(R.string.no_lyrics_found)
-        else -> tr(R.string.lyrics_from, state.lyrics!!.source.label)
+        else -> tr(R.string.lyrics_from, state.lyrics!!.sourceLabelOverride ?: state.lyrics!!.source.label)
     }
     Row(Modifier.fillMaxWidth().offset(y = 6.dp).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(status, style = MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))

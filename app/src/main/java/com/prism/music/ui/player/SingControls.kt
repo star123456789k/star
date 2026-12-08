@@ -316,7 +316,7 @@ fun LyricsSourceButton(state: LyricsState, onClick: () -> Unit, modifier: Modifi
                 when {
                     state.loading -> tr(R.string.looking_for_lyrics)
                     lyrics == null -> tr(R.string.no_lyrics_found)
-                    else -> lyrics.source.label
+                    else -> lyrics.sourceLabelOverride ?: lyrics.source.label
                 },
                 style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.85f),
                 maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),

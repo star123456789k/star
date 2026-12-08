@@ -66,6 +66,7 @@ object CustomTranslationManager {
     fun retranslateSongLyrics(context: Context, songId: String) {
         val appCtx = context.applicationContext
         AiLyricsTranslator.clearCacheForSong(appCtx, songId)
+        NamuwikiLyricsProvider.clearCacheForSong(appCtx, songId)
         _lyricsRetranslateFlow.value += 1
         Toast.makeText(appCtx, "AI 가사를 다시 번역하는 중...", Toast.LENGTH_SHORT).show()
     }
@@ -248,7 +249,8 @@ object CustomTranslationManager {
         }
         val engine by AiTranslationConfigStore.engineFlow.collectAsState()
         val config by AiTranslationConfigStore.configFlow.collectAsState()
-        return "${engine.name}_${config.provider.name}_${config.model}_${config.endpoint}_${config.apiKey.hashCode()}_${config.prompt.hashCode()}"
+        val namuwikiEnabled = CustomSettings.rememberNamuwikiLyricsEnabled()
+        return "${engine.name}_${config.provider.name}_${config.model}_${config.endpoint}_${config.apiKey.hashCode()}_${config.prompt.hashCode()}_$namuwikiEnabled"
     }
 
     suspend fun translateComment(
@@ -345,6 +347,58 @@ object CustomTranslationManager {
             throw e
         } catch (_: Exception) {
             res
+        }
+    }
+
+    suspend fun translateSongLyrics(
+        context: Context,
+        http: OkHttpClient,
+        translator: LyricsTranslator,
+        song: Song,
+        lines: List<String>,
+        targetLang: String,
+    ): LyricsTranslator.Translation {
+        val appCtx = context.applicationContext
+        if (CustomSettings.isNamuwikiLyricsEnabled(appCtx) && targetLang.lowercase().startsWith("ko")) {
+            val namu = NamuwikiLyricsProvider.translateWithNamuwiki(
+                context = appCtx,
+                http = http,
+                song = song,
+                lines = lines,
+                targetLang = targetLang,
+                fallbackForUnmatched = { unmatchedLines ->
+                    if (isAiTranslationEnabled(appCtx)) {
+                        val config = AiTranslationConfigStore.getConfig(appCtx)
+                        runCatching {
+                            AiLyricsTranslator.translate(
+                                context = appCtx,
+                                http = http,
+                                songId = "${song.id}_namu_gap",
+                                lines = unmatchedLines,
+                                targetLang = targetLang,
+                                config = config,
+                            )
+                        }.onFailure { if (it is CancellationException) throw it }
+                            .getOrNull()
+                            ?: translateWithGoogleRepair(translator, unmatchedLines, targetLang)
+                    } else {
+                        translateWithGoogleRepair(translator, unmatchedLines, targetLang)
+                    }
+                },
+            )
+            if (namu != null) return namu
+        }
+        return if (isAiTranslationEnabled(appCtx)) {
+            translate(
+                context = appCtx,
+                http = http,
+                songId = song.id,
+                lines = lines,
+                targetLang = targetLang,
+                fallback = { translateWithGoogleRepair(translator, lines, targetLang) },
+            )
+        } else {
+            translateWithGoogleRepair(translator, lines, targetLang)
         }
     }
 

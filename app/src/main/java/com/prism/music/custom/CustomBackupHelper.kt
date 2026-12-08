@@ -28,6 +28,7 @@ object CustomBackupHelper {
         CustomTitleTranslator.CACHE_DIR_NAME,            // CustomTitleTranslator (곡명 자동 번역 · 직접 입력 번역 캐시)
         CustomSongStats.CACHE_DIR_NAME,                  // CustomSongStats (좋아요 수 · 음원 재생수 캐시)
         CustomMoodEffects.CACHE_DIR_NAME,                // CustomMoodEffects (42종 곡 분위기 · 가사 키워드 자동 이펙트 캐시)
+        NamuwikiLyricsProvider.CACHE_DIR_NAME,           // NamuwikiLyricsProvider (나무위키 가사·한국어 번역 캐시)
         "translations",                                  // LyricsTranslator (Google 가사 번역 캐시)
     )
 
@@ -59,6 +60,7 @@ object CustomBackupHelper {
      */
     fun onAfterRestore(context: Context) {
         runCatching { AiLyricsTranslator.clearMemoryCache() }
+        runCatching { NamuwikiLyricsProvider.clearMemoryCache() }
         runCatching { AiSongAnalyzer.clearMemoryCache() }
         runCatching { CustomMoodEffects.clearMemoryCache() }
         runCatching { CustomMoodEffects.reloadFromDisk(context) }

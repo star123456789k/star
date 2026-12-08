@@ -36,6 +36,22 @@ import kotlin.math.roundToInt
 object CustomSettingsUi {
 
     @Composable
+    fun NamuwikiTranslationSettingRow() {
+        val context = LocalContext.current
+        val enabled = CustomSettings.rememberNamuwikiLyricsEnabled()
+        SwitchRow(
+            title = "나무위키 한국어 번역 우선 사용",
+            checked = enabled,
+            info = "한국어 번역 시 나무위키 곡 문서에서 사람 번역과 비싱크 가사를 우선 조회해 기존 싱크 가사에 병합합니다 (실패 시 기존 번역기로 자동 전환)",
+            changed = !enabled,
+            onChange = {
+                CustomSettings.setNamuwikiLyricsEnabled(context, it)
+                CustomTranslationManager.notifyLyricsUpdated()
+            },
+        )
+    }
+
+    @Composable
     fun TitleTranslationSettingRow() {
         val context = LocalContext.current
         val enabled = CustomSettings.rememberTitleTranslationEnabled()

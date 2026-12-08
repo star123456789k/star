@@ -542,18 +542,14 @@ class FloatingLyricsController(
         translateJob = scope.launch(Dispatchers.Main) {
             val result = withContext(Dispatchers.IO) {
                 try {
-                    if (CustomTranslationManager.isAiTranslationEnabled(context)) {
-                        CustomTranslationManager.translate(
-                            context = context,
-                            http = c.http,
-                            songId = song.id,
-                            lines = texts,
-                            targetLang = targetLang,
-                            fallback = { CustomTranslationManager.translateWithGoogleRepair(c.translator, texts, targetLang) }
-                        )
-                    } else {
-                        CustomTranslationManager.translateWithGoogleRepair(c.translator, texts, targetLang)
-                    }
+                    CustomTranslationManager.translateSongLyrics(
+                        context = context,
+                        http = c.http,
+                        translator = c.translator,
+                        song = song,
+                        lines = texts,
+                        targetLang = targetLang,
+                    )
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

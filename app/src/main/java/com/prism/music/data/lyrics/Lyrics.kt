@@ -49,6 +49,7 @@ data class Lyrics(
     val source: LyricsSource,
     val synced: Boolean,
     val lines: List<LyricLine>,
+    val sourceLabelOverride: String? = null,
 ) {
     val plain: String get() = lines.joinToString("\n") { it.text }
     val wordSynced: Boolean get() = lines.any { it.isWordSynced }
@@ -591,6 +592,9 @@ class LyricsRepository(
 
     /** Whether the phone is online; no lyric service is asked while it isn't (6.2). */
     var online: () -> Boolean = { true }
+
+    /** Optional unsynced fallback (e.g. Namuwiki) invoked only when no primary source yielded lyrics. */
+    var unsyncedFallback: (suspend (Song, Boolean) -> Lyrics?)? = null
 
     /** A JSON answer's own title, artist and length, where it gives them, are the song's ([SongMatch]); unknown passes. */
     private fun metaFits(song: Song, meta: JsonElement?): Boolean {
@@ -1322,6 +1326,11 @@ class LyricsRepository(
             job.cancel()
         }
         // Saved lyrics beat what's left (offline, say); censored words beat no words at all.
-        return savedBest?.takeIf { it.synced } ?: plainFallback ?: savedBest ?: censored
+        val resolved = savedBest?.takeIf { it.synced } ?: plainFallback ?: savedBest ?: censored
+        if (resolved != null) return resolved
+        if (online()) {
+            unsyncedFallback?.invoke(song, force)?.let { return it }
+        }
+        return null
     }
 }

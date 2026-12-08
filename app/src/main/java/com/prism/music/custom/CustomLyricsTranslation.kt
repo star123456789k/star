@@ -57,18 +57,14 @@ object CustomLyricsTranslation {
             // 최대 3회 시도 (캐시가 있으면 즉시 반환됨)
             for (attempt in 0 until 3) {
                 val result = try {
-                    if (CustomTranslationManager.isAiTranslationEnabled(context)) {
-                        CustomTranslationManager.translate(
-                            context = context,
-                            http = c.http,
-                            songId = state.song.id,
-                            lines = texts,
-                            targetLang = translateTo,
-                            fallback = { CustomTranslationManager.translateWithGoogleRepair(c.translator, texts, translateTo) }
-                        )
-                    } else {
-                        CustomTranslationManager.translateWithGoogleRepair(c.translator, texts, translateTo)
-                    }
+                    CustomTranslationManager.translateSongLyrics(
+                        context = context,
+                        http = c.http,
+                        translator = c.translator,
+                        song = state.song,
+                        lines = texts,
+                        targetLang = translateTo,
+                    )
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {

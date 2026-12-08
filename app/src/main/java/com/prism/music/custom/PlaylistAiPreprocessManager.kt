@@ -277,18 +277,14 @@ object PlaylistAiPreprocessManager {
                                     currentStep = if (aiTranslationOn && hasAiKey) "AI 가사 번역 중..." else "가사 번역 중...",
                                 )
                                 runCatching {
-                                    if (aiTranslationOn && hasAiKey) {
-                                        CustomTranslationManager.translate(
-                                            context = appCtx,
-                                            http = container.http,
-                                            songId = song.id,
-                                            lines = texts,
-                                            targetLang = targetLang,
-                                            fallback = { CustomTranslationManager.translateWithGoogleRepair(container.translator, texts, targetLang) },
-                                        )
-                                    } else {
-                                        CustomTranslationManager.translateWithGoogleRepair(container.translator, texts, targetLang)
-                                    }
+                                    CustomTranslationManager.translateSongLyrics(
+                                        context = appCtx,
+                                        http = container.http,
+                                        translator = container.translator,
+                                        song = song,
+                                        lines = texts,
+                                        targetLang = targetLang,
+                                    )
                                 }.onFailure { e ->
                                     if (e is CancellationException) throw e
                                     songError = true
