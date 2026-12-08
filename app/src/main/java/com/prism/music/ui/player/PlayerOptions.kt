@@ -1016,6 +1016,39 @@ private fun VisualizerModeQuickCard(
             }
             if (moodEffectEnabled) {
                 Spacer(Modifier.height(6.dp))
+                val moodGlobalOn = com.prism.music.custom.CustomSettings.rememberMoodEffectGlobal()
+                val moodCtx = androidx.compose.ui.platform.LocalContext.current
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(speedPillShape)
+                        .background(
+                            if (moodGlobalOn) accent.copy(alpha = 0.22f)
+                            else scheme.onSurface.copy(alpha = 0.05f),
+                        )
+                        .border(
+                            width = if (moodGlobalOn) 1.dp else 0.75.dp,
+                            color = if (moodGlobalOn) accent.copy(alpha = 0.74f)
+                            else scheme.onSurface.copy(alpha = 0.10f),
+                            shape = speedPillShape,
+                        )
+                        .clickable {
+                            haptics.click()
+                            com.prism.music.custom.CustomSettings.setMoodEffectGlobal(moodCtx, !moodGlobalOn)
+                        }
+                        .padding(vertical = 8.dp, horizontal = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (moodGlobalOn) "앱 전역 표시 · 켜짐" else "앱 전역 표시 · 꺼짐 (재생 화면만)",
+                        fontSize = 11.5.sp,
+                        fontWeight = if (moodGlobalOn) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (moodGlobalOn) scheme.onSurface else scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = 2.dp),

@@ -671,6 +671,13 @@ internal fun PlayerVisualizerRows() {
         changed = !moodEffectOn,
     ) { com.prism.music.custom.CustomSettings.setMoodEffectEnabled(context, it) }
     if (moodEffectOn) {
+        val moodGlobalOn = com.prism.music.custom.CustomSettings.rememberMoodEffectGlobal()
+        SwitchRow(
+            "앱 전역에 분위기 이펙트 표시",
+            moodGlobalOn,
+            info = "켜면 홈·플레이리스트·보관함·아티스트 등 앱 전체 배경에도 곡 분위기 이펙트가 나타납니다. 끄면 재생 화면(플레이어)에서만 표시됩니다.",
+            changed = !moodGlobalOn,
+        ) { com.prism.music.custom.CustomSettings.setMoodEffectGlobal(context, it) }
         val moodIntensity = com.prism.music.custom.CustomSettings.rememberMoodEffectIntensity()
         ChoiceRow(
             "분위기 이펙트 강도",

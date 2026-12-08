@@ -1351,6 +1351,7 @@ fun GlobalAppMoodDriver(
     val context = LocalContext.current
     val settings = LocalAppSettings.current
     val enabled = CustomSettings.rememberMoodEffectEnabled()
+    val globalEnabled = CustomSettings.rememberMoodEffectGlobal()
     val overrideName = CustomSettings.rememberMoodEffectOverride()
     val song by c.player.currentSong.collectAsState()
     val isPlaying by c.player.isPlaying.collectAsState()
@@ -1467,7 +1468,7 @@ fun GlobalAppMoodDriver(
         state.anim.currentAccentActive ||
         state.anim.prevAccentActive
 
-    val offHard = !enabled || perfPaused || song == null
+    val offHard = !enabled || !globalEnabled || perfPaused || song == null
     val activeAnim = !offHard && !hidden && lifecycleStarted && (isPlaying || state.mounted) && hasEffect
 
     LaunchedEffect(offHard, hidden, lifecycleStarted, activeAnim, isPlaying, activeTheme, noLyricsAccent) {
@@ -1534,6 +1535,7 @@ fun GlobalAppMoodBackdrop(
     if (!state.mounted) return
     val settings = LocalAppSettings.current
     if (!CustomSettings.rememberMoodEffectEnabled() ||
+        !CustomSettings.rememberMoodEffectGlobal() ||
         settings.reduceMotion ||
         settings.performancePauses(PerformancePart.VISUALIZER)
     ) {

@@ -533,7 +533,6 @@ fun CurrentLyricStrip(
 ) {
     val stripTranslationEnabled = com.prism.music.custom.CustomSettings.rememberStripTranslationEnabled()
     val customTranslation = com.prism.music.custom.CustomLyricsTranslation.rememberStripTranslation(state, stripTranslationEnabled)
-    val transSource = com.prism.music.custom.CustomTranslationManager.rememberTranslationSource(state.song.id)
     // Romanized "instead": the strip sings the Latin spelling too (same timings).
     val roman = rememberRomanized(state)
     val instead = romanizeMode(state.song.id) == com.prism.music.data.prefs.RomanizeMode.INSTEAD
@@ -591,16 +590,7 @@ fun CurrentLyricStrip(
                 // A right-to-left line (Arabic, Hebrew…) runs from the right of the strip, its arrow at its end on the left.
                 val rtl = !instrumental && isRtl(text)
                 val stripStyle = baseStyle.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content).withLyricsFont()
-                val showStripSourceBadge = stripTranslationEnabled && !instrumental && customTranslation != null && !customTranslation.sameLanguage && transSource != null
-                StripRow(
-                    onClick = onClick,
-                    note = instrumental,
-                    rtl = rtl,
-                    centered = centered,
-                    badge = if (showStripSourceBadge) {
-                        { TranslationSourceBadge(source = transSource!!, compact = true) }
-                    } else null,
-                ) {
+                StripRow(onClick, note = instrumental, rtl = rtl, centered = centered) {
                     AnimatedContent(
                         index to text,
                         transitionSpec = {
@@ -1163,7 +1153,6 @@ private fun StripRow(
     note: Boolean,
     rtl: Boolean = false,
     centered: Boolean = false,
-    badge: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val haptics = rememberHaptics()
@@ -1203,10 +1192,6 @@ private fun StripRow(
                     Spacer(Modifier.width(6.dp))
                 }
                 Box(Modifier.weight(1f, fill = false)) { content() }
-                if (badge != null) {
-                    Spacer(Modifier.width(8.dp))
-                    badge()
-                }
                 Spacer(Modifier.width(6.dp))
                 Icon(PrismIcons.ChevronRight, null, tint = Color.White.copy(alpha = 0.62f), modifier = Modifier.size(14.dp))
                 if (centered && before > STRIP_ARROW) Spacer(Modifier.width(before - STRIP_ARROW))

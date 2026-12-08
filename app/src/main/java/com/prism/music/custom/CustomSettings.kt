@@ -33,6 +33,7 @@ object CustomSettings {
     private const val KEY_SCRUBBER_HEATMAP_ENABLED = "scrubber_heatmap_enabled"
     private const val KEY_SCRUBBER_HIGHLIGHT_ENABLED = "scrubber_highlight_enabled"
     private const val KEY_MOOD_EFFECT_ENABLED = "mood_effect_enabled"
+    private const val KEY_MOOD_EFFECT_GLOBAL = "mood_effect_global"
     private const val KEY_MOOD_EFFECT_INTENSITY = "mood_effect_intensity"
     private const val KEY_MOOD_EFFECT_OVERRIDE = "mood_effect_override"
     private const val KEY_LIQUID_GLASS_TONE = "liquid_glass_tone"
@@ -110,6 +111,7 @@ object CustomSettings {
     private var _scrubberHeatmapFlow: MutableStateFlow<Boolean>? = null
     private var _scrubberHighlightFlow: MutableStateFlow<Boolean>? = null
     private var _moodEffectEnabledFlow: MutableStateFlow<Boolean>? = null
+    private var _moodEffectGlobalFlow: MutableStateFlow<Boolean>? = null
     private var _moodEffectIntensityFlow: MutableStateFlow<Int>? = null
     private var _moodEffectOverrideFlow: MutableStateFlow<String>? = null
     private var _liquidGlassToneFlow: MutableStateFlow<Int>? = null
@@ -699,6 +701,34 @@ object CustomSettings {
         getMoodEffectEnabledFlow(context).value = enabled
     }
 
+    private fun getMoodEffectGlobalFlow(context: Context): MutableStateFlow<Boolean> {
+        return _moodEffectGlobalFlow ?: synchronized(this) {
+            _moodEffectGlobalFlow ?: MutableStateFlow(isMoodEffectGlobal(context)).also {
+                _moodEffectGlobalFlow = it
+            }
+        }
+    }
+
+    /** 켜져 있으면 곡 분위기 이펙트가 홈·플레이리스트 등 앱 전역 배경에도, 꺼져 있으면 재생 화면에만 나타납니다. */
+    fun isMoodEffectGlobal(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_MOOD_EFFECT_GLOBAL, true)
+    }
+
+    fun setMoodEffectGlobal(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_MOOD_EFFECT_GLOBAL, enabled).commit()
+        getMoodEffectGlobalFlow(context).value = enabled
+    }
+
+    @Composable
+    fun rememberMoodEffectGlobal(): Boolean {
+        val context = LocalContext.current
+        val flow = remember(context) { getMoodEffectGlobalFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
     private fun getMoodEffectIntensityFlow(context: Context): MutableStateFlow<Int> {
         return _moodEffectIntensityFlow ?: synchronized(this) {
             _moodEffectIntensityFlow ?: MutableStateFlow(getMoodEffectIntensity(context)).also {
@@ -764,6 +794,7 @@ object CustomSettings {
         _scrubberHeatmapFlow?.value = isScrubberHeatmapEnabled(context)
         _scrubberHighlightFlow?.value = isScrubberHighlightEnabled(context)
         _moodEffectEnabledFlow?.value = isMoodEffectEnabled(context)
+        _moodEffectGlobalFlow?.value = isMoodEffectGlobal(context)
         _moodEffectIntensityFlow?.value = getMoodEffectIntensity(context)
         _moodEffectOverrideFlow?.value = getMoodEffectOverride(context)
         _liquidGlassToneFlow?.value = getLiquidGlassTone(context)
