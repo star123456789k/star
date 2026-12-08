@@ -1,6 +1,15 @@
 package com.prism.music.custom
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.webkit.CookieManager
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import com.prism.music.data.SongVersions
 import com.prism.music.data.lyrics.LyricLine
 import com.prism.music.data.lyrics.Lyrics
@@ -9,7 +18,9 @@ import com.prism.music.data.model.Song
 import com.prism.music.data.model.UNKNOWN_ARTIST
 import com.prism.music.data.prefs.LyricsSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -37,7 +48,9 @@ object NamuwikiLyricsProvider {
     const val CACHE_DIR_NAME = "namuwiki_lyrics_cache"
     const val SOURCE_LABEL = "나무위키"
 
-    private const val CACHE_VERSION = 1
+    // v2: 이전 버전에서 저장된 BLOCKED(24시간) 캐시를 무효화한다.
+    private const val CACHE_VERSION = 2
+    private const val WEBVIEW_TIMEOUT_MS = 12_000L
     private const val CONNECT_TIMEOUT_MS = 4_500L
     private const val READ_TIMEOUT_MS = 5_500L
     private const val MAX_REDIRECTS = 3
@@ -85,6 +98,22 @@ object NamuwikiLyricsProvider {
     fun clearMemoryCache() {
         memoryCache.clear()
         cloudflareBlockedUntil = 0L
+    }
+
+    /** 모든 곡의 나무위키 캐시(BLOCKED 포함)와 전역 쿨다운을 비웁니다. */
+    fun clearAllCaches(context: Context) {
+        memoryCache.clear()
+        cloudflareBlockedUntil = 0L
+        runCatching {
+            File(context.applicationContext.filesDir, CACHE_DIR_NAME).deleteRecursively()
+            File(context.applicationContext.cacheDir, CACHE_DIR_NAME).deleteRecursively()
+        }
+    }
+
+    /** 사용자가 인앱 창에서 직접 인증을 마친 뒤: 쿠키를 저장하고 차단 상태를 즉시 해제합니다. */
+    fun onUserVerified(context: Context) {
+        runCatching { CookieManager.getInstance().flush() }
+        clearAllCaches(context)
     }
 
     fun clearCacheForSong(context: Context, songId: String) {
@@ -210,7 +239,10 @@ object NamuwikiLyricsProvider {
 
             for (docTitle in candidates) {
                 val url = buildNamuwikiUrl(docTitle)
-                when (val outcome = httpGetText(client, url)) {
+                when (val outcome = httpGetText(client, url).let {
+                    // OkHttp가 차단되면 숨김 WebView(사용자가 인증해 둔 쿠키 재사용)로 한 번만 다시 시도한다.
+                    if (it is FetchOutcome.Blocked) webViewGetText(appCtx, url) else it
+                }) {
                     is FetchOutcome.Blocked -> {
                         sawBlocked = true
                         cloudflareBlockedUntil = System.currentTimeMillis() + SESSION_CLOUDFLARE_COOLDOWN_MS
@@ -494,6 +526,59 @@ object NamuwikiLyricsProvider {
         }
         return FetchOutcome.NotFound
     }
+
+    /**
+     * 화면 밖 WebView로 문서를 한 번 로드한다(JS·DOM Storage·쿠키 사용, 동시 1건).
+     * 챌린지/차단 페이지가 보이면 대기·우회 없이 즉시 Blocked를 반환한다.
+     * 인증이 필요하면 설정의 "나무위키 인증 / 쿠키 갱신"에서 사용자가 직접 통과해야 한다.
+     */
+    @SuppressLint("SetJavaScriptEnabled")
+    private suspend fun webViewGetText(appCtx: Context, url: String): FetchOutcome =
+        webViewMutex.withLock {
+            withContext(Dispatchers.Main) {
+                val wv = try {
+                    WebView(appCtx)
+                } catch (_: Throwable) {
+                    return@withContext FetchOutcome.Blocked
+                }
+                try {
+                    val done = CompletableDeferred<FetchOutcome>()
+                    wv.settings.apply {
+                        javaScriptEnabled = true
+                        domStorageEnabled = true
+                        userAgentString = USER_AGENT
+                    }
+                    CookieManager.getInstance().apply {
+                        setAcceptCookie(true)
+                        setAcceptThirdPartyCookies(wv, true)
+                    }
+                    wv.webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView, finishedUrl: String?) {
+                            view.evaluateJavascript("document.documentElement.outerHTML") { raw ->
+                                val html = runCatching { org.json.JSONTokener(raw).nextValue() as? String }.getOrNull().orEmpty()
+                                done.complete(if (isCloudflareOrBlocked(html)) FetchOutcome.Blocked else FetchOutcome.Success(html))
+                            }
+                        }
+
+                        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+                            if (request.isForMainFrame && errorResponse.statusCode == 404) done.complete(FetchOutcome.NotFound)
+                        }
+
+                        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                            if (request.isForMainFrame) done.complete(FetchOutcome.NotFound)
+                        }
+                    }
+                    wv.loadUrl(url)
+                    withTimeoutOrNull(WEBVIEW_TIMEOUT_MS) { done.await() } ?: FetchOutcome.NotFound
+                } finally {
+                    runCatching { wv.stopLoading() }
+                    runCatching { wv.webViewClient = WebViewClient() }
+                    runCatching { wv.destroy() }
+                }
+            }
+        }
+
+    private val webViewMutex = Mutex()
 
     internal fun isCloudflareOrBlocked(body: String): Boolean {
         if (body.isBlank()) return true

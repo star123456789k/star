@@ -10,6 +10,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Surface
+import com.prism.music.ui.screens.settings.LinkRow
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -49,6 +60,73 @@ object CustomSettingsUi {
                 CustomTranslationManager.notifyLyricsUpdated()
             },
         )
+        if (enabled) {
+            var showAuth by remember { mutableStateOf(false) }
+            LinkRow(
+                title = "나무위키 인증 / 쿠키 갱신",
+                info = "나무위키가 보안 확인(사람 인증)을 요구해 번역이 가져와지지 않을 때, 직접 한 번 인증을 통과하면 이후 조회에 그 쿠키를 재사용합니다.",
+                action = true,
+                onClick = { showAuth = true },
+            )
+            LinkRow(
+                title = "나무위키 캐시 초기화",
+                info = "차단/미발견 기록과 저장된 나무위키 가사 캐시를 모두 지우고 다시 조회합니다.",
+                action = true,
+                onClick = {
+                    NamuwikiLyricsProvider.clearAllCaches(context)
+                    CustomTranslationManager.notifyLyricsUpdated()
+                    android.widget.Toast.makeText(context, "나무위키 캐시를 초기화했습니다", android.widget.Toast.LENGTH_SHORT).show()
+                },
+            )
+            if (showAuth) {
+                NamuwikiAuthDialog(onClose = {
+                    showAuth = false
+                    NamuwikiLyricsProvider.onUserVerified(context)
+                    CustomTranslationManager.notifyLyricsUpdated()
+                })
+            }
+        }
+    }
+
+    /** 사용자가 직접 namu.wiki 보안 확인을 통과하는 인앱 브라우저 대화상자. 닫을 때 쿠키를 저장합니다. */
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    @Composable
+    private fun NamuwikiAuthDialog(onClose: () -> Unit) {
+        Dialog(
+            onDismissRequest = onClose,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(Modifier.fillMaxSize().padding(12.dp), shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.fillMaxSize()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("나무위키 인증 (완료 후 닫기)", style = MaterialTheme.typography.titleSmall)
+                        TextButton(onClick = onClose) { Text("닫기") }
+                    }
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { ctx ->
+                            val view = android.webkit.WebView(ctx)
+                            view.settings.javaScriptEnabled = true
+                            view.settings.domStorageEnabled = true
+                            val cookies = android.webkit.CookieManager.getInstance()
+                            cookies.setAcceptCookie(true)
+                            cookies.setAcceptThirdPartyCookies(view, true)
+                            view.webViewClient = android.webkit.WebViewClient()
+                            view.loadUrl("https://namu.wiki")
+                            view
+                        },
+                        onRelease = { wv ->
+                            runCatching { wv.stopLoading() }
+                            runCatching { wv.destroy() }
+                        },
+                    )
+                }
+            }
+        }
     }
 
     @Composable
