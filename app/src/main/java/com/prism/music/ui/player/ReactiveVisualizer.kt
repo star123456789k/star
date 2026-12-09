@@ -444,16 +444,16 @@ internal class ReactiveVisualizerState {
     var melodyShimmer: Float = 0f
     val bokeh: Array<BokehParticle> = Array(28) { i ->
         val isSpark = i >= 14
-        val seed = (i * 0.6180339887f + 0.11f) % 1f
-        val seed2 = (i * 0.3819660113f + 0.05f) % 1f
-        val depth = if (isSpark) 0.65f + (i % 4) * 0.12f else 0.45f + (i % 5) * 0.15f
+        val seed = com.prism.music.custom.moodHash01(i * 1973 + 23)
+        val seed2 = com.prism.music.custom.moodHash01(i * 9277 + 271)
+        val depth = if (isSpark) 0.65f + com.prism.music.custom.moodHash01(i * 5381 + 41) * 0.35f else 0.45f + com.prism.music.custom.moodHash01(i * 5381 + 41) * 0.55f
         BokehParticle(
             x = 0.04f + seed * 0.92f,
             y = 0.03f + seed2 * 0.94f,
             radiusFrac = if (isSpark) (0.0038f + (i % 3) * 0.0018f) else (0.011f + (i % 5) * 0.0065f) * depth,
             speedY = if (isSpark) (0.022f + (i % 4) * 0.009f) else (0.011f + (i % 4) * 0.006f) * depth,
             driftX = if (isSpark) (0.022f + (i % 4) * 0.006f) else (0.016f + (i % 5) * 0.005f),
-            phase = i * 1.37f,
+            phase = com.prism.music.custom.moodHash01(i * 7919 + 67) * 6.2831853f,
             colorSlot = i % 4,
             depth = depth,
             isSpark = isSpark,
@@ -462,16 +462,16 @@ internal class ReactiveVisualizerState {
 
     // 멜로디 모드 (빌드 42 클래식): 간결하고 은은한 18개 몽환 보케 입자
     val classicBokeh: Array<BokehParticle> = Array(18) { i ->
-        val seed = (i * 0.6180339887f + 0.13f) % 1f
-        val seed2 = (i * 0.3819660113f + 0.07f) % 1f
-        val depth = 0.45f + (i % 4) * 0.18f
+        val seed = com.prism.music.custom.moodHash01(i * 2311 + 19)
+        val seed2 = com.prism.music.custom.moodHash01(i * 7547 + 89)
+        val depth = 0.45f + com.prism.music.custom.moodHash01(i * 4219 + 53) * 0.55f
         BokehParticle(
             x = 0.05f + seed * 0.90f,
             y = 0.04f + seed2 * 0.92f,
             radiusFrac = (0.008f + (i % 5) * 0.0052f) * depth,
             speedY = (0.010f + (i % 4) * 0.0065f) * depth,
             driftX = (0.015f + (i % 5) * 0.005f),
-            phase = i * 1.37f,
+            phase = com.prism.music.custom.moodHash01(i * 6131 + 11) * 6.2831853f,
             colorSlot = i % 4,
             depth = depth,
             isSpark = false,

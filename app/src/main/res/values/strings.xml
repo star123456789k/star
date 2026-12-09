@@ -1,32 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">YT Music</string>
+    <string name="app_name">Prism</string>
+    <string name="app_name_ytm">YT Music</string>
     <string name="tile_recognize">Recognize song</string>
-    <string name="tile_play">YT Music</string>
+    <string name="tile_play">Prism</string>
     <string name="tile_floating_lyrics">Floating lyrics</string>
     <string name="downloads">Downloads</string>
     <string name="playback">Playback</string>
     <!-- In other apps' share sheets, for YouTube and YouTube Music links. -->
-    <string name="open_in_prism">Play in YT Music</string>
+    <string name="open_in_prism">Play in Prism</string>
 <!-- Home screen widgets -->
-    <string name="widget_prism_name">YT Music</string>
+    <string name="widget_prism_name">Prism</string>
     <string name="widget_prism_desc">Now playing on frosted glass made from the cover</string>
-    <string name="widget_spotify_name">YT Music · Spotify style</string>
+    <string name="widget_spotify_name">Prism · Spotify style</string>
     <string name="widget_spotify_desc">A slim dark bar with a green play button</string>
-    <string name="widget_apple_name">YT Music · Apple Music style</string>
+    <string name="widget_apple_name">Prism · Apple Music style</string>
     <string name="widget_apple_desc">A big cover on a card in the cover\'s color</string>
-    <string name="widget_ytmusic_name">YT Music · YouTube Music style</string>
+    <string name="widget_ytmusic_name">Prism · YouTube Music style</string>
     <string name="widget_ytmusic_desc">Dark, with thumbs up and a red progress line</string>
-    <string name="widget_cover_name">YT Music · Cover</string>
+    <string name="widget_cover_name">Prism · Cover</string>
     <string name="widget_cover_desc">The cover filling a small square, with the title and play</string>
-    <string name="widget_disc_name">YT Music · Disc</string>
+    <string name="widget_disc_name">Prism · Disc</string>
     <string name="widget_disc_desc">The cover as a round disc, in a ring that fills as the song plays</string>
-    <string name="widget_strip_name">YT Music · Strip</string>
+    <string name="widget_strip_name">Prism · Strip</string>
     <string name="widget_strip_desc">A slim bar in the cover\'s color, with previous, play and next</string>
-    <string name="widget_recognize_name">YT Music · Recognize</string>
-    <string name="widget_replay_song_name">YT Music · Top song</string>
+    <string name="widget_recognize_name">Prism · Recognize</string>
+    <string name="widget_replay_song_name">Prism · Top song</string>
     <string name="widget_replay_song_desc">This week\'s top song, from Replay</string>
-    <string name="widget_replay_name">YT Music · Replay</string>
+    <string name="widget_replay_name">Prism · Replay</string>
     <string name="widget_replay_desc">This week\'s top song and artist, from Replay</string>
     <string name="widget_replay_song_label">TOP SONG THIS WEEK</string>
     <string name="widget_replay_artist_label">TOP ARTIST</string>
@@ -40,11 +41,11 @@
     <string name="widget_recognize_listen">Recognize a song</string>
     <string name="widget_recognize_open">Recognized songs</string>
     <string name="widget_recognize_play">Play the song recognized</string>
-    <string name="widget_prism_label">YT MUSIC</string>
+    <string name="widget_prism_label">PRISM</string>
     <string name="widget_now_playing">Now playing</string>
     <string name="widget_nothing">Nothing playing</string>
     <string name="widget_tap_to_play">Tap play to pick up where you left off</string>
-    <string name="widget_open">Open YT Music</string>
+    <string name="widget_open">Open Prism</string>
     <string name="widget_play">Play</string>
     <string name="widget_pause">Pause</string>
     <string name="widget_next">Next</string>

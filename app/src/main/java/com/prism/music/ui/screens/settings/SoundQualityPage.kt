@@ -98,8 +98,6 @@ fun SoundQualityPage(bottomPadding: Dp, find: String? = null, showBack: Boolean 
         prefs.setNormalize(d.normalize)
     }
     val albumsChanged = reset.add(tr(R.string.albums_as_they_are), s.sound.normalizeAlbums, d.sound.normalizeAlbums, onOff) { prefs.setNormalizeAlbums(it) }
-    val spatialChanged = reset.add(tr(R.string.prism_spatial), s.spatial, d.spatial, onOff) { prefs.setSpatial(it) }
-    val intensityChanged = reset.add(tr(R.string.prism_spatial_intensity), s.spatialAmount, d.spatialAmount, percent) { prefs.setSpatialAmount(it) }
     val silenceChanged = reset.add(tr(R.string.skip_silence), silence, SoundChoices.trimSilence(d), { it.label }) { SoundChoices.setTrimSilence(prefs, it) }
 
     SettingsPageScaffold(page.title, bottomPadding, showBack = showBack, onSearch = onSearch, find = find, reset = reset.pageReset()) {
@@ -165,15 +163,6 @@ fun SoundQualityPage(bottomPadding: Dp, find: String? = null, showBack: Boolean 
                 },
             ) { LoudnessSample(it) }
             if (s.normalize) SwitchRow(tr(R.string.albums_as_they_are), s.sound.normalizeAlbums, info = tr(R.string.while_an_album_plays_through_every), changed = albumsChanged) { prefs.setNormalizeAlbums(it) }
-            // A software spatializer, so it works without Dolby Atmos or spatial-audio hardware.
-            SwitchRow(tr(R.string.prism_spatial), s.spatial, info = tr(R.string.software_spatial_audio_a_wider_stage), changed = spatialChanged) { prefs.setSpatial(it) }
-            if (s.spatial) SliderRow(tr(R.string.intensity), s.spatialAmount, 0.1f..1f, percent, changed = intensityChanged) { prefs.setSpatialAmount(it) }
-            LinkRow(
-                tr(R.string.equalizer),
-                value = if (s.eq.enabled) tr(R.string.on, EqPresets.label(s.eq.preset)) else tr(R.string.off),
-                info = tr(R.string.equalizer_info),
-                changed = s.eq.enabled,
-            ) { nav.go(Routes.EQ) }
             // #325: plainer names, and "Songs only".
             ChoiceRow(
                 tr(R.string.skip_silence), TrimSilence.entries, silence, { it.label },
@@ -266,12 +255,10 @@ private fun StreamingQualityRow(quality: StreamingQuality, changed: Boolean, onW
     }
 }
 
-/** The root's line for Sound & quality: the quality, then what's on of Normalize, Spatial and the equalizer. */
+/** The root's line for Sound & quality: the quality, then whether Normalize is on. */
 fun soundQualityValue(s: AppSettings, dark: Boolean): String = listOfNotNull(
     if (s.lossless) tr(R.string.lossless) else tr(R.string.audio_quality_x, s.audioQuality.label),
     if (s.normalize) tr(R.string.normalized) else null,
-    if (s.spatial) tr(R.string.prism_spatial) else null,
-    if (s.eq.enabled) "EQ ${EqPresets.label(s.eq.preset)}" else null,
 ).joinToString(" · ")
 
 /** The look settings "Reset this page" puts back: none (sound isn't part of a look; the page resets its rows itself). */
@@ -308,9 +295,6 @@ val soundQualityIndex: List<SettingEntry> by lazy {
             SettingEntry(page, quality, tr(R.string.music_video_quality), tr(R.string.resolution_1080p_720p)),
             SettingEntry(page, sound, tr(R.string.same_loudness_for_every_song), tr(R.string.loudness_lufs_level) + " " + tr(R.string.normalize_volume) + " " + tr(R.string.normalize_loudness_lufs_loud_quiet_broadcast)),
             SettingEntry(page, sound, tr(R.string.albums_as_they_are), tr(R.string.album_mode_normalize_album_gain), needs = turnOn(tr(R.string.normalize_volume)) { it.normalize }),
-            SettingEntry(page, sound, tr(R.string.prism_spatial), tr(R.string.spatial_audio_3d_surround_atmos)),
-            SettingEntry(page, sound, tr(R.string.intensity), tr(R.string.spatial_audio_width), shown = tr(R.string.prism_spatial_intensity), needs = Needs(tr(R.string.turn_on_prism_spatial_first)) { it.spatial }),
-            SettingEntry(page, sound, tr(R.string.equalizer), tr(R.string.eq_bass_boost_treble_loudness_headphone)),
             SettingEntry(page, sound, tr(R.string.skip_silence), tr(R.string.trim_silence_songs_gaps) + " " + tr(R.string.trim_silence) + " " + tr(R.string.skip_silence_in_podcasts) + " " + tr(R.string.trim_silence_episodes_pauses_talk)),
         )
     }

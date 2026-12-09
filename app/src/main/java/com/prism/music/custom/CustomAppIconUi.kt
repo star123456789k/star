@@ -4,7 +4,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,21 +14,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -39,7 +35,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.prism.music.ui.screens.settings.PickCardsRow
-import com.prism.music.ui.theme.PrismIcons
 
 object CustomAppIconUi {
 
@@ -51,7 +46,7 @@ object CustomAppIconUi {
     fun AdaptiveIconPreview(
         preset: CustomAppIconPreset,
         size: Dp = 56.dp,
-        modifier: Modifier = Modifier
+        modifier: Modifier = Modifier,
     ) {
         Box(
             modifier = modifier
@@ -60,102 +55,103 @@ object CustomAppIconUi {
                 .border(
                     width = 1.dp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                    shape = RoundedCornerShape(size / 3.8f)
+                    shape = RoundedCornerShape(size / 3.8f),
                 ),
-            contentAlignment = Alignment.Center
+            contentAlignment = Alignment.Center,
         ) {
             Image(
                 painter = painterResource(preset.backgroundRes),
                 contentDescription = null,
                 modifier = Modifier
                     .fillMaxSize()
-                    .scale(1.5f)
+                    .scale(1.5f),
             )
             Image(
                 painter = painterResource(preset.foregroundRes),
                 contentDescription = null,
                 modifier = Modifier
                     .fillMaxSize()
-                    .scale(1.5f)
+                    .scale(1.5f),
             )
         }
     }
 
     /**
-     * 설정 화면에 직접 표시되는 인터랙티브 앱 아이콘 변경 섹션
-     * (각 아이콘 카드를 탭하면 PackageManager를 통해 즉시 런처 아이콘 변경)
+     * 설정 화면에 표시되는 앱 이름(Prism / YT Music) 및 앱 아이콘(2종) 선택 섹션
      */
     @Composable
     fun CustomAppIconSection(modifier: Modifier = Modifier) {
         val context = LocalContext.current
         val currentPreset by CustomAppIconHelper.currentPresetFlow.collectAsState()
+        val currentBrand by CustomAppIconHelper.currentBrandFlow.collectAsState()
 
-        androidx.compose.runtime.LaunchedEffect(Unit) {
+        LaunchedEffect(Unit) {
             CustomAppIconHelper.init(context)
         }
 
         Column(
             modifier = modifier
                 .fillMaxWidth()
-                .padding(vertical = 8.dp)
+                .padding(vertical = 8.dp),
         ) {
+            // 1. 앱 이름 선택 (Prism 기본 / YT Music)
+            SectionHeader(
+                title = "앱 이름",
+                subtitle = "앱 이름과 앱 내 표시 문구를 선택하세요",
+                badge = currentBrand.label,
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "앱 아이콘 변경",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "홈 화면의 런처 아이콘을 선택하세요 (탭하여 즉시 적용)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                // 현재 선택된 프리셋 태그
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = currentPreset.title,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                AppBrandName.entries.forEach { brand ->
+                    val isSelected = brand == currentBrand
+                    AppBrandCard(
+                        brand = brand,
+                        isSelected = isSelected,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            if (!isSelected) {
+                                CustomAppIconHelper.setAppBrand(context, brand)
+                            }
+                        },
                     )
                 }
             }
 
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // 2. 앱 아이콘 선택 (기본 Prism / YT Music 2종)
+            SectionHeader(
+                title = "앱 아이콘",
+                subtitle = "홈 화면 런처 아이콘을 선택하세요 (탭하여 즉시 적용)",
+                badge = currentPreset.title,
+            )
+
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 아이콘 프리셋 가로 스크롤 카드 목록
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 CustomAppIconPreset.entries.forEach { preset ->
                     val isSelected = preset == currentPreset
                     AppIconCard(
                         preset = preset,
                         isSelected = isSelected,
+                        modifier = Modifier.weight(1f),
                         onClick = {
                             if (!isSelected) {
                                 CustomAppIconHelper.setAppIcon(context, preset)
                             }
-                        }
+                        },
                     )
                 }
             }
@@ -163,10 +159,54 @@ object CustomAppIconUi {
     }
 
     @Composable
-    private fun AppIconCard(
-        preset: CustomAppIconPreset,
+    private fun SectionHeader(
+        title: String,
+        subtitle: String,
+        badge: String,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun AppBrandCard(
+        brand: AppBrandName,
         isSelected: Boolean,
-        onClick: () -> Unit
+        modifier: Modifier = Modifier,
+        onClick: () -> Unit,
     ) {
         val borderColor = if (isSelected) {
             MaterialTheme.colorScheme.primary
@@ -180,14 +220,82 @@ object CustomAppIconUi {
         }
 
         Column(
-            modifier = Modifier
-                .width(108.dp)
+            modifier = modifier
+                .clip(RoundedCornerShape(16.dp))
+                .background(cardBg)
+                .border(if (isSelected) 2.dp else 1.dp, borderColor, RoundedCornerShape(16.dp))
+                .clickable(onClick = onClick)
+                .padding(vertical = 12.dp, horizontal = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = if (brand == AppBrandName.PRISM) "${brand.label} (기본)" else brand.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (isSelected) {
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "✓",
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Text(
+                text = if (isSelected) "적용됨" else "탭하여 변경",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                fontSize = 10.sp,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+
+    @Composable
+    private fun AppIconCard(
+        preset: CustomAppIconPreset,
+        isSelected: Boolean,
+        modifier: Modifier = Modifier,
+        onClick: () -> Unit,
+    ) {
+        val borderColor = if (isSelected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        }
+        val cardBg = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        }
+
+        Column(
+            modifier = modifier
                 .clip(RoundedCornerShape(16.dp))
                 .background(cardBg)
                 .border(if (isSelected) 2.dp else 1.dp, borderColor, RoundedCornerShape(16.dp))
                 .clickable(onClick = onClick)
                 .padding(vertical = 12.dp, horizontal = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(contentAlignment = Alignment.TopEnd) {
                 AdaptiveIconPreview(preset = preset, size = 58.dp)
@@ -198,13 +306,13 @@ object CustomAppIconUi {
                             .size(18.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primary),
-                        contentAlignment = Alignment.Center
+                        contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = "✓",
                             color = MaterialTheme.colorScheme.onPrimary,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
                         )
                     }
                 }
@@ -213,13 +321,13 @@ object CustomAppIconUi {
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = preset.title,
+                text = if (preset == CustomAppIconPreset.DEFAULT) "${preset.title} (기본)" else preset.title,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                 color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
             )
 
             Text(
@@ -227,7 +335,7 @@ object CustomAppIconUi {
                 style = MaterialTheme.typography.labelSmall,
                 color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 fontSize = 10.sp,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
             )
         }
     }
@@ -240,7 +348,7 @@ object CustomAppIconUi {
         val context = LocalContext.current
         val currentPreset by CustomAppIconHelper.currentPresetFlow.collectAsState()
 
-        androidx.compose.runtime.LaunchedEffect(Unit) {
+        LaunchedEffect(Unit) {
             CustomAppIconHelper.init(context)
         }
 
@@ -250,15 +358,15 @@ object CustomAppIconUi {
             selected = currentPreset,
             label = { it.title },
             info = "런처 홈 화면에 표시되는 앱 아이콘을 변경합니다. 런처에 따라 변경 반영에 수 초가 걸릴 수 있습니다.",
-            columns = 3,
+            columns = 2,
             thumbnail = { AdaptiveIconPreview(it, 30.dp) },
-            onPick = { CustomAppIconHelper.setAppIcon(context, it) }
+            onPick = { CustomAppIconHelper.setAppIcon(context, it) },
         ) { preset ->
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 4.dp),
-                contentAlignment = Alignment.Center
+                contentAlignment = Alignment.Center,
             ) {
                 AdaptiveIconPreview(preset, 60.dp)
             }

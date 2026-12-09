@@ -121,6 +121,7 @@ class PrismApp : Application(), coil3.SingletonImageLoader.Factory {
         super.onCreate()
         // Before anything shows a word: Prism's text in the listener's language (Strings.kt).
         Strings.resources = resources
+        com.prism.music.custom.CustomAppIconHelper.init(this)
         language = AppLanguage.shown(this)
         // A crash's details kept on the phone (Settings → About → Diagnostics), from the very start.
         CrashLog.install(this)

@@ -72,14 +72,23 @@ class UpdateChecker(private val context: Context, private val http: OkHttpClient
     private val _progress = MutableStateFlow<UpdateProgress>(UpdateProgress.Idle)
     val progress: StateFlow<UpdateProgress> = _progress
     @Volatile private var checking = false
+    @Volatile private var checkedThisLaunch = false
     private var job: Job? = null
     private val dir get() = File(context.cacheDir, "updates")
 
     init {
         // Clear stale cache/ETag if the app previously checked a different repository (e.g. upstream Yigder/Prism).
         if (prefs.getString("repo", null) != REPO) {
-            prefs.edit().clear().putString("repo", REPO).apply()
+            prefs.edit().clear().putString("repo", REPO).putString("last_app_version", BuildConfig.VERSION_NAME).apply()
             _available.value = null
+        } else if (prefs.getString("last_app_version", null) != BuildConfig.VERSION_NAME) {
+            // After updating to a new build, clear old cooldown/dismissed state so Home checks promptly.
+            prefs.edit()
+                .putString("last_app_version", BuildConfig.VERSION_NAME)
+                .remove("checked_at")
+                .remove("dismissed")
+                .apply()
+            _available.value = saved()
         }
         // A finished update leaves its APK behind; it's no use once that version is running.
         if (_available.value == null) scope.launch(Dispatchers.IO) { dir.deleteRecursively() }
@@ -93,14 +102,17 @@ class UpdateChecker(private val context: Context, private val http: OkHttpClient
     }
 
     /**
-     * The background check Home runs; does nothing if GitHub was asked in the last hour (#278: six hours until 1.8.1,
-     * so a new release could take most of a day to show; an unchanged answer is a cheap "nothing new" now, see [fetch]).
+     * The background check Home and MainActivity run: checks immediately once per app launch (using ETag so an
+     * unchanged release is a free 304), then at most once every [CHECK_EVERY_MS] (or immediately when [force] is true).
      */
-    fun check() {
-        if (checking || !dueToCheck(System.currentTimeMillis(), prefs.getLong("checked_at", 0))) return
+    fun check(force: Boolean = false) {
+        val firstLaunchCheck = !checkedThisLaunch
+        if (checking || (!force && !firstLaunchCheck && !dueToCheck(System.currentTimeMillis(), prefs.getLong("checked_at", 0)))) return
         checking = true
+        checkedThisLaunch = true
         scope.launch(Dispatchers.IO) {
-            runCatching { fetch() }
+            val ok = runCatching { fetch() }.isSuccess
+            if (!ok && firstLaunchCheck) checkedThisLaunch = false
             checking = false
         }
     }
@@ -394,8 +406,8 @@ class UpdateChecker(private val context: Context, private val http: OkHttpClient
         const val REPO = "star123456789k/star"
         const val RELEASE_APK_NAME = "Prism-release.apk"
 
-        /** How long between background checks (#278: was six hours). */
-        const val CHECK_EVERY_MS = 3_600_000L
+        /** How long between background checks after the initial launch check (10 minutes; ETag makes 304 free). */
+        const val CHECK_EVERY_MS = 600_000L
 
         fun dueToCheck(now: Long, checkedAt: Long): Boolean = now - checkedAt !in 0 until CHECK_EVERY_MS
 

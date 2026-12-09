@@ -434,7 +434,8 @@ internal const val LIST_STRIPE_ALPHA = 0.06f
 @Composable
 fun PlayingBars(modifier: Modifier = Modifier, color: Color = Color.White, spectrum: Boolean = false, playing: Boolean = LocalMusicPlaying.current()) {
     val still = com.prism.music.ui.theme.LocalUi.current.reduceMotion || !playing
-    val colors = if (spectrum && !com.prism.music.ui.theme.PrismTokens.white) listOf(Color(0xFFFF6B5E), Color(0xFF3DDC97), Color(0xFF7C8CFF)) else listOf(color, color, color)
+    val barColor = if (spectrum) MaterialTheme.colorScheme.primary else color
+    val colors = listOf(barColor, barColor, barColor)
     // With reduced motion there's no animation running at all (it used to tick every frame and just not show it); nor
     // while the full player hides the list it's in, nor while the song is paused.
     val hidden = LocalHiddenByPlayer.current()

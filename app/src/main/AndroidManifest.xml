@@ -211,8 +211,16 @@
             android:enabled="false" android:label="@string/app_name" android:icon="@mipmap/ic_launcher_custom_colorful" android:roundIcon="@mipmap/ic_launcher_custom_colorful">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
-        <activity-alias android:name=".IconCustomYtm" android:targetActivity=".PrismActivity" android:exported="true"
+        <activity-alias android:name=".IconPrismNameYtm" android:targetActivity=".PrismActivity" android:exported="true"
+            android:enabled="false" android:label="@string/app_name_ytm" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".IconYtmNamePrism" android:targetActivity=".PrismActivity" android:exported="true"
             android:enabled="false" android:label="@string/app_name" android:icon="@mipmap/ic_launcher_custom_ytm" android:roundIcon="@mipmap/ic_launcher_custom_ytm">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".IconCustomYtm" android:targetActivity=".PrismActivity" android:exported="true"
+            android:enabled="false" android:label="@string/app_name_ytm" android:icon="@mipmap/ic_launcher_custom_ytm" android:roundIcon="@mipmap/ic_launcher_custom_ytm">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
 

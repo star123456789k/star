@@ -427,7 +427,12 @@ fun HomeScreen(bottomPadding: androidx.compose.ui.unit.Dp) {
 
     // Offline, Home is what's on the phone: no YouTube shelves, and lists keep to songs that play without a connection.
     val online by c.network.online.collectAsState()
-    LaunchedEffect(online) { if (online && home.state is Load.Err) { home.reload(false); moods.reload(false) } }
+    LaunchedEffect(online) {
+        if (online) {
+            c.updates.check()
+            if (home.state is Load.Err) { home.reload(false); moods.reload(false) }
+        }
+    }
     val offline: (Song) -> Boolean = { online || c.availableOffline(it.id) }
     val wantsYours = !online || layout.any { it.key in YOURS_KEYS }
     val yours by produceState(lastYours.value, recent.firstOrNull()?.id, online, refreshes, wantsYours) {
@@ -451,7 +456,7 @@ fun HomeScreen(bottomPadding: androidx.compose.ui.unit.Dp) {
     Box(Modifier.fillMaxSize()) {
     PullToRefreshBox(
         isRefreshing = home.refreshing,
-        onRefresh = { standInPicks.value = emptyList(); earlyPicks.value = null; refreshes++; home.reload(true); moods.reload(true) },
+        onRefresh = { standInPicks.value = emptyList(); earlyPicks.value = null; refreshes++; home.reload(true); moods.reload(true); c.updates.check(force = true) },
         // (Your own sections load again too: they're keyed on [refreshes].)
         modifier = Modifier.fillMaxSize(),
     ) {

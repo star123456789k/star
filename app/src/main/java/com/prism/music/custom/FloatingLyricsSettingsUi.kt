@@ -126,7 +126,7 @@ object FloatingLyricsSettingsUi {
                             text = if (LockScreenGate.mayBeRestricted) {
                                 "Android 13 이상에서는 설치된 APK에 권한이 잠겨 있을 수 있습니다. [앱 정보] → 우측 상단 ⋮ → '제한된 설정 허용' 후 권한을 켜주세요."
                             } else {
-                                "아래 버튼을 눌러 YT Music의 '다른 앱 위에 표시' 권한을 허용해 주세요."
+                                "아래 버튼을 눌러 ${com.prism.music.Strings.brand.label}의 '다른 앱 위에 표시' 권한을 허용해 주세요."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -342,7 +342,7 @@ object FloatingLyricsSettingsUi {
                 }
 
                 SwitchRow(
-                    title = "YT Music 앱 안에서도 표시",
+                    title = "${com.prism.music.Strings.brand.label} 앱 안에서도 표시",
                     checked = config.showInApp,
                     info = "끄면 다른 앱을 쓸 때만 자동으로 표시됩니다. 켜면 지금 이 화면에서도 바로 확인하며 조절할 수 있습니다",
                     onChange = { on ->

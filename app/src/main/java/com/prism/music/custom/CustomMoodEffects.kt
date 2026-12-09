@@ -1002,18 +1002,27 @@ Return pure JSON only:
     }
 }
 
+/** 0-GC 결정론적 해시(0f..1f): x+y=const 대각 계단 패턴 없이 입자를 2D 전역에 자연스럽게 분산 */
+internal fun moodHash01(seed: Int): Float {
+    var x = seed xor 0x27d4eb2d
+    x = (x xor (x ushr 15)) * 0x85ebca6b.toInt()
+    x = (x xor (x ushr 13)) * 0xc2b2ae35.toInt()
+    x = x xor (x ushr 16)
+    return (x and 0x7FFFFFFF).toFloat() / 2147483647f
+}
+
 private fun createMoodParticles(): Array<MoodParticle> = Array(MOOD_PARTICLE_COUNT) { i ->
     MoodParticle(
-        x = (i * 0.6180339887f + 0.13f) % 1f,
-        y = (i * 0.3819660113f + 0.07f) % 1f,
-        vx = ((i % 7) - 3) * 0.014f,
-        vy = 0.08f + (i % 6) * 0.032f,
-        size = 0.65f + (i % 5) * 0.24f,
-        phase = i * 1.41f,
-        depth = 0.40f + (i % 5) * 0.15f,
-        rotDeg = (i * 37f) % 360f,
-        rotSpeed = ((i % 5) - 2) * 28f,
-        colorSlot = i % 4,
+        x = moodHash01(i * 1973 + 17),
+        y = moodHash01(i * 9277 + 313),
+        vx = (moodHash01(i * 3571 + 79) - 0.5f) * 0.055f,
+        vy = 0.72f + moodHash01(i * 6131 + 149) * 0.58f,
+        size = 0.65f + moodHash01(i * 4219 + 211) * 0.95f,
+        phase = moodHash01(i * 7919 + 53) * 6.2831853f,
+        depth = 0.38f + moodHash01(i * 5381 + 97) * 0.62f,
+        rotDeg = moodHash01(i * 2687 + 41) * 360f,
+        rotSpeed = (moodHash01(i * 8111 + 173) - 0.5f) * 110f,
+        colorSlot = (moodHash01(i * 1301 + 29) * 4f).toInt().coerceIn(0, 3),
     )
 }
 

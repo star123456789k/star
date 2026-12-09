@@ -186,7 +186,6 @@ fun themeColorsChanges(s: AppSettings, dark: Boolean): List<String> {
     fun line(changed: Boolean, title: Int, now: String, default: String) { if (changed) out += resetLine(tr(title), now, default) }
     line(s.themeMode != d.themeMode || s.pureBlack != d.pureBlack, R.string.theme, themeToMerged(s.themeMode, s.pureBlack).label, themeToMerged(d.themeMode, d.pureBlack).label)
     line(LookChoices.screenChange(s) != LookChoices.screenChange(d), R.string.changing_screens, LookChoices.screenChange(s).label, LookChoices.screenChange(d).label)
-    line(s.reduceMotion != d.reduceMotion, R.string.reduce_motion, onOff(s.reduceMotion), onOff(d.reduceMotion))
     line(lightKey(s) != lightKey(d) || s.spectrumStops != d.spectrumStops, R.string.tl_preset, lightLabel(lightKey(s), dark), lightLabel(lightKey(d), dark))
     line(s.spectrumBands != d.spectrumBands, R.string.smooth_or_bands, bandsLabel(s.spectrumBands), bandsLabel(d.spectrumBands))
     line(s.colorSource != d.colorSource, R.string.accent_from, sourceLabel(s.colorSource), sourceLabel(d.colorSource))
@@ -276,10 +275,6 @@ fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean =
                 tr(R.string.changing_screens), ScreenChange.entries, change, { it.label }, info = tr(R.string.changing_screens_info),
                 changed = change != LookChoices.screenChange(d),
             ) { LookChoices.setScreenChange(prefs, it) }
-            SwitchRow(
-                tr(R.string.reduce_motion), s.reduceMotion, value = tr(R.string.calmer_quicker_animations),
-                info = tr(R.string.no_drifting_backgrounds_no_artwork_bounce), changed = s.reduceMotion != d.reduceMotion,
-            ) { prefs.setReduceMotion(it) }
             com.prism.music.custom.CustomAppIconUi.CustomAppIconSection()
         }
 
@@ -661,7 +656,7 @@ fun themeColorsValue(s: AppSettings, dark: Boolean): String = listOf(
  * Screen backgrounds row leads to. (How screens change isn't a look setting: the page's reset puts it back itself.)
  */
 val themeColorsLookKeys: List<String> = listOf(
-    "theme_mode", "pure_black", "reduce_motion",
+    "theme_mode", "pure_black",
     "light_style", "spectrum_preset", "spectrum_stops", "spectrum_bands",
     "color_source", "accent", "accent_exact", "accent_light", "artwork_swatch", "artwork_vivid", "artwork_change",
     "surface_tint", "surface_color", "surface_tint_strength", "contrast_level", "page_picture_accent", "playing_page_color",
@@ -695,7 +690,6 @@ val themeColorsIndex: List<SettingEntry> by lazy {
         listOf(
             SettingEntry(page, motion, tr(R.string.theme), tr(R.string.dark_light_system_mode_night) + " " + tr(R.string.pure_black) + " " + tr(R.string.black) + " " + tr(R.string.amoled_oled)),
             SettingEntry(page, motion, tr(R.string.changing_screens), listOf(R.string.motion, R.string.fades_between_screens_keywords, R.string.slide_between_screens_keywords, R.string.fades_between_screens, R.string.slide_between_screens).joinToString(" ") { tr(it) }),
-            SettingEntry(page, motion, tr(R.string.reduce_motion), tr(R.string.animations_accessibility) + " " + tr(R.string.motion)),
             SettingEntry(page, light, tr(R.string.tl_preset), listOf(R.string.spectrum, R.string.split_light_gradient_rainbow_preset_sunset, R.string.white, R.string.white_light_black_monochrome_neutral_grey).joinToString(" ") { tr(it) }),
             SettingEntry(page, light, tr(R.string.tl_your_own_colors), tr(R.string.spectrum) + " " + tr(R.string.your_own),
                 needs = Needs(tr(R.string.tl_pick_your_own_light)) { it.lightStyle != LightStyle.WHITE && it.spectrumPreset == OWN_LIGHT }),

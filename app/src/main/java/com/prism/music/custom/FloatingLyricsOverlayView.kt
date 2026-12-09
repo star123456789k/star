@@ -914,13 +914,13 @@ class FloatingLyricsOverlayView(
 
         private val particles = Array(20) { i ->
             MiniParticle(
-                x = (i * 0.618034f + 0.11f) % 1f,
-                y = (i * 0.381966f + 0.09f) % 1f,
-                depth = 0.45f + (i % 5) * 0.13f,
-                size = 0.75f + (i % 4) * 0.22f,
-                phase = i * 1.43f,
-                rotDeg = (i * 39f) % 360f,
-                rotSpeed = ((i % 5) - 2) * 32f,
+                x = moodHash01(i * 1973 + 17),
+                y = moodHash01(i * 9277 + 313),
+                depth = 0.45f + moodHash01(i * 5381 + 97) * 0.55f,
+                size = 0.75f + moodHash01(i * 4219 + 211) * 0.85f,
+                phase = moodHash01(i * 7919 + 53) * 6.2831853f,
+                rotDeg = moodHash01(i * 2687 + 41) * 360f,
+                rotSpeed = (moodHash01(i * 8111 + 173) - 0.5f) * 120f,
             )
         }
 

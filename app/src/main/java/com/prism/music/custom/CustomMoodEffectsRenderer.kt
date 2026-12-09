@@ -654,6 +654,7 @@ internal fun stepMoodParticles(
 
     for (i in particles.indices) {
         val p = particles[i]
+        val speedScale = p.vy.coerceIn(0.65f, 1.45f)
         when {
             crossWind -> {
                 val vxMul = when (theme) {
@@ -661,12 +662,15 @@ internal fun stepMoodParticles(
                     MoodEffectTheme.CLOUD_SKY -> 0.045f
                     else -> 0.30f
                 }
-                p.x += (vxMul + (if (theme == MoodEffectTheme.CLOUD_SKY) 0.02f else 0.24f) * p.depth) * dt
-                p.y += (sin(p.phase + p.x * 7.2f) * 0.026f) * dt
+                p.x += (vxMul + (if (theme == MoodEffectTheme.CLOUD_SKY) 0.02f else 0.24f) * p.depth) * speedScale * dt
+                p.y += (sin(p.phase + p.x * 7.2f) * 0.026f + p.vx * 0.25f) * dt
                 p.rotDeg = (p.rotDeg + p.rotSpeed * dt) % 360f
                 if (p.x > 1.08f) {
-                    p.x = -0.08f
-                    p.y = ((i * 0.381966f) + 0.08f) % 0.88f + 0.05f
+                    val seq = ++particleRecycleSeq
+                    p.x = -0.06f - moodHash01(seq * 1597 + i * 31) * 0.10f
+                    p.y = 0.05f + moodHash01(seq * 4813 + i * 97) * 0.88f
+                    p.phase = moodHash01(seq * 7121 + i * 53) * 6.2831853f
+                    p.vy = 0.72f + moodHash01(seq * 3371 + i * 61) * 0.58f
                 }
             }
 
@@ -681,13 +685,15 @@ internal fun stepMoodParticles(
                     MoodEffectTheme.STORM -> 1.08f + 0.65f * p.depth
                     else -> 0.88f + 0.56f * p.depth
                 }
-                p.x += wind * p.depth * dt
-                p.y += speedY * dt
+                val xDrift = if (theme == MoodEffectTheme.CYBER) 0f else (wind + p.vx * 0.45f) * p.depth
+                p.x += xDrift * dt
+                p.y += speedY * speedScale * dt
             }
 
             upward -> {
-                val swayAmp = if (theme == MoodEffectTheme.BUTTERFLY) 0.085f else 0.032f
-                val sway = sin(p.phase + p.y * 5.4f) * swayAmp * p.depth
+                val swayAmp = if (theme == MoodEffectTheme.BUTTERFLY) 0.085f else 0.036f
+                val swayFreq = 4.2f + p.depth * 2.4f
+                val sway = sin(p.phase + p.y * swayFreq) * swayAmp * p.depth + p.vx * 0.45f
                 p.x += sway * dt
                 val speedY = when (theme) {
                     MoodEffectTheme.FIRE -> 0.24f + 0.18f * p.depth
@@ -702,17 +708,18 @@ internal fun stepMoodParticles(
                     null -> 0.032f + 0.024f * p.depth
                     else -> 0.042f + 0.032f * p.depth
                 }
-                p.y -= speedY * dt
+                p.y -= speedY * speedScale * dt
                 p.rotDeg = (p.rotDeg + p.rotSpeed * dt) % 360f
             }
 
             else -> {
+                val swayFreq = 3.4f + p.depth * 1.9f
                 val drift = when (theme) {
                     MoodEffectTheme.CHERRY_BLOSSOM,
                     MoodEffectTheme.AUTUMN,
                     MoodEffectTheme.ROSE,
                     MoodEffectTheme.FOREST,
-                    MoodEffectTheme.SUNFLOWER -> 0.052f + sin(p.phase + p.y * 4.5f) * 0.048f
+                    MoodEffectTheme.SUNFLOWER -> 0.044f + sin(p.phase + p.y * swayFreq) * 0.050f + p.vx * 0.55f
                     MoodEffectTheme.SPACE,
                     MoodEffectTheme.NIGHT_SKY,
                     MoodEffectTheme.AURORA,
@@ -720,8 +727,8 @@ internal fun stepMoodParticles(
                     MoodEffectTheme.BLOOD_MOON,
                     MoodEffectTheme.NOSTALGIA,
                     MoodEffectTheme.RAINBOW,
-                    MoodEffectTheme.WATER_RIPPLE -> sin(p.phase + p.y * 2.8f) * 0.016f
-                    else -> sin(p.phase + p.y * 4.0f) * 0.024f
+                    MoodEffectTheme.WATER_RIPPLE -> sin(p.phase + p.y * 2.8f) * 0.018f + p.vx * 0.25f
+                    else -> sin(p.phase + p.y * swayFreq) * 0.026f + p.vx * 0.45f
                 }
                 val fallRate = when (theme) {
                     MoodEffectTheme.SNOW, MoodEffectTheme.WINTER, MoodEffectTheme.SNOWY_NIGHT -> 0.064f + 0.052f * p.depth
@@ -742,24 +749,34 @@ internal fun stepMoodParticles(
                     else -> 0.050f + 0.036f * p.depth
                 }
                 p.x += drift * p.depth * dt
-                p.y += fallRate * dt
+                p.y += fallRate * speedScale * dt
                 p.rotDeg = (p.rotDeg + p.rotSpeed * dt) % 360f
             }
         }
 
         if (!crossWind) {
             if (upward && p.y < -0.08f) {
-                p.y = 1.06f
-                p.x = (p.x + 0.37f) % 1f
+                val seq = ++particleRecycleSeq
+                p.y = 1.04f + moodHash01(seq * 2089 + i * 37) * 0.14f
+                p.x = moodHash01(seq * 6311 + i * 83)
+                p.phase = moodHash01(seq * 9431 + i * 47) * 6.2831853f
+                p.vy = 0.72f + moodHash01(seq * 3371 + i * 61) * 0.58f
+                p.vx = (moodHash01(seq * 5119 + i * 29) - 0.5f) * 0.055f
             } else if (!upward && p.y > 1.08f) {
-                p.y = -0.06f
-                p.x = ((i * 0.618034f) + p.y * 0.17f + 1.0f) % 1f
+                val seq = ++particleRecycleSeq
+                p.y = -0.04f - moodHash01(seq * 2089 + i * 37) * 0.14f
+                p.x = moodHash01(seq * 6311 + i * 83)
+                p.phase = moodHash01(seq * 9431 + i * 47) * 6.2831853f
+                p.vy = 0.72f + moodHash01(seq * 3371 + i * 61) * 0.58f
+                p.vx = (moodHash01(seq * 5119 + i * 29) - 0.5f) * 0.055f
             }
             if (p.x < -0.08f) p.x += 1.12f
             else if (p.x > 1.08f) p.x -= 1.12f
         }
     }
 }
+
+private var particleRecycleSeq = 0
 
 private var warpRecycleCounter = 0
 
@@ -927,8 +944,8 @@ internal fun DrawScope.drawMoodAmbientTheme(
                 72f * d,
             )
             for (i in 0 until 34) {
-                val sx = ((i * 0.618033f) % 1f) * w
-                val sy = (((i * 0.381966f) % 0.78f) + 0.03f) * h
+                val sx = moodHash01(i * 2311 + 19) * w
+                val sy = (moodHash01(i * 7547 + 89) * 0.78f + 0.03f) * h
                 val twinkle = 0.35f + 0.65f * ((sin(t * (1.6f + (i % 5) * 0.55f) + i * 1.9f) + 1f) * 0.5f)
                 val a = (twinkle * (0.45f + midHigh * 0.22f) * capped).coerceIn(0f, 0.68f)
                 val starCol = when (i % 4) {

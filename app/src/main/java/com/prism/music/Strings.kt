@@ -17,12 +17,53 @@ object Strings {
     /** Set first thing in PrismApp.onCreate (the language's resources). */
     @Volatile var resources: Resources? = null
 
-    internal fun get(id: Int): String = android()?.let { r -> runCatching { text(r, id) }.getOrNull() } ?: english(id)
+    /** Active in-app brand name ("Prism" default, or "YT Music"). Backed by Compose state for instant UI updates. */
+    @Volatile private var brandBacking: com.prism.music.custom.AppBrandName = com.prism.music.custom.AppBrandName.PRISM
+    private val brandState = androidx.compose.runtime.mutableStateOf(com.prism.music.custom.AppBrandName.PRISM)
+
+    val brand: com.prism.music.custom.AppBrandName
+        get() = runCatching { brandState.value }.getOrDefault(brandBacking)
+
+    fun setBrand(newBrand: com.prism.music.custom.AppBrandName) {
+        if (brandBacking == newBrand) return
+        brandBacking = newBrand
+        table?.read?.clear()
+        plainJvm.clear()
+        runCatching { brandState.value = newBrand }
+    }
+
+    internal fun applyBrand(value: String): String {
+        val active = brand
+        return when (active) {
+            com.prism.music.custom.AppBrandName.PRISM -> {
+                if (!value.contains("YT Music") && !value.contains("YT MUSIC")) value
+                else value.replace("YT Music", "Prism").replace("YT MUSIC", "PRISM")
+            }
+            com.prism.music.custom.AppBrandName.YT_MUSIC -> {
+                if (!value.contains("Prism") && !value.contains("PRISM")) value
+                else value
+                    .replace("Yigder/Prism", "\u0002YIGDER_PRISM\u0002")
+                    .replace("원본 Prism", "\u0002ORIG_PRISM\u0002")
+                    .replace("Prism", "YT Music")
+                    .replace("PRISM", "YT MUSIC")
+                    .replace("\u0002YIGDER_PRISM\u0002", "Yigder/Prism")
+                    .replace("\u0002ORIG_PRISM\u0002", "원본 Prism")
+            }
+        }
+    }
+
+    internal fun get(id: Int): String {
+        // Subscribe active Compose scopes to brand changes.
+        brand
+        return android()?.let { r -> runCatching { text(r, id) }.getOrNull() } ?: english(id)
+    }
 
     // As Android's getString(id, args) does: formatted in the resources' language.
-    internal fun get(id: Int, args: Array<out Any?>): String =
-        android()?.let { r -> runCatching { String.format(r.configuration.locales[0], text(r, id), *args) }.getOrNull() }
+    internal fun get(id: Int, args: Array<out Any?>): String {
+        brand
+        return android()?.let { r -> runCatching { String.format(r.configuration.locales[0], text(r, id), *args) }.getOrNull() }
             ?: english(id).format(*args)
+    }
 
     /** One language's table: its strings' XML text in [names]' order, and what's been read of it so far. */
     private class Table(val resources: Resources, val bytes: ByteArray?, val starts: IntArray) {
@@ -37,11 +78,12 @@ object Strings {
     private fun text(r: Resources, id: Int): String {
         val t = table?.takeIf { it.resources === r } ?: load(r).also { table = it }
         t.read[id]?.let { return it }
-        val s = t.bytes?.let { bytes ->
+        val rawStr = t.bytes?.let { bytes ->
             val i = names?.get(r.getResourceEntryName(id)) ?: return@let null
             val raw = String(bytes, t.starts[i], t.starts[i + 1] - t.starts[i] - 1, Charsets.UTF_8)
             if (raw == "\u0001") null else compile(raw)
         } ?: r.getString(id)
+        val s = applyBrand(rawStr)
         t.read[id] = s
         return s
     }
@@ -96,9 +138,11 @@ object Strings {
     }
 
     internal fun plural(id: Int, n: Int, args: Array<out Any?>): String {
+        brand
         val with = if (args.isEmpty()) arrayOf<Any?>(n) else args
-        return android()?.let { r -> runCatching { r.getQuantityString(id, n, *with) }.getOrNull() }
+        val raw = android()?.let { r -> runCatching { r.getQuantityString(id, n, *with) }.getOrNull() }
             ?: englishPlural(id, n).format(*with)
+        return applyBrand(raw)
     }
 
     /** The plain JVM's English plurals ([english]): "one" for 1, "other" for the rest, as English has it. */
@@ -127,7 +171,7 @@ object Strings {
      */
     private fun english(id: Int): String = plainJvm.getOrPut(id) {
         val name = runCatching { Class.forName("com.prism.music.R\$string").fields.first { it.getInt(null) == id }.name }.getOrNull()
-        name?.let { englishXml[it] } ?: "#$id"
+        applyBrand(name?.let { englishXml[it] } ?: "#$id")
     }
 
     private val plainJvm = java.util.concurrent.ConcurrentHashMap<Int, String>()

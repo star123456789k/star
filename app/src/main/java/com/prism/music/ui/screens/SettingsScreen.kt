@@ -95,38 +95,40 @@ import com.prism.music.ui.screens.settings.lookKeys
  * ([page], [SettingsMap.resolve]). The titles, icons and summaries are the old pages', still drawn by the old link
  * lists inside the pages that aren't rebuilt yet; nothing new should use them.
  */
-enum class SettingsSection(val key: String, val title: String, val icon: ImageVector) {
-    APPEARANCE("appearance", tr(R.string.customize_prism), PrismIcons.Palette),
-    SOUND("sound", tr(R.string.playback_sound), PrismIcons.Equalizer),
-    LYRICS("lyrics", tr(R.string.lyrics_sing), PrismIcons.Lyrics),
-    CONTROLS("controls", tr(R.string.controls_gestures), PrismIcons.Touch),
-    LIBRARY("library", tr(R.string.recommendations_replay), PrismIcons.Library),
-    DOWNLOADS("downloads", tr(R.string.downloads_storage_data), PrismIcons.DownloadCircle),
-    DEVICES("devices", tr(R.string.devices_connections), PrismIcons.Car),
-    LANGUAGE("language", tr(R.string.language), PrismIcons.Globe),
-    ABOUT("about", tr(R.string.backup_about), PrismIcons.Info),
+enum class SettingsSection(val key: String, private val titleProvider: () -> String, val icon: ImageVector) {
+    APPEARANCE("appearance", { tr(R.string.customize_prism) }, PrismIcons.Palette),
+    SOUND("sound", { tr(R.string.playback_sound) }, PrismIcons.Equalizer),
+    LYRICS("lyrics", { tr(R.string.lyrics_sing) }, PrismIcons.Lyrics),
+    CONTROLS("controls", { tr(R.string.controls_gestures) }, PrismIcons.Touch),
+    LIBRARY("library", { tr(R.string.recommendations_replay) }, PrismIcons.Library),
+    DOWNLOADS("downloads", { tr(R.string.downloads_storage_data) }, PrismIcons.DownloadCircle),
+    DEVICES("devices", { tr(R.string.devices_connections) }, PrismIcons.Car),
+    LANGUAGE("language", { tr(R.string.language) }, PrismIcons.Globe),
+    ABOUT("about", { tr(R.string.backup_about) }, PrismIcons.Info),
     /** Not on the hub: Devices & connections' own pages. */
-    CONNECT("connect", tr(R.string.speakers_tvs_browser), PrismIcons.Cast),
-    LASTFM("lastfm", "Last.fm", PrismIcons.Replay),
+    CONNECT("connect", { tr(R.string.speakers_tvs_browser) }, PrismIcons.Cast),
+    LASTFM("lastfm", { "Last.fm" }, PrismIcons.Replay),
     /** 1.8.1: Spotify through the listener's own developer app. */
-    SPOTIFY("spotify", tr(R.string.spotify), PrismIcons.Library),
+    SPOTIFY("spotify", { tr(R.string.spotify) }, PrismIcons.Library),
     /** Not on the hub: opened from About. */
-    LICENSES("licenses", tr(R.string.open_source_licenses), PrismIcons.Info),
+    LICENSES("licenses", { tr(R.string.open_source_licenses) }, PrismIcons.Info),
     /** Not on the hub: Customize Prism's pages. */
-    COLOR("color", tr(R.string.color_2), PrismIcons.Palette),
-    TEXT("text", tr(R.string.text), PrismIcons.Signature),
-    ICONS("icons", tr(R.string.icons_shapes), PrismIcons.Category),
-    GLASS("glass", tr(R.string.glass_backgrounds), PrismIcons.Photo),
-    INTERFACE("interface", tr(R.string.tabs_mini_player), PrismIcons.Customize),
-    HOME("home", tr(R.string.home_library), PrismIcons.Home),
-    PLAYER("player", tr(R.string.player), PrismIcons.PlayCircle),
-    LYRICS_LOOK("lyrics_look", tr(R.string.lyrics), PrismIcons.Lyrics);
+    COLOR("color", { tr(R.string.color_2) }, PrismIcons.Palette),
+    TEXT("text", { tr(R.string.text) }, PrismIcons.Signature),
+    ICONS("icons", { tr(R.string.icons_shapes) }, PrismIcons.Category),
+    GLASS("glass", { tr(R.string.glass_backgrounds) }, PrismIcons.Photo),
+    INTERFACE("interface", { tr(R.string.tabs_mini_player) }, PrismIcons.Customize),
+    HOME("home", { tr(R.string.home_library) }, PrismIcons.Home),
+    PLAYER("player", { tr(R.string.player) }, PrismIcons.PlayCircle),
+    LYRICS_LOOK("lyrics_look", { tr(R.string.lyrics) }, PrismIcons.Lyrics);
+
+    val title: String get() = titleProvider()
 
     fun summary(s: AppSettings, dark: Boolean = true): String = when (this) {
         APPEARANCE -> tr(R.string.looks_colors_fonts_the_player_and)
         INTERFACE -> listOf(tr(R.string.nav_bar_x, s.navStyle.label), com.prism.music.trp(R.plurals.n_tabs, s.navTabs.size), tr(R.string.mini_player_x, s.miniPlayerStyle.label)).joinToString(" · ")
         PLAYER -> com.prism.music.ui.screens.settings.playerValue(s, dark)
-        SOUND -> listOfNotNull(if (s.lossless) tr(R.string.lossless) else tr(R.string.audio_quality_x, s.audioQuality.label), if (s.mix.on) tr(R.string.crossfade) else null, if (s.normalize) tr(R.string.normalized) else null, if (s.spatial) tr(R.string.prism_spatial) else null, if (s.eq.enabled) "EQ ${com.prism.music.playback.EqPresets.label(s.eq.preset)}" else null).joinToString(" · ")
+        SOUND -> listOfNotNull(if (s.lossless) tr(R.string.lossless) else tr(R.string.audio_quality_x, s.audioQuality.label), if (s.mix.on) tr(R.string.crossfade) else null, if (s.normalize) tr(R.string.normalized) else null).joinToString(" · ")
         LYRICS -> listOfNotNull(tr(R.string.first, s.lyricsSources.first().label), if (s.lyrics.translate) tr(R.string.translated) else null, tr(R.string.sing)).joinToString(" · ")
         LYRICS_LOOK -> tr(R.string.style_2, s.lyricsStyle.label, s.lyricsPosition.label)
         CONTROLS -> tr(R.string.swipes_and_taps_on_the_player)
@@ -151,7 +153,7 @@ enum class SettingsSection(val key: String, val title: String, val icon: ImageVe
         ).joinToString(" · ")
         TEXT -> listOfNotNull(tr(R.string.font_x, s.fontChoice.label), if (s.textScale != 1f) tr(R.string.size_2, (s.textScale * 100).roundToInt()) else null).joinToString(" · ")
         ICONS -> tr(R.string.icon_pack_and_weight_app_icon)
-        GLASS -> listOfNotNull(when { s.liquidGlass -> tr(R.string.liquid_glass); s.frostedGlass -> tr(R.string.frosted_glass); else -> tr(R.string.solid_bars) }, if (s.backdrops.screensOnly.isEmpty()) null else tr(R.string.backgrounds), if (s.reduceMotion) tr(R.string.reduced_motion) else null).joinToString(" · ")
+        GLASS -> listOfNotNull(when { s.liquidGlass -> tr(R.string.liquid_glass); s.frostedGlass -> tr(R.string.frosted_glass); else -> tr(R.string.solid_bars) }, if (s.backdrops.screensOnly.isEmpty()) null else tr(R.string.backgrounds)).joinToString(" · ")
     }
 
     /** 1.8.4: the page of the map that holds what this old page held ([SettingsMap.aliases]). */
