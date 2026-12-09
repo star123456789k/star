@@ -306,16 +306,16 @@ object FloatingLyricsSettingsUi {
                     config.effectOnlyMode ->
                         "이펙트 전용 모드 활성화됨 · 화면 가장자리 라운드 전체를 감싸는 슬림한 링 이펙트(곡 분위기 자동 연동)만 표시합니다"
                     appSettings.visualizer == VisualizerStyle.OFF ->
-                        "현재 재생 화면 비주얼라이저가 '끄기'로 되어 있습니다. (곡 분위기 이펙트가 켜져 있거나 오토 · 멜로디 · 베이스 선택 시 자동 연동)"
+                        "현재 재생 화면 비주얼라이저가 '끄기'로 되어 있습니다. (곡 분위기 이펙트 또는 비주얼라이저 켜기 시 자동 연동)"
                     else ->
-                        "아일랜드가 켜져 있을 때 화면 가장자리 라운드까지 둘러싸는 슬림한 링(${appSettings.visualizer.label} · 곡 분위기 연동)을 전역으로 표시합니다"
+                        "아일랜드가 켜져 있을 때 화면 가장자리 라운드까지 둘러싸는 슬림한 링(비주얼라이저 · 곡 분위기 연동)을 전역으로 표시합니다"
                 }
 
                 SwitchRow(
                     title = "전역 화면 가장자리 분위기 링",
                     checked = config.edgeVisualizer || config.effectOnlyMode,
                     value = if (config.edgeVisualizer || config.effectOnlyMode) {
-                        if (appSettings.visualizer == VisualizerStyle.OFF) "분위기 연동" else "${appSettings.visualizer.label} · 분위기 연동"
+                        if (appSettings.visualizer == VisualizerStyle.OFF) "분위기 연동" else "켜짐 · 분위기 연동"
                     } else null,
                     info = edgeStatusInfo,
                     onChange = { on ->

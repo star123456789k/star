@@ -50,7 +50,6 @@ import com.prism.music.ui.screens.LayoutSample
 import com.prism.music.ui.screens.LyricsSample
 import com.prism.music.ui.screens.Needs
 import com.prism.music.ui.screens.OrderRow
-import com.prism.music.ui.screens.PerformancePaused
 import com.prism.music.ui.screens.PlayerBackgroundSample
 import com.prism.music.ui.screens.PlayerPartsPreview
 import com.prism.music.ui.screens.RowButtons
@@ -61,7 +60,6 @@ import com.prism.music.ui.screens.SettingsSection
 import com.prism.music.ui.screens.ShowOption
 import com.prism.music.ui.screens.TimesSample
 import com.prism.music.ui.screens.TitleSample
-import com.prism.music.ui.screens.VisualizerSample
 import com.prism.music.ui.screens.backgroundSample
 import com.prism.music.ui.screens.currentLook
 import com.prism.music.ui.screens.deckIcon
@@ -93,8 +91,6 @@ fun PlayerPage(bottomPadding: Dp, find: String? = null, showBack: Boolean = true
         find = find?.let { playerOldGroups[it] ?: it },
         preview = { strip -> PlayerPagePreview(strip) },
     ) {
-        // A page of the look says when Performance mode is pausing its effects (a state, not a row).
-        if (s.performanceMode) item("performance") { PerformancePaused() }
         group(PlayerGroups.layout) { PlayerLayoutRows() }
         group(PlayerGroups.progress) { PlayerProgressRows() }
         group(PlayerGroups.title) { PlayerTitleRows() }
@@ -250,21 +246,6 @@ internal fun PlayerProgressRows() {
         tr(R.string.settings_player_right_hand_time), listOf(false, true), s.showTrackLength, { if (it) tr(R.string.song_length) else tr(R.string.time_left) },
         info = tr(R.string.settings_player_right_hand_time_info), changed = ch("show_track_length"),
     ) { prefs.setShowTrackLength(it) }
-    val context = LocalContext.current
-    val scrubberHeatmap = com.prism.music.custom.CustomSettings.rememberScrubberHeatmapEnabled()
-    SwitchRow(
-        "구간 인기도 물결 표시",
-        scrubberHeatmap,
-        info = "유튜브 앱처럼 재생바 위에 구간별 다시 재생 인기도를 부드러운 물결 곡선으로 표시합니다.",
-        changed = !scrubberHeatmap,
-    ) { com.prism.music.custom.CustomSettings.setScrubberHeatmapEnabled(context, it) }
-    val scrubberHighlight = com.prism.music.custom.CustomSettings.rememberScrubberHighlightEnabled()
-    SwitchRow(
-        "하이라이트 구간 표시",
-        scrubberHighlight,
-        info = "가장 많이 들은 하이라이트 구간을 재생바 위에 은은한 포인트로 표시합니다.",
-        changed = !scrubberHighlight,
-    ) { com.prism.music.custom.CustomSettings.setScrubberHighlightEnabled(context, it) }
     // The bar only takes the crossfade's shape while Crossfade is on, so the row only shows then.
     if (s.mix.on) SwitchRow(
         tr(R.string.crossfade_on_the_progress_bar), s.view.crossfadeShape, info = tr(R.string.crossfade_shape_info), changed = ch("crossfade_shape"),
@@ -569,59 +550,18 @@ internal fun PlayerVisualizerRows() {
     val s = LocalAppSettings.current
     val prefs = LocalContainer.current.settings
     val visualizerOn = s.visualizer != VisualizerStyle.OFF
-    PickCardsRow(
-        tr(R.string.visualizer), VisualizerStyle.entries, s.visualizer, { it.label },
+    SwitchRow(
+        tr(R.string.visualizer),
+        visualizerOn,
         info = words(
-            "재생 화면의 실시간 오디오 반응형 비주얼라이저(오토 / 멜로디 / 베이스). 강조 색상을 사용합니다.",
+            "재생 화면의 실시간 오디오 반응형 비주얼라이저 (Auto · 간결한 클래식). 강조 색상을 사용합니다.",
             if (visualizerOn && s.reduceMotion) tr(R.string.reduce_motion_is_on_so_it) else null,
         ),
-        changed = ch("visualizer"), onPick = { prefs.setVisualizer(it) },
-    ) { VisualizerSample(it) }
+        changed = ch("visualizer"),
+    ) { on ->
+        prefs.setVisualizer(if (on) VisualizerStyle.AUTO else VisualizerStyle.OFF)
+    }
     val context = LocalContext.current
-    if (s.visualizer == VisualizerStyle.MELODY || s.visualizer == VisualizerStyle.AUTO) {
-        val melodyVariant = com.prism.music.custom.CustomSettings.rememberMelodyVariant()
-        ChoiceRow(
-            "멜로디 스타일",
-            listOf(
-                com.prism.music.custom.CustomSettings.MELODY_VARIANT_CURRENT,
-                com.prism.music.custom.CustomSettings.MELODY_VARIANT_BUILD42,
-            ),
-            melodyVariant,
-            { com.prism.music.custom.CustomSettings.MELODY_VARIANT_LABELS[it] },
-            info = "와이드 오로라(넓고 풍성한 오로라·실크 웨이브)와 간결한 클래식(절제된 3겹 실크 웨이브) 중 선택합니다.",
-            changed = melodyVariant != com.prism.music.custom.CustomSettings.DEFAULT_MELODY_VARIANT,
-        ) { com.prism.music.custom.CustomSettings.setMelodyVariant(context, it) }
-    }
-    if (s.visualizer == VisualizerStyle.BASS || s.visualizer == VisualizerStyle.AUTO) {
-        val offsetDp = com.prism.music.custom.CustomSettings.rememberBassSpectrumOffsetDp()
-        SliderRow(
-            "스펙트럼 기준선",
-            offsetDp,
-            com.prism.music.custom.CustomSettings.MIN_BASS_SPECTRUM_OFFSET_DP..com.prism.music.custom.CustomSettings.MAX_BASS_SPECTRUM_OFFSET_DP,
-            { v ->
-                val n = kotlin.math.round(v).toInt()
-                when {
-                    n > 0 -> "+${n}dp"
-                    n < 0 -> "${n}dp"
-                    else -> "0dp"
-                }
-            },
-            info = "베이스 모드 스펙트럼의 하한 위치를 앨범 커버 안쪽(음수: 매립)에서 바깥쪽(양수: 돌출)까지 조절합니다.",
-            changed = kotlin.math.abs(offsetDp - com.prism.music.custom.CustomSettings.DEFAULT_BASS_SPECTRUM_OFFSET_DP) > 0.4f,
-        ) { raw ->
-            val clean = (kotlin.math.round(raw * 2f) / 2f).let { if (it in -0.7f..0.7f) 0f else it }
-            com.prism.music.custom.CustomSettings.setBassSpectrumOffsetDp(context, clean)
-        }
-        val speedLevel = com.prism.music.custom.CustomSettings.rememberBassStarSpeedLevel()
-        ChoiceRow(
-            "다가오는 빛 속도",
-            listOf(0, 1, 2, 3, 4),
-            speedLevel,
-            { com.prism.music.custom.CustomSettings.BASS_STAR_SPEED_LABELS[it] },
-            info = "베이스 모드 우주 여행 파티클이 다가오는 속도를 단계별로 조절합니다.",
-            changed = speedLevel != com.prism.music.custom.CustomSettings.DEFAULT_BASS_STAR_SPEED_LEVEL,
-        ) { com.prism.music.custom.CustomSettings.setBassStarSpeedLevel(context, it) }
-    }
     val hapticLevel = com.prism.music.custom.CustomSettings.rememberBassHapticLevel()
     val hapticPreview = remember(context) { com.prism.music.ui.player.BassHapticEngine(context.applicationContext) }
     ChoiceRow(
@@ -670,24 +610,13 @@ internal fun PlayerVisualizerRows() {
         info = "AI와 가사 키워드(비, 눈, 벚꽃, 밤하늘, 풍등, 나비, 무지개, 골드, 마법, 심해, 카페, 새벽 드라이브 등 42종)를 분석해 배경과 아일랜드 링에 전용 이펙트를 자동 매칭합니다. 가사가 없는 곡은 앱 강조 색상으로 배경과 아일랜드 링을 연출합니다.",
         changed = !moodEffectOn,
     ) { com.prism.music.custom.CustomSettings.setMoodEffectEnabled(context, it) }
-    if (moodEffectOn) {
-        val moodGlobalOn = com.prism.music.custom.CustomSettings.rememberMoodEffectGlobal()
-        SwitchRow(
-            "앱 전역에 분위기 이펙트 표시",
-            moodGlobalOn,
-            info = "켜면 홈·플레이리스트·보관함·아티스트 등 앱 전체 배경에도 곡 분위기 이펙트가 나타납니다. 끄면 재생 화면(플레이어)에서만 표시됩니다.",
-            changed = !moodGlobalOn,
-        ) { com.prism.music.custom.CustomSettings.setMoodEffectGlobal(context, it) }
-        val moodIntensity = com.prism.music.custom.CustomSettings.rememberMoodEffectIntensity()
-        ChoiceRow(
-            "분위기 이펙트 강도",
-            listOf(0, 1, 2),
-            moodIntensity,
-            { com.prism.music.custom.CustomSettings.MOOD_EFFECT_INTENSITY_LABELS[it] },
-            info = "재생 화면과 홈·플레이리스트 등 앱 전역 배경에 나타나는 분위기 이펙트의 선명도와 밀도를 조절합니다.",
-            changed = moodIntensity != com.prism.music.custom.CustomSettings.DEFAULT_MOOD_EFFECT_INTENSITY,
-        ) { com.prism.music.custom.CustomSettings.setMoodEffectIntensity(context, it) }
-    }
+    val moodGlobalOn = com.prism.music.custom.CustomSettings.rememberMoodEffectGlobal()
+    SwitchRow(
+        "앱 전역에 분위기 이펙트 표시",
+        moodGlobalOn,
+        info = "켜면 홈·플레이리스트·보관함·아티스트 등 앱 전체 배경에도 곡 분위기 이펙트가 나타납니다. 끄면 재생 화면(플레이어)에서만 표시됩니다.",
+        changed = !moodGlobalOn,
+    ) { com.prism.music.custom.CustomSettings.setMoodEffectGlobal(context, it) }
 }
 
 /** Prism's own lock screen (1.8.2): the permission steps a phone still needs, then its layout and what it shows. */
@@ -716,7 +645,7 @@ private fun LockScreenOptions(canStart: Boolean) {
     }
     PickCardsRow(
         tr(R.string.lock_screen_layout_label), LockLayout.entries, b.lockScreenLayout, { it.label },
-        info = if (s.performancePauses(com.prism.music.data.prefs.PerformancePart.LOCK_SCREEN)) tr(R.string.lock_screen_performance) else null, changed = ch("lock_screen_layout"),
+        info = null, changed = ch("lock_screen_layout"),
         onPick = { prefs.setLockScreenLayout(it) },
     ) { com.prism.music.ui.lockscreen.LockScreenSample(it, song) }
     // 1.8.4 (D53): the lock screen in the player's look.
@@ -909,7 +838,9 @@ val playerIndex: List<SettingEntry> by lazy {
             ),
             SettingEntry(page, g.onIt, tr(R.string.the_volume_slider_changes), tr(R.string.volume_independent_app_volume_prism_s), needs = volumeShown),
             // Modes
-            SettingEntry(page, g.modes, tr(R.string.visualizer), "비주얼라이저 멜로디 베이스 오디오 반응형 스펙트럼"),
+            SettingEntry(page, g.modes, tr(R.string.visualizer), "비주얼라이저 오디오 반응형 스펙트럼"),
+            SettingEntry(page, g.modes, "곡 분위기 자동 이펙트 (AI · 가사)", "분위기 이펙트 자동 매칭 전역 표시"),
+            SettingEntry(page, g.modes, "앱 전역에 분위기 이펙트 표시", "곡 분위기 자동 이펙트 전역 표시 홈 플레이리스트"),
             SettingEntry(
                 page, g.modes, tr(R.string.settings_player_cover_animation),
                 tr(R.string.cover_flies_into_place) + " " + tr(R.string.cover_flies_back_too) + " " + tr(R.string.animation_transition_open_player_cover_mini),

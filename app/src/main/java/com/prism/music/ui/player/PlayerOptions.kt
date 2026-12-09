@@ -153,8 +153,6 @@ fun PlayerOptionsSheet(
     val customSortArtist = remember(song.id, sortArtistVersion) { com.prism.music.custom.CustomArtistSortStore.getOverrideDisplay(context, song) }
     var editTranslatedTitle by remember { mutableStateOf(false) }
     if (editTranslatedTitle) { com.prism.music.custom.TranslatedTitleEditSheet(song) { editTranslatedTitle = false; onDismiss() }; return }
-    var showLyricsDisplay by remember { mutableStateOf(false) }
-    if (showLyricsDisplay) { com.prism.music.custom.LyricsQuickSizeSheet { showLyricsDisplay = false; onDismiss() }; return }
     val titleCacheVersion = com.prism.music.custom.CustomTitleTranslator.rememberCacheVersion()
     if (pickPlaylist) { PlaylistPicker(song) { pickPlaylist = false; onDismiss() }; return }
     var tagging by remember { mutableStateOf(false) }
@@ -430,104 +428,39 @@ fun PlayerOptionsSheet(
         ) {
             com.prism.music.custom.CustomTitleTranslator.launchSongRetranslate(context, c.http, c.translator, song, titleTargetLang)
         }
-        val aiLyricsEnabled = com.prism.music.custom.CustomTranslationManager.isAiTranslationEnabled(context)
-        val retranslateLyricsRow = if (song.isEpisode || !aiLyricsEnabled) null else ActionItem(
-            PrismIcons.Translate,
-            "AI 가사 다시 번역",
-        ) {
-            if (!settings.lyrics.translate) c.settings.setLyricsTranslate(true)
-            if (!com.prism.music.custom.CustomSettings.isStripTranslationEnabled(context)) {
-                com.prism.music.custom.CustomSettings.setStripTranslationEnabled(context, true)
-            }
-            com.prism.music.custom.CustomTranslationManager.retranslateSongLyrics(context, song.id)
-        }
-        val refineLyricsRow = if (song.isEpisode || !aiLyricsEnabled) null else ActionItem(
-            com.prism.music.custom.CustomCommentIcons.Sparkle,
-            "AI 가사 번역 개선 (감성·문학)",
-        ) {
-            if (!settings.lyrics.translate) c.settings.setLyricsTranslate(true)
-            if (!com.prism.music.custom.CustomSettings.isStripTranslationEnabled(context)) {
-                com.prism.music.custom.CustomSettings.setStripTranslationEnabled(context, true)
-            }
-            val targetLang = settings.lyrics.translateTo.ifBlank { defaultTranslateTarget() }
-            c.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                val loadedLyrics = runCatching { c.lyrics.savedOnly(song) ?: c.lyrics.auto(song) }.getOrNull()
-                val texts = loadedLyrics?.lines?.map { l ->
-                    if (l.isGap || (l.text.startsWith("[") && l.text.endsWith("]"))) "" else l.text
-                }.orEmpty()
-                if (texts.any { it.isNotBlank() }) {
-                    com.prism.music.custom.CustomTranslationManager.refineSongLyrics(context, c.http, song, texts, targetLang)
-                } else {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        toast("개선할 가사를 찾지 못했습니다")
-                    }
-                }
-            }
-        }
-        val transBrightness = com.prism.music.custom.CustomSettings.rememberLyricsTransBrightness()
-        val lyricsDisplayRow = if (song.isEpisode) null else ActionItem(
-            PrismIcons.Lyrics,
-            "가사 크기 · 번역 명도 조절",
-            value = "${(transBrightness * 100).roundToInt()}%",
-            keepOpen = true,
-        ) { showLyricsDisplay = true }
         val editRow = ActionItem(PrismIcons.Edit, tr(R.string.edit_this_menu), keepOpen = true) { editing = true }
-        ActionGroup(null, listOfNotNull(lyricsDisplayRow, refineLyricsRow, retranslateLyricsRow, editTranslatedTitleRow, retranslateTitleRow, sortArtistRow, settingsRow, editRow)) { runAction(it, close) }
+        ActionGroup(null, listOfNotNull(editTranslatedTitleRow, retranslateTitleRow, sortArtistRow, settingsRow, editRow)) { runAction(it, close) }
 
         // 비주얼라이저 · 서브우퍼 햅틱 · 분위기 자동 이펙트 카드 (옵션 시트 최하단 배치)
         val storedViz = c.settings.stored.collectAsState().value.visualizer
-        val bassStarSpeedLevel = com.prism.music.custom.CustomSettings.rememberBassStarSpeedLevel()
-        val bassSpectrumOffsetDp = com.prism.music.custom.CustomSettings.rememberBassSpectrumOffsetDp()
-        val melodyVariant = com.prism.music.custom.CustomSettings.rememberMelodyVariant()
         val bassHapticLevel = com.prism.music.custom.CustomSettings.rememberBassHapticLevel()
         val bassHapticSyncMs = com.prism.music.custom.CustomSettings.rememberBassHapticSyncMs()
-        val scrubberHeatmap = com.prism.music.custom.CustomSettings.rememberScrubberHeatmapEnabled()
-        val scrubberHighlight = com.prism.music.custom.CustomSettings.rememberScrubberHighlightEnabled()
         val moodEffectEnabled = com.prism.music.custom.CustomSettings.rememberMoodEffectEnabled()
-        val moodEffectIntensity = com.prism.music.custom.CustomSettings.rememberMoodEffectIntensity()
         val moodEffectOverride = com.prism.music.custom.CustomSettings.rememberMoodEffectOverride()
         val activeMood by com.prism.music.custom.CustomMoodEffects.activeMoodFlow.collectAsState()
         val noLyricsAccent by com.prism.music.custom.CustomMoodEffects.noLyricsAccentFlow.collectAsState()
         val hapticPreview = remember(context) { BassHapticEngine(context.applicationContext) }
         VisualizerModeQuickCard(
-            selected = storedViz,
-            bassStarSpeedLevel = bassStarSpeedLevel,
-            bassSpectrumOffsetDp = bassSpectrumOffsetDp,
-            melodyVariant = melodyVariant,
+            visualizerOn = storedViz != VisualizerStyle.OFF,
             bassHapticLevel = bassHapticLevel,
             bassHapticSyncMs = bassHapticSyncMs,
-            scrubberHeatmap = scrubberHeatmap,
-            scrubberHighlight = scrubberHighlight,
             moodEffectEnabled = moodEffectEnabled,
-            moodEffectIntensity = moodEffectIntensity,
             moodEffectOverride = moodEffectOverride,
             activeMood = activeMood,
             noLyricsAccent = noLyricsAccent,
-            pausedNotice = when {
-                storedViz != VisualizerStyle.OFF && settings.performancePauses(PerformancePart.VISUALIZER) ->
-                    "성능 모드에서 비주얼라이저가 일시 중지되어 있습니다"
-                storedViz != VisualizerStyle.OFF && settings.reduceMotion ->
-                    "동작 줄이기가 켜져 있어 비주얼라이저가 일시 중지되어 있습니다"
-                else -> null
+            pausedNotice = if (storedViz != VisualizerStyle.OFF && settings.reduceMotion) {
+                "동작 줄이기가 켜져 있어 비주얼라이저가 일시 중지되어 있습니다"
+            } else null,
+            onSetVisualizerOn = { on ->
+                c.settings.setVisualizer(if (on) VisualizerStyle.AUTO else VisualizerStyle.OFF)
             },
-            onSelect = { c.settings.setVisualizer(it) },
-            onSelectBassStarSpeed = { com.prism.music.custom.CustomSettings.setBassStarSpeedLevel(context, it) },
-            onChangeBassSpectrumOffsetDp = { com.prism.music.custom.CustomSettings.setBassSpectrumOffsetDp(context, it) },
-            onSelectMelodyVariant = { com.prism.music.custom.CustomSettings.setMelodyVariant(context, it) },
             onSelectBassHapticLevel = { lvl ->
                 com.prism.music.custom.CustomSettings.setBassHapticLevel(context, lvl)
                 if (lvl > 0) hapticPreview.preview(lvl)
             },
             onChangeBassHapticSyncMs = { com.prism.music.custom.CustomSettings.setBassHapticSyncMs(context, it) },
-            onToggleScrubberHeatmap = { com.prism.music.custom.CustomSettings.setScrubberHeatmapEnabled(context, !scrubberHeatmap) },
-            onToggleScrubberHighlight = { com.prism.music.custom.CustomSettings.setScrubberHighlightEnabled(context, !scrubberHighlight) },
-            onSelectMoodMode = { mode ->
-                if (mode < 0) {
-                    com.prism.music.custom.CustomSettings.setMoodEffectEnabled(context, false)
-                } else {
-                    com.prism.music.custom.CustomSettings.setMoodEffectEnabled(context, true)
-                    com.prism.music.custom.CustomSettings.setMoodEffectIntensity(context, mode)
-                }
+            onSetMoodEffectEnabled = { on ->
+                com.prism.music.custom.CustomSettings.setMoodEffectEnabled(context, on)
             },
             onSelectMoodOverride = { themeKey ->
                 com.prism.music.custom.CustomSettings.setMoodEffectOverride(context, themeKey)
@@ -536,32 +469,21 @@ fun PlayerOptionsSheet(
     }
 }
 
-/** 재생 화면 옵션(⋯) 최하단의 4단계 실시간 비주얼라이저 전환 및 햅틱·분위기 이펙트 카드. */
+/** 재생 화면 옵션(⋯) 최하단의 비주얼라이저 · 햅틱 · 분위기 이펙트 카드. */
 @Composable
 private fun VisualizerModeQuickCard(
-    selected: VisualizerStyle,
-    bassStarSpeedLevel: Int,
-    bassSpectrumOffsetDp: Float,
-    melodyVariant: Int,
+    visualizerOn: Boolean,
     bassHapticLevel: Int,
     bassHapticSyncMs: Int,
-    scrubberHeatmap: Boolean,
-    scrubberHighlight: Boolean,
     moodEffectEnabled: Boolean,
-    moodEffectIntensity: Int,
     moodEffectOverride: String,
     activeMood: com.prism.music.custom.MoodMatchResult?,
     noLyricsAccent: Boolean,
     pausedNotice: String?,
-    onSelect: (VisualizerStyle) -> Unit,
-    onSelectBassStarSpeed: (Int) -> Unit,
-    onChangeBassSpectrumOffsetDp: (Float) -> Unit,
-    onSelectMelodyVariant: (Int) -> Unit,
+    onSetVisualizerOn: (Boolean) -> Unit,
     onSelectBassHapticLevel: (Int) -> Unit,
     onChangeBassHapticSyncMs: (Int) -> Unit,
-    onToggleScrubberHeatmap: () -> Unit,
-    onToggleScrubberHighlight: () -> Unit,
-    onSelectMoodMode: (Int) -> Unit,
+    onSetMoodEffectEnabled: (Boolean) -> Unit,
     onSelectMoodOverride: (String) -> Unit,
 ) {
     val ui = LocalUi.current
@@ -573,20 +495,11 @@ private fun VisualizerModeQuickCard(
 
     val options = remember {
         listOf(
-            Triple(VisualizerStyle.OFF, "끄기", "Off"),
-            Triple(VisualizerStyle.AUTO, "오토", "Auto"),
-            Triple(VisualizerStyle.MELODY, "멜로디", "Bloom"),
-            Triple(VisualizerStyle.BASS, "베이스", "Pulse"),
+            Triple(false, "끄기", "Off"),
+            Triple(true, "켜기", "On"),
         )
     }
-    val speedLabels = com.prism.music.custom.CustomSettings.BASS_STAR_SPEED_LABELS
     val hapticLabels = com.prism.music.custom.CustomSettings.BASS_HAPTIC_LABELS
-    val melodyOptions = remember {
-        listOf(
-            com.prism.music.custom.CustomSettings.MELODY_VARIANT_CURRENT to "와이드 오로라",
-            com.prism.music.custom.CustomSettings.MELODY_VARIANT_BUILD42 to "간결한 클래식",
-        )
-    }
 
     val cardShape = ui.card as? RoundedCornerShape ?: RoundedCornerShape(22.dp)
     val useGlassCard = com.prism.music.custom.CustomLiquidGlass.isHazeReady()
@@ -613,14 +526,14 @@ private fun VisualizerModeQuickCard(
         }
     }
 
-    // 1. 비주얼라이저 그룹
+    // 1. 비주얼라이저 그룹 (Auto + 간결한 클래식 고정, Off / On만 표시)
     OptionSectionCard("비주얼라이저") {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            options.forEach { (mode, title, sub) ->
-                val isSelected = selected == mode
+            options.forEach { (enabled, title, sub) ->
+                val isSelected = visualizerOn == enabled
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -638,17 +551,17 @@ private fun VisualizerModeQuickCard(
                         .clickable {
                             if (!isSelected) {
                                 haptics.click()
-                                onSelect(mode)
+                                onSetVisualizerOn(enabled)
                             }
                         }
-                        .padding(vertical = 10.dp, horizontal = 2.dp),
+                        .padding(vertical = 10.dp, horizontal = 4.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = title,
                             style = MaterialTheme.typography.labelLarge,
-                            fontSize = 11.5.sp,
+                            fontSize = 12.5.sp,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                             color = if (isSelected) scheme.onSurface else scheme.onSurfaceVariant,
                             maxLines = 1,
@@ -656,220 +569,11 @@ private fun VisualizerModeQuickCard(
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = sub,
-                            fontSize = 9.5.sp,
+                            fontSize = 10.sp,
                             color = if (isSelected) accent else scheme.onSurfaceVariant.copy(alpha = 0.72f),
                             maxLines = 1,
                         )
                     }
-                }
-            }
-        }
-        if (selected == VisualizerStyle.MELODY || selected == VisualizerStyle.AUTO) {
-            HorizontalDivider(Modifier.padding(vertical = 12.dp), color = dividerColor)
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "멜로디 스타일",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant,
-                )
-                Text(
-                    text = com.prism.music.custom.CustomSettings.MELODY_VARIANT_LABELS[
-                        melodyVariant.coerceIn(0, com.prism.music.custom.CustomSettings.MELODY_VARIANT_LABELS.lastIndex),
-                    ],
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = accent,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                melodyOptions.forEach { (variant, title) ->
-                    val active = melodyVariant == variant
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(speedPillShape)
-                            .background(
-                                if (active) accent.copy(alpha = 0.24f)
-                                else scheme.onSurface.copy(alpha = 0.05f),
-                            )
-                            .border(
-                                width = if (active) 1.15.dp else 0.75.dp,
-                                color = if (active) accent.copy(alpha = 0.78f)
-                                else scheme.onSurface.copy(alpha = 0.10f),
-                                shape = speedPillShape,
-                            )
-                            .clickable {
-                                if (!active) {
-                                    haptics.click()
-                                    onSelectMelodyVariant(variant)
-                                }
-                            }
-                            .padding(vertical = 10.dp, horizontal = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontSize = 13.sp,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (active) scheme.onSurface else scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
-        if (selected == VisualizerStyle.BASS || selected == VisualizerStyle.AUTO) {
-            var offsetSlider by remember { mutableStateOf(bassSpectrumOffsetDp) }
-            androidx.compose.runtime.LaunchedEffect(bassSpectrumOffsetDp) {
-                if (kotlin.math.abs(offsetSlider - bassSpectrumOffsetDp) > 0.6f) offsetSlider = bassSpectrumOffsetDp
-            }
-            val shownDp = kotlin.math.round(offsetSlider).toInt()
-            val shownText = when {
-                shownDp > 0 -> "+${shownDp}dp"
-                shownDp < 0 -> "${shownDp}dp"
-                else -> "0dp"
-            }
-            HorizontalDivider(Modifier.padding(vertical = 12.dp), color = dividerColor)
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "스펙트럼 기준선 (안쪽 ↔ 바깥쪽)",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant,
-                )
-                Text(
-                    text = shownText,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = accent,
-                )
-            }
-            com.prism.music.ui.components.PrismSlider(
-                value = offsetSlider,
-                onValueChange = { raw ->
-                    offsetSlider = raw
-                    onChangeBassSpectrumOffsetDp(kotlin.math.round(raw * 2f) / 2f)
-                },
-                onValueChangeFinished = {
-                    val clean = (kotlin.math.round(offsetSlider * 2f) / 2f).let { if (it in -0.7f..0.7f) 0f else it }
-                    offsetSlider = clean
-                    onChangeBassSpectrumOffsetDp(clean)
-                },
-                valueRange = com.prism.music.custom.CustomSettings.MIN_BASS_SPECTRUM_OFFSET_DP..com.prism.music.custom.CustomSettings.MAX_BASS_SPECTRUM_OFFSET_DP,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "다가오는 빛 속도",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant,
-                )
-                Text(
-                    text = speedLabels[bassStarSpeedLevel.coerceIn(0, speedLabels.lastIndex)],
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = accent,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                speedLabels.forEachIndexed { idx, label ->
-                    val active = bassStarSpeedLevel == idx
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(speedPillShape)
-                            .background(
-                                if (active) accent.copy(alpha = 0.24f)
-                                else scheme.onSurface.copy(alpha = 0.05f),
-                            )
-                            .border(
-                                width = if (active) 1.dp else 0.75.dp,
-                                color = if (active) accent.copy(alpha = 0.78f)
-                                else scheme.onSurface.copy(alpha = 0.10f),
-                                shape = speedPillShape,
-                            )
-                            .clickable {
-                                if (!active) {
-                                    haptics.click()
-                                    onSelectBassStarSpeed(idx)
-                                }
-                            }
-                            .padding(vertical = 7.dp, horizontal = 2.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = label,
-                            fontSize = 11.sp,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (active) scheme.onSurface else scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
-        // 재생바 인기도 물결 / 하이라이트 표시 빠른 ON/OFF
-        HorizontalDivider(Modifier.padding(vertical = 12.dp), color = dividerColor)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            listOf(
-                Triple("인기도 물결", scrubberHeatmap, onToggleScrubberHeatmap),
-                Triple("하이라이트 표시", scrubberHighlight, onToggleScrubberHighlight),
-            ).forEach { (label, active, onClick) ->
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(speedPillShape)
-                        .background(
-                            if (active) accent.copy(alpha = 0.22f)
-                            else scheme.onSurface.copy(alpha = 0.05f),
-                        )
-                        .border(
-                            width = if (active) 1.dp else 0.75.dp,
-                            color = if (active) accent.copy(alpha = 0.74f)
-                            else scheme.onSurface.copy(alpha = 0.10f),
-                            shape = speedPillShape,
-                        )
-                        .clickable {
-                            haptics.click()
-                            onClick()
-                        }
-                        .padding(vertical = 8.dp, horizontal = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (active) "$label · 켜짐" else "$label · 꺼짐",
-                        fontSize = 11.5.sp,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (active) scheme.onSurface else scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
         }
@@ -1016,10 +720,10 @@ private fun VisualizerModeQuickCard(
         Spacer(Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            listOf(-1 to "꺼짐", 0 to "은은", 1 to "보통", 2 to "화려").forEach { (mode, label) ->
-                val active = if (mode < 0) !moodEffectEnabled else (moodEffectEnabled && moodEffectIntensity == mode)
+            listOf(false to "끄기", true to "켜기").forEach { (enabled, label) ->
+                val active = moodEffectEnabled == enabled
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -1037,15 +741,15 @@ private fun VisualizerModeQuickCard(
                         .clickable {
                             if (!active) {
                                 haptics.click()
-                                onSelectMoodMode(mode)
+                                onSetMoodEffectEnabled(enabled)
                             }
                         }
-                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                        .padding(vertical = 9.dp, horizontal = 4.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = label,
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                         color = if (active) scheme.onSurface else scheme.onSurfaceVariant,
                         maxLines = 1,
@@ -1054,39 +758,6 @@ private fun VisualizerModeQuickCard(
             }
         }
         if (moodEffectEnabled) {
-            Spacer(Modifier.height(8.dp))
-            val moodGlobalOn = com.prism.music.custom.CustomSettings.rememberMoodEffectGlobal()
-            val moodCtx = androidx.compose.ui.platform.LocalContext.current
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(speedPillShape)
-                    .background(
-                        if (moodGlobalOn) accent.copy(alpha = 0.22f)
-                        else scheme.onSurface.copy(alpha = 0.05f),
-                    )
-                    .border(
-                        width = if (moodGlobalOn) 1.dp else 0.75.dp,
-                        color = if (moodGlobalOn) accent.copy(alpha = 0.74f)
-                        else scheme.onSurface.copy(alpha = 0.10f),
-                        shape = speedPillShape,
-                    )
-                    .clickable {
-                        haptics.click()
-                        com.prism.music.custom.CustomSettings.setMoodEffectGlobal(moodCtx, !moodGlobalOn)
-                    }
-                    .padding(vertical = 8.dp, horizontal = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = if (moodGlobalOn) "앱 전역 표시 · 켜짐" else "앱 전역 표시 · 꺼짐 (재생 화면만)",
-                    fontSize = 11.5.sp,
-                    fontWeight = if (moodGlobalOn) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (moodGlobalOn) scheme.onSurface else scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
             Spacer(Modifier.height(8.dp))
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),

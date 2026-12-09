@@ -58,12 +58,12 @@ object CustomSettings {
         else -> 1.0f
     }
 
-    const val DEFAULT_BASS_STAR_SPEED_LEVEL = 2 // 0: 매우 느림, 1: 느림, 2: 보통, 3: 빠름, 4: 초고속
+    const val DEFAULT_BASS_STAR_SPEED_LEVEL = 1 // 고정: 느림 (0.65x)
     val BASS_STAR_SPEED_LABELS = listOf("매우 느림", "느림", "보통", "빠름", "초고속")
     val BASS_STAR_SPEED_MULTIPLIERS = floatArrayOf(0.35f, 0.65f, 1.0f, 1.55f, 2.25f)
 
     fun bassStarSpeedMultiplier(level: Int): Float =
-        BASS_STAR_SPEED_MULTIPLIERS[level.coerceIn(0, BASS_STAR_SPEED_MULTIPLIERS.lastIndex)]
+        BASS_STAR_SPEED_MULTIPLIERS[DEFAULT_BASS_STAR_SPEED_LEVEL]
 
     const val MIN_BASS_SPECTRUM_OFFSET_DP = -16f
     const val MAX_BASS_SPECTRUM_OFFSET_DP = 16f
@@ -71,7 +71,7 @@ object CustomSettings {
 
     const val MELODY_VARIANT_CURRENT = 0
     const val MELODY_VARIANT_BUILD42 = 1
-    const val DEFAULT_MELODY_VARIANT = MELODY_VARIANT_CURRENT
+    const val DEFAULT_MELODY_VARIANT = MELODY_VARIANT_BUILD42
     val MELODY_VARIANT_LABELS = listOf("와이드 오로라", "간결한 클래식")
 
     const val DEFAULT_BASS_HAPTIC_LEVEL = 0 // 0: 끄기, 1: 초미세, 2: 미세, 3: 보통, 4: 강함
@@ -516,17 +516,10 @@ object CustomSettings {
         }
     }
 
-    fun getBassStarSpeedLevel(context: Context): Int {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getInt(KEY_BASS_STAR_SPEED_LEVEL, DEFAULT_BASS_STAR_SPEED_LEVEL)
-            .coerceIn(0, BASS_STAR_SPEED_MULTIPLIERS.lastIndex)
-    }
+    fun getBassStarSpeedLevel(context: Context): Int = DEFAULT_BASS_STAR_SPEED_LEVEL
 
     fun setBassStarSpeedLevel(context: Context, level: Int) {
-        val clamped = level.coerceIn(0, BASS_STAR_SPEED_MULTIPLIERS.lastIndex)
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putInt(KEY_BASS_STAR_SPEED_LEVEL, clamped).commit()
-        getBassStarSpeedLevelFlow(context).value = clamped
+        getBassStarSpeedLevelFlow(context).value = DEFAULT_BASS_STAR_SPEED_LEVEL
     }
 
     private fun getBassSpectrumOffsetDpFlow(context: Context): MutableStateFlow<Float> {
@@ -537,17 +530,10 @@ object CustomSettings {
         }
     }
 
-    fun getBassSpectrumOffsetDp(context: Context): Float {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getFloat(KEY_BASS_SPECTRUM_OFFSET_DP, DEFAULT_BASS_SPECTRUM_OFFSET_DP)
-            .coerceIn(MIN_BASS_SPECTRUM_OFFSET_DP, MAX_BASS_SPECTRUM_OFFSET_DP)
-    }
+    fun getBassSpectrumOffsetDp(context: Context): Float = DEFAULT_BASS_SPECTRUM_OFFSET_DP
 
     fun setBassSpectrumOffsetDp(context: Context, offsetDp: Float) {
-        val clamped = offsetDp.coerceIn(MIN_BASS_SPECTRUM_OFFSET_DP, MAX_BASS_SPECTRUM_OFFSET_DP)
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putFloat(KEY_BASS_SPECTRUM_OFFSET_DP, clamped).apply()
-        getBassSpectrumOffsetDpFlow(context).value = clamped
+        getBassSpectrumOffsetDpFlow(context).value = DEFAULT_BASS_SPECTRUM_OFFSET_DP
     }
 
     private fun getMelodyVariantFlow(context: Context): MutableStateFlow<Int> {
@@ -561,17 +547,10 @@ object CustomSettings {
     fun observeMelodyVariant(context: Context): kotlinx.coroutines.flow.StateFlow<Int> =
         getMelodyVariantFlow(context.applicationContext)
 
-    fun getMelodyVariant(context: Context): Int {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getInt(KEY_MELODY_VARIANT, DEFAULT_MELODY_VARIANT)
-            .coerceIn(0, MELODY_VARIANT_LABELS.lastIndex)
-    }
+    fun getMelodyVariant(context: Context): Int = MELODY_VARIANT_BUILD42
 
     fun setMelodyVariant(context: Context, variant: Int) {
-        val clamped = variant.coerceIn(0, MELODY_VARIANT_LABELS.lastIndex)
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putInt(KEY_MELODY_VARIANT, clamped).commit()
-        getMelodyVariantFlow(context).value = clamped
+        getMelodyVariantFlow(context).value = MELODY_VARIANT_BUILD42
     }
 
     private fun getBassHapticLevelFlow(context: Context): MutableStateFlow<Int> {
@@ -630,34 +609,24 @@ object CustomSettings {
         }
     }
 
-    fun isScrubberHeatmapEnabled(context: Context): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getBoolean(KEY_SCRUBBER_HEATMAP_ENABLED, true)
-    }
+    fun isScrubberHeatmapEnabled(context: Context): Boolean = false
 
     fun setScrubberHeatmapEnabled(context: Context, enabled: Boolean) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(KEY_SCRUBBER_HEATMAP_ENABLED, enabled).commit()
-        getScrubberHeatmapFlow(context).value = enabled
+        getScrubberHeatmapFlow(context).value = false
     }
 
     private fun getScrubberHighlightFlow(context: Context): MutableStateFlow<Boolean> {
         return _scrubberHighlightFlow ?: synchronized(this) {
-            _scrubberHighlightFlow ?: MutableStateFlow(isScrubberHighlightEnabled(context)).also {
+            _scrubberHighlightFlow ?: MutableStateFlow(false).also {
                 _scrubberHighlightFlow = it
             }
         }
     }
 
-    fun isScrubberHighlightEnabled(context: Context): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getBoolean(KEY_SCRUBBER_HIGHLIGHT_ENABLED, true)
-    }
+    fun isScrubberHighlightEnabled(context: Context): Boolean = false
 
     fun setScrubberHighlightEnabled(context: Context, enabled: Boolean) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(KEY_SCRUBBER_HIGHLIGHT_ENABLED, enabled).commit()
-        getScrubberHighlightFlow(context).value = enabled
+        getScrubberHighlightFlow(context).value = false
     }
 
     private fun getVocalReactiveLyricsFlow(context: Context): MutableStateFlow<Boolean> {
@@ -737,17 +706,10 @@ object CustomSettings {
         }
     }
 
-    fun getMoodEffectIntensity(context: Context): Int {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getInt(KEY_MOOD_EFFECT_INTENSITY, DEFAULT_MOOD_EFFECT_INTENSITY)
-            .coerceIn(0, MOOD_EFFECT_INTENSITY_LABELS.lastIndex)
-    }
+    fun getMoodEffectIntensity(context: Context): Int = DEFAULT_MOOD_EFFECT_INTENSITY
 
     fun setMoodEffectIntensity(context: Context, level: Int) {
-        val clamped = level.coerceIn(0, MOOD_EFFECT_INTENSITY_LABELS.lastIndex)
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putInt(KEY_MOOD_EFFECT_INTENSITY, clamped).commit()
-        getMoodEffectIntensityFlow(context).value = clamped
+        getMoodEffectIntensityFlow(context).value = DEFAULT_MOOD_EFFECT_INTENSITY
     }
 
     private fun getMoodEffectOverrideFlow(context: Context): MutableStateFlow<String> {

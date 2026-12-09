@@ -53,8 +53,8 @@ object FirstSteps {
     /** The step on the Settings tab, which opens Looks ([redirect]). */
     const val LOOKS_STEP = 4
 
-    /** Where the last step is done: Settings → Looks. */
-    val looksRoute: String get() = Routes.settings(SettingsPageId.LOOKS.key)
+    /** Where the last step is done: Settings → Theme & colors. */
+    val looksRoute: String get() = Routes.settings(SettingsPageId.THEME_COLORS.key)
 
     /** The closing card's "Open the Guide" (plan §3 D). */
     val guideRoute: String get() = Routes.GUIDE

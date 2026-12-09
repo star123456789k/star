@@ -114,7 +114,6 @@ enum class SettingsSection(val key: String, val title: String, val icon: ImageVe
     /** Not on the hub: opened from About. */
     LICENSES("licenses", tr(R.string.open_source_licenses), PrismIcons.Info),
     /** Not on the hub: Customize Prism's pages. */
-    LOOKS("looks", tr(R.string.looks), PrismIcons.Looks),
     COLOR("color", tr(R.string.color_2), PrismIcons.Palette),
     TEXT("text", tr(R.string.text), PrismIcons.Signature),
     ICONS("icons", tr(R.string.icons_shapes), PrismIcons.Category),
@@ -155,7 +154,6 @@ enum class SettingsSection(val key: String, val title: String, val icon: ImageVe
         TEXT -> listOfNotNull(tr(R.string.font_x, s.fontChoice.label), if (s.textScale != 1f) tr(R.string.size_2, (s.textScale * 100).roundToInt()) else null).joinToString(" · ")
         ICONS -> tr(R.string.icon_pack_and_weight_app_icon)
         GLASS -> listOfNotNull(when { s.liquidGlass -> tr(R.string.liquid_glass); s.frostedGlass -> tr(R.string.frosted_glass); else -> tr(R.string.solid_bars) }, if (s.backdrops.screensOnly.isEmpty()) null else tr(R.string.backgrounds), if (s.reduceMotion) tr(R.string.reduced_motion) else null).joinToString(" · ")
-        LOOKS -> com.prism.music.ui.screens.settings.looksValue(s, dark)
     }
 
     /** 1.8.4: the page of the map that holds what this old page held ([SettingsMap.aliases]). */
@@ -231,24 +229,6 @@ private fun SettingsDestination(bottomPadding: Dp, target: SettingsTarget, showB
         if (target.licenses) LicensesScreen(bottomPadding, showBack, search)
         else SettingsPageContent(target.page, bottomPadding, target.find, showBack, search)
         if (searching) SettingsSearchOverlay(bottomPadding) { searching = false }
-    }
-}
-
-/** What Performance mode pauses, in plain words (its ⓘ and the pages' notice). */
-internal val PERFORMANCE_PAUSES =
-    tr(R.string.blur_and_frosted_glass_the_frost_all)
-
-
-/** At the top of a page whose effects Performance mode is pausing. */
-@Composable
-internal fun PerformancePaused() {
-    val c = LocalContainer.current
-    Group("") {
-        Item(
-            tr(R.string.performance_mode_is_on), tr(R.string.some_of_these_effects_are_paused),
-            info = tr(R.string.paused_you_can_still_change_them, PERFORMANCE_PAUSES.lowercase()),
-            icon = PrismIcons.Speed, onClick = { c.settings.setPerformanceMode(false) },
-        ) { PrismTextButton(onClick = { c.settings.setPerformanceMode(false) }) { Text(tr(R.string.turn_off)) } }
     }
 }
 

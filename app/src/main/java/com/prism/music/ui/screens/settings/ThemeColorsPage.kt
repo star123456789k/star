@@ -60,7 +60,6 @@ import com.prism.music.ui.screens.GlassSample
 import com.prism.music.ui.screens.LightStrip
 import com.prism.music.ui.screens.LookChoices
 import com.prism.music.ui.screens.Needs
-import com.prism.music.ui.screens.PERFORMANCE_PAUSES
 import com.prism.music.ui.screens.PageGround
 import com.prism.music.ui.screens.ScreenChange
 import com.prism.music.ui.screens.SettingEntry
@@ -262,8 +261,6 @@ fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean =
         },
         preview = { strip -> ThemePreview(strip) }, previewHeight = 170.dp,
     ) {
-        if (s.performanceMode) item("performance") { PerformanceNote() }
-
         group(tr(R.string.tl_theme_and_motion)) {
             val theme = themeToMerged(s.themeMode, s.pureBlack)
             ChoiceRow(
@@ -627,21 +624,6 @@ private fun LightSwatch(c: ThemeColors, empty: Boolean) {
             Spacer(Modifier.width(12.dp))
             Box(Modifier.weight(1f).height(14.dp).clip(CircleShape).background(if (empty) outline else Brush.horizontalGradient(*c.run.toTypedArray())))
         }
-    }
-}
-
-/**
- * At the top of a page of the look while Performance mode is pausing some of its effects (as the old pages said it):
- * a card with its switch, which turns Performance mode off. The kit has no such part yet.
- */
-@Composable
-internal fun PerformanceNote() {
-    val prefs = LocalContainer.current.settings
-    SettingsGroup(null) {
-        SwitchRow(
-            tr(R.string.performance_mode_is_on), true, value = tr(R.string.some_of_these_effects_are_paused),
-            info = tr(R.string.paused_you_can_still_change_them, PERFORMANCE_PAUSES.lowercase()),
-        ) { prefs.setPerformanceMode(it) }
     }
 }
 

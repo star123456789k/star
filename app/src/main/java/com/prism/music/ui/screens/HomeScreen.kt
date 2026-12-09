@@ -605,38 +605,10 @@ fun HomeScreen(bottomPadding: androidx.compose.ui.unit.Dp) {
  * offered where it's seen. Either answer puts the card away for good; Settings has the switch.
  */
 @Composable
-private fun performanceOfferShows(): Boolean {
-    val settings = LocalAppSettings.current
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val slow = remember { com.prism.music.data.DevicePower.mayBeSlow(context) }
-    return slow && !settings.performanceOffered && !settings.performanceMode
-}
+private fun performanceOfferShows(): Boolean = false
 
 @Composable
-private fun PerformanceOffer() {
-    val c = LocalContainer.current
-    if (!performanceOfferShows()) return
-    val ui = com.prism.music.ui.theme.LocalUi.current
-    Column(
-        Modifier.padding(start = 16.dp, end = 16.dp, top = ui.gap(14.dp)).fillMaxWidth().pane(ui.shape(16.dp)).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(PrismIcons.Speed, null, tint = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(tr(R.string.make_prism_lighter_on_this_phone), style = MaterialTheme.typography.titleSmall)
-                Text(
-                    tr(R.string.performance_mode_pauses_blur_moving_backgrounds),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Row(Modifier.align(Alignment.End)) {
-            com.prism.music.ui.components.PrismTextButton(onClick = { c.settings.setPerformanceOffered() }) { Text(tr(R.string.no_thanks)) }
-            com.prism.music.ui.components.PrismTextButton(onClick = { c.settings.setPerformanceMode(true) }) { Text(tr(R.string.turn_on)) }
-        }
-    }
-}
+private fun PerformanceOffer() {}
 
 /**
  * Once, after setting up (#339, 1.8.1.1): Smart Downloads is off on a new install, so Home offers it. Either answer puts

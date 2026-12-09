@@ -40,7 +40,6 @@ enum class SettingsPageId(
     val oldNames: String,
     val words: String = "",
 ) {
-    LOOKS("looks", SettingsRootGroup.MAKE_IT_YOURS, tr(R.string.looks), PrismIcons.Looks, tr(R.string.customize_prism), tr(R.string.theme_preset_save_switch_share_style)),
     THEME_COLORS(
         "theme_colors", SettingsRootGroup.MAKE_IT_YOURS, tr(R.string.root_theme_colors), PrismIcons.Palette,
         listOf(R.string.customize_prism, R.string.color_2, R.string.glass_backgrounds).joinToString(" ") { tr(it) },
@@ -115,7 +114,7 @@ object SettingsMap {
         mapOf(
             // Customize Prism's own page held the theme and Motion (its list of look pages is the root's first group now).
             "appearance" to Alias(SettingsPageId.THEME_COLORS),
-            "looks" to Alias(SettingsPageId.LOOKS),
+            "looks" to Alias(SettingsPageId.THEME_COLORS),
             "color" to Alias(SettingsPageId.THEME_COLORS, tr(R.string.spectrum)),
             "glass" to Alias(SettingsPageId.THEME_COLORS, tr(R.string.backgrounds)),
             "text" to Alias(SettingsPageId.TEXT_ICONS),
@@ -156,7 +155,7 @@ object SettingsMap {
             ("icons" to tr(R.string.home_screen_widgets)) to SettingsPageId.THEME_COLORS,
             ("library" to tr(R.string.liked_songs)) to SettingsPageId.HOME_LIBRARY,
             ("library" to tr(R.string.imp_title)) to SettingsPageId.ACCOUNTS_SHARING,
-            ("appearance" to tr(R.string.customize_this)) to SettingsPageId.LOOKS,
+            ("appearance" to tr(R.string.customize_this)) to SettingsPageId.THEME_COLORS,
         )
     }
 
@@ -192,7 +191,6 @@ object SettingsMap {
 /** The page's lines for Settings' search. */
 val SettingsPageId.index: List<SettingEntry>
     get() = when (this) {
-        SettingsPageId.LOOKS -> looksIndex
         SettingsPageId.THEME_COLORS -> themeColorsIndex
         SettingsPageId.TEXT_ICONS -> textIconsIndex
         SettingsPageId.PLAYER -> playerIndex
@@ -214,7 +212,6 @@ val SettingsPageId.index: List<SettingEntry>
 /** The look settings "Reset this page" puts back (empty: the page has none of its own to reset). */
 val SettingsPageId.lookKeys: List<String>
     get() = when (this) {
-        SettingsPageId.LOOKS -> looksLookKeys
         SettingsPageId.THEME_COLORS -> themeColorsLookKeys
         SettingsPageId.TEXT_ICONS -> textIconsLookKeys
         SettingsPageId.PLAYER -> playerLookKeys
@@ -239,7 +236,6 @@ val SettingsPageId.lookKeys: List<String>
  */
 val SettingsPageId.oldGroups: Map<String, String>
     get() = when (this) {
-        SettingsPageId.LOOKS -> looksOldGroups
         SettingsPageId.THEME_COLORS -> themeColorsOldGroups
         SettingsPageId.TEXT_ICONS -> textIconsOldGroups
         SettingsPageId.PLAYER -> playerOldGroups
@@ -260,7 +256,6 @@ val SettingsPageId.oldGroups: Map<String, String>
 
 /** The page's line on the root: its state in a few words, from the settings ([dark]: Prism is in dark mode now). */
 fun SettingsPageId.value(s: AppSettings, dark: Boolean = true): String = when (this) {
-    SettingsPageId.LOOKS -> looksValue(s, dark)
     SettingsPageId.THEME_COLORS -> themeColorsValue(s, dark)
     SettingsPageId.TEXT_ICONS -> textIconsValue(s, dark)
     SettingsPageId.PLAYER -> playerValue(s, dark)
@@ -286,7 +281,6 @@ fun SettingsPageId.value(s: AppSettings, dark: Boolean = true): String = when (t
 @Composable
 fun SettingsPageContent(page: SettingsPageId, bottomPadding: Dp, find: String? = null, showBack: Boolean = true, onSearch: (() -> Unit)? = null) {
     when (page) {
-        SettingsPageId.LOOKS -> LooksPage(bottomPadding, find, showBack, onSearch)
         SettingsPageId.THEME_COLORS -> ThemeColorsPage(bottomPadding, find, showBack, onSearch)
         SettingsPageId.TEXT_ICONS -> TextIconsPage(bottomPadding, find, showBack, onSearch)
         SettingsPageId.PLAYER -> PlayerPage(bottomPadding, find, showBack, onSearch)

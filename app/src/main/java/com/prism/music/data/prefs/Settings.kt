@@ -2016,56 +2016,10 @@ data class AppSettings(
      * visualizer, the drifting color mesh, focus blur and glow in the lyrics, the picture at the top of Home, and
      * motion (as Reduce motion). Nothing stored changes.
      */
-    fun effective(): AppSettings {
-        if (!performanceMode) return this
-        // #614 (1.8.8.5): the parts the listener keeps running stay as they chose them.
-        fun paused(part: PerformancePart) = part !in behavior.performanceKeeps
-        val glass = paused(PerformancePart.GLASS)
-        val canvas = paused(PerformancePart.CANVAS)
-        val moving = paused(PerformancePart.BACKGROUNDS)
-        val visualizerPaused = paused(PerformancePart.VISUALIZER)
-        return copy(
-            liquidGlass = liquidGlass && !glass,
-            frostedGlass = frostedGlass && !glass,
-            frostedPages = frostedPages && !glass,
-            // Your own photo stays (owner, 1.8.1): a still picture costs next to nothing; the drawn and moving ones pause.
-            // A solid color too (#413, 1.8.4): one flat fill, lighter than any of them.
-            backdrops = if (!moving) backdrops else backdrops.filterValues { it.substringBefore('|').let { word -> word == "PHOTO" || word == "COLOR" } },
-            backdropMotion = backdropMotion && !moving,
-            // #614: only force Reduce motion when every motion part is paused; otherwise each paused part stops through its own field.
-            reduceMotion = reduceMotion || (canvas && moving && visualizerPaused),
-            // 1.8.6: no loops cut from music videos either (Canvas is off here; this keeps a reader of the nested value honest).
-            // 1.8.7 (#336): no fast refresh rate asked of the screen either.
-            // 1.8.7.6: Spotify's canvas first pauses too (it no longer hangs on Canvas being on).
-            behavior = behavior.copy(
-                canvas = if (!canvas) behavior.canvas else behavior.canvas.copy(enabled = false, fillsBackground = false, useVideos = false, spotifyFirst = false),
-                smoothScrolling = false,
-            ),
-            visualizer = if (visualizerPaused) VisualizerStyle.OFF else visualizer,
-            meshSpeed = if (moving) 0f else meshSpeed,
-            player = player.copy(background = when {
-                glass && player.background == PlayerBackground.BLUR -> PlayerBackground.MESH
-                moving && player.background == PlayerBackground.APPEARANCE -> PlayerBackground.MESH
-                else -> player.background
-            }),
-            lyrics = lyrics.copy(blur = lyrics.blur && !glass),
-            lyricsLook = lyricsLook.copy(
-                blurAmount = if (glass) 0f else lyricsLook.blurAmount,
-                shadow = false,
-                halo = false,
-                background = when {
-                    glass && lyricsBackground == LyricsBackground.BLUR -> LyricsBackground.PLAYER
-                    canvas && lyricsBackground == LyricsBackground.CANVAS -> LyricsBackground.PLAYER
-                    else -> lyricsBackground
-                },
-            ),
-            home = home.copy(header = if (home.header == HomeHeader.PICTURE || home.header == HomeHeader.NOW_PLAYING) HomeHeader.GREETING else home.header),
-            view = view.copy(crossfadeShape = false, glass = if (glass) GlassLook() else view.glass),
-        )
-    }
+    fun effective(): AppSettings = this
 
-    /** Whether Performance mode is pausing [part] now (#614: the listener may keep some running). */
-    fun performancePauses(part: PerformancePart): Boolean = performanceMode && part !in behavior.performanceKeeps
+    /** Whether Performance mode is pausing [part] now (feature removed: always false). */
+    fun performancePauses(part: PerformancePart): Boolean = false
 
     /**
      * #326: the glass look on cards, chips and round buttons. Asked for here too, not only through [effective], because the
@@ -3177,7 +3131,7 @@ class SettingsRepository(
             scrubberThumb = p.enum(K.scrubberThumb, d.scrubberThumb),
             volumeMatchesProgress = p[K.volumeMatchesProgress] ?: d.volumeMatchesProgress,
             hideStatusBarPlayer = p[K.hideStatusBarPlayer] ?: d.hideStatusBarPlayer,
-            visualizer = p.enum(K.visualizer, d.visualizer),
+            visualizer = if (p.enum(K.visualizer, d.visualizer) == VisualizerStyle.OFF) VisualizerStyle.OFF else VisualizerStyle.AUTO,
             lyricsLook = LyricsLookPrefs(
                 style = p.enum(K.lyricsStyle, d.lyricsStyle),
                 // Until it's set, the strength follows the old switch: on is 1.7's blur, off none.
@@ -3217,8 +3171,8 @@ class SettingsRepository(
             playlistHeroCover = p[K.playlistHeroCover] ?: d.playlistHeroCover,
             frostedPages = p[K.frostedPages] ?: d.frostedPages,
             replayThemeColors = p[K.replayThemeColors] ?: d.replayThemeColors,
-            performanceMode = p[K.performanceMode] ?: d.performanceMode,
-            performanceOffered = p[K.performanceOffered] ?: d.performanceOffered,
+            performanceMode = false,
+            performanceOffered = true,
         )
     }
 
@@ -3767,7 +3721,9 @@ class SettingsRepository(
     fun setPlayerHandle(v: Boolean) = edit { it[K.playerHandle] = v }
     fun setHideStatusBarPlayer(v: Boolean) = edit { it[K.hideStatusBarPlayer] = v }
     fun setPlayerNavBand(v: Boolean) = edit { it[K.playerNavBand] = v }
-    fun setVisualizer(v: VisualizerStyle) = edit { it[K.visualizer] = v.name }
+    fun setVisualizer(v: VisualizerStyle) = edit {
+        it[K.visualizer] = (if (v == VisualizerStyle.OFF) VisualizerStyle.OFF else VisualizerStyle.AUTO).name
+    }
     fun setLyricsStyle(v: LyricsStyle) = edit { it[K.lyricsStyle] = v.name }
     /** The blur's strength; the old switch follows (on above none), so older code paths and Looks agree. */
     fun setLyricsBlurAmount(v: Float) = edit { it[K.lyricsBlurAmount] = v; it[K.lyricsBlur] = v > 0f }
@@ -4061,7 +4017,7 @@ class SettingsRepository(
     fun setPlaylistHeroCover(v: Boolean) = edit { it[K.playlistHeroCover] = v }
     fun setFrostedPages(v: Boolean) = edit { it[K.frostedPages] = v }
     fun setReplayThemeColors(v: Boolean) = edit { it[K.replayThemeColors] = v }
-    fun setPerformanceMode(v: Boolean) = edit { it[K.performanceMode] = v; it[K.performanceOffered] = true }
+    fun setPerformanceMode(v: Boolean) = edit { it[K.performanceMode] = false; it[K.performanceOffered] = true }
     fun setPerformanceOffered() = edit { it[K.performanceOffered] = true }
 
     /** Puts every look & layout option back to how Prism ships (colors and backgrounds are left alone). */

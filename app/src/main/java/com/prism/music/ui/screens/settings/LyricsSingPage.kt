@@ -17,7 +17,6 @@ import com.prism.music.data.prefs.RomanizeMode
 import com.prism.music.data.prefs.SettingsRepository
 import com.prism.music.tr
 import com.prism.music.ui.screens.Needs
-import com.prism.music.ui.screens.PerformancePaused
 import com.prism.music.ui.screens.SettingEntry
 import com.prism.music.ui.screens.SettingNeeds
 import com.prism.music.ui.screens.worded
@@ -50,7 +49,6 @@ fun LyricsSingPage(bottomPadding: Dp, find: String? = null, showBack: Boolean = 
         reset = PageReset(lyricsSingChanges(s, d)) { resetLyricsSing(prefs, d) },
         preview = { strip -> LsPreview(strip) }, previewHeight = previewHeight,
     ) {
-        if (s.performanceMode) item("paused") { PerformancePaused() }
         group(LsGroups.style) { LsStyleRows(d) }
         group(LsGroups.text) { LsTextRows(d) }
         group(LsGroups.color) { LsColorRows(d) }

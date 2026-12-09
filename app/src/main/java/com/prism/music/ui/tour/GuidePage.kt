@@ -135,8 +135,8 @@ object GuideTours {
         else -> emptyList()
     }
 
-    /** Where a finished tour leaves the person: Looks' tour opens Looks itself, as First steps' last step does. */
-    fun after(topic: TourTopic): String? = if (topic == TourTopic.LOOKS) Routes.settings(SettingsPageId.LOOKS.key) else null
+    /** Where a finished tour leaves the person: Theme & colors. */
+    fun after(topic: TourTopic): String? = if (topic == TourTopic.LOOKS) Routes.settings(SettingsPageId.THEME_COLORS.key) else null
 
     /** Runs [topic]'s tour; [go] opens where it leaves off. */
     fun start(topic: TourTopic, go: (String) -> Unit): CoachRun? =

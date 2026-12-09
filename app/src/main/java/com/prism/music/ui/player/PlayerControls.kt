@@ -179,11 +179,6 @@ fun ThinSlider(
     onMarkTap: (() -> Unit)? = null,
     markTag: String? = null,
     markLabel: String? = null,
-    /** 유튜브 다시 재생 인기도 점수(0..1): 재생바 위에 유튜브 앱 스타일 물결 곡선으로 표시. */
-    heatmap: List<Float>? = null,
-    /** 가장 많이 들은 하이라이트 구간 범위(0..1) 및 피크 지점(0..1): 재생바 위에 은은한 포인트로 표시만 수행. */
-    highlightRange: ClosedFloatingPointRange<Float>? = null,
-    highlightPeak: Float? = null,
     /** 유튜브 영상 챕터 경계 위치 목록(0..1): 재생바 위 구간 구분 노치. */
     chapterMarks: List<Float> = emptyList(),
     /** 재생된 구간을 색상 대신 실시간 굴절 리퀴드 글래스 캡슐로 표시. */
@@ -196,22 +191,6 @@ fun ThinSlider(
     val outline = remember(shape != null) { if (shape != null) BlendBarPath() else null }
     // The strands' paths, rebuilt in place each frame rather than made anew.
     val strands = remember { List(RIBBON_STRANDS.size) { androidx.compose.ui.graphics.Path() } }
-    // 유튜브 인기도 물결 곡선용 재사용 Path 및 스무딩 커브 (매 프레임 할당 0)
-    val heatFillPath = remember { androidx.compose.ui.graphics.Path() }
-    val heatStrokePath = remember { androidx.compose.ui.graphics.Path() }
-    val smoothHeat = remember(heatmap) {
-        val raw = heatmap?.takeIf { it.size >= 10 } ?: return@remember null
-        val n = raw.size
-        val sm = FloatArray(n) { i ->
-            val a = raw[(i - 1).coerceAtLeast(0)].coerceIn(0f, 1f)
-            val b = raw[i].coerceIn(0f, 1f)
-            val c = raw[(i + 1).coerceAtMost(n - 1)].coerceIn(0f, 1f)
-            a * 0.25f + b * 0.50f + c * 0.25f
-        }
-        val maxV = sm.maxOrNull()?.coerceAtLeast(0.05f) ?: 1f
-        FloatArray(n) { i -> (sm[i] / maxV).coerceIn(0f, 1f) }
-    }
-    val hasHeatWave = smoothHeat != null && wave == null
     val haptics = rememberHaptics()
     val marksNow by androidx.compose.runtime.rememberUpdatedState(marks)
     val quietNow by androidx.compose.runtime.rememberUpdatedState(quietMarks)
@@ -250,7 +229,7 @@ fun ThinSlider(
     Box(
         modifier
             .fillMaxWidth()
-            .height(targetActiveHeight + if (hasHeatWave) 32.dp else 22.dp)
+            .height(targetActiveHeight + 22.dp)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -292,7 +271,6 @@ fun ThinSlider(
         )
         val barMod = Modifier
             .fillMaxWidth()
-            .then(if (hasHeatWave) Modifier.padding(top = 10.dp) else Modifier)
             .height(height)
 
         fun androidx.compose.ui.graphics.drawscope.DrawScope.drawForegroundMarkers(filled: Float) {
@@ -308,27 +286,6 @@ fun ThinSlider(
                         gapW,
                         StrokeCap.Butt,
                     )
-                }
-            }
-            // 가장 많이 들은 하이라이트 구간 표시 (표시 전용, 비침투적 골드 포인트)
-            if (highlightRange != null && highlightPeak != null) {
-                val sX = size.width * highlightRange.start.coerceIn(0f, 1f)
-                val eX = size.width * highlightRange.endInclusive.coerceIn(0f, 1f)
-                val pX = size.width * highlightPeak.coerceIn(0.01f, 0.99f)
-                val hlGold = Color(0xFFFFD166)
-                if (eX - sX >= 2f && wave == null) {
-                    val bandH = (2.2.dp.toPx()).coerceAtMost(size.height * 0.65f)
-                    drawRoundRect(
-                        color = hlGold.copy(alpha = if (hasHeatWave) 0.58f else 0.76f),
-                        topLeft = Offset(sX, 0f),
-                        size = Size(eX - sX, bandH),
-                        cornerRadius = CornerRadius(bandH * 0.5f),
-                    )
-                }
-                if (!hasHeatWave) {
-                    val dotY = -3.8.dp.toPx()
-                    drawCircle(hlGold.copy(alpha = 0.30f), radius = 4.6.dp.toPx(), center = Offset(pX, dotY))
-                    drawCircle(hlGold.copy(alpha = 0.96f), radius = 2.2.dp.toPx(), center = Offset(pX, dotY))
                 }
             }
             // Ticks: a faint hairline that stands just past the line, there if you look, never in the way.
@@ -454,16 +411,6 @@ fun ThinSlider(
             Canvas(barMod) {
                 val r = CornerRadius(size.height / 2f)
                 val filled = size.width * value.coerceIn(0f, 1f)
-                if (hasHeatWave && smoothHeat != null) {
-                    drawHeatmapWave(
-                        samples = smoothHeat,
-                        filledX = filled,
-                        fillPath = heatFillPath,
-                        strokePath = heatStrokePath,
-                        highlightRange = highlightRange,
-                        highlightPeak = highlightPeak,
-                    )
-                }
                 drawRoundRect(Color.White.copy(alpha = 0.14f), cornerRadius = r)
                 val grooveAlpha = (0.07f * glassScale).coerceAtMost(0.14f)
                 drawLine(
@@ -530,17 +477,6 @@ fun ThinSlider(
             Canvas(barMod) {
                 val r = CornerRadius(size.height / 2f)
                 val filled = size.width * value.coerceIn(0f, 1f)
-                // 유튜브 앱 스타일 구간 인기도 물결 곡선 (재생바 바로 위)
-                if (hasHeatWave && smoothHeat != null) {
-                    drawHeatmapWave(
-                        samples = smoothHeat,
-                        filledX = filled,
-                        fillPath = heatFillPath,
-                        strokePath = heatStrokePath,
-                        highlightRange = highlightRange,
-                        highlightPeak = highlightPeak,
-                    )
-                }
                 // The player is always dark: White light's white (not its mid grey) on it (Reddit: "white is giving gray").
                 val brush = fill ?: if (spectrum) Brush.horizontalGradient(*com.prism.music.ui.theme.PrismTokens.spectrumColors(true).toTypedArray(), startX = 0f, endX = size.width) else null
                 if (wave != null && wave.isNotEmpty()) {
@@ -614,174 +550,6 @@ fun ThinSlider(
             }
         }
     }
-}
-
-/**
- * 유튜브 앱의 "가장 많이 다시 본 구간(Most replayed)" 스타일 인기도 물결 곡선을 재생바 바로 위에 그립니다.
- * - 부드러운 Cubic Bezier 산맥 곡선 + 재생된 구간/미재생 구간 차등 휘도 + 하이라이트 봉우리 골드 포인트.
- */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHeatmapWave(
-    samples: FloatArray,
-    filledX: Float,
-    fillPath: androidx.compose.ui.graphics.Path,
-    strokePath: androidx.compose.ui.graphics.Path,
-    highlightRange: ClosedFloatingPointRange<Float>?,
-    highlightPeak: Float?,
-) {
-    val n = samples.size
-    if (n < 2 || size.width <= 4f) return
-    val baseY = -1.0.dp.toPx()
-    val maxRise = 15.5.dp.toPx()
-    val minRise = 0.8.dp.toPx()
-    val stepX = size.width / (n - 1)
-
-    fun yAt(i: Int): Float = baseY - (minRise + samples[i] * (maxRise - minRise))
-
-    strokePath.reset()
-    var prevX = 0f
-    var prevY = yAt(0)
-    strokePath.moveTo(prevX, prevY)
-    for (i in 1 until n) {
-        val x = i * stepX
-        val y = yAt(i)
-        val midX = (prevX + x) * 0.5f
-        strokePath.cubicTo(midX, prevY, midX, y, x, y)
-        prevX = x
-        prevY = y
-    }
-
-    fillPath.reset()
-    fillPath.addPath(strokePath)
-    fillPath.lineTo(size.width, baseY)
-    fillPath.lineTo(0f, baseY)
-    fillPath.close()
-
-    val topY = baseY - maxRise
-    val strokeStyle = androidx.compose.ui.graphics.drawscope.Stroke(
-        width = 1.15.dp.toPx(),
-        cap = StrokeCap.Round,
-    )
-
-    // 미재생 구간: 은은한 반투명 화이트 물결
-    drawPath(
-        path = fillPath,
-        brush = Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.04f)),
-            startY = topY,
-            endY = baseY,
-        ),
-    )
-    drawPath(
-        path = strokePath,
-        color = Color.White.copy(alpha = 0.34f),
-        style = strokeStyle,
-    )
-
-    // 재생된 구간: 조금 더 또렷한 발광 물결
-    if (filledX > 1f) {
-        clipRect(left = 0f, top = topY - 4.dp.toPx(), right = filledX.coerceAtMost(size.width), bottom = baseY + 1f) {
-            drawPath(
-                path = fillPath,
-                brush = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.40f), Color.White.copy(alpha = 0.09f)),
-                    startY = topY,
-                    endY = baseY,
-                ),
-            )
-            drawPath(
-                path = strokePath,
-                color = Color.White.copy(alpha = 0.62f),
-                style = strokeStyle,
-            )
-        }
-    }
-
-    // 하이라이트(가장 많이 들은 구간) 봉우리 골드 틴트 + 피크 점 (표시 전용)
-    if (highlightRange != null && highlightPeak != null) {
-        val hlGold = Color(0xFFFFD166)
-        val sX = (size.width * highlightRange.start.coerceIn(0f, 1f))
-        val eX = (size.width * highlightRange.endInclusive.coerceIn(0f, 1f))
-        if (eX - sX >= 2f) {
-            clipRect(left = sX, top = topY - 4.dp.toPx(), right = eX, bottom = baseY + 1f) {
-                drawPath(
-                    path = fillPath,
-                    brush = Brush.verticalGradient(
-                        listOf(hlGold.copy(alpha = 0.42f), hlGold.copy(alpha = 0.06f)),
-                        startY = topY,
-                        endY = baseY,
-                    ),
-                )
-                drawPath(
-                    path = strokePath,
-                    color = hlGold.copy(alpha = 0.85f),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round),
-                )
-            }
-        }
-        val pFrac = highlightPeak.coerceIn(0.01f, 0.99f)
-        val pIdx = (pFrac * (n - 1)).toInt().coerceIn(0, n - 1)
-        val pX = size.width * pFrac
-        val pY = yAt(pIdx)
-        drawCircle(hlGold.copy(alpha = 0.30f), radius = 4.8.dp.toPx(), center = Offset(pX, pY))
-        drawCircle(hlGold.copy(alpha = 0.98f), radius = 2.2.dp.toPx(), center = Offset(pX, pY))
-    }
-}
-
-private data class ScrubberHighlight(
-    val range: ClosedFloatingPointRange<Float>,
-    val peakFrac: Float,
-)
-
-private fun computeScrubberHighlight(
-    heat: com.prism.music.data.Heatmap?,
-    fallbackStartMs: Long?,
-    durationMs: Long,
-): ScrubberHighlight? {
-    if (durationMs <= 0L) return null
-    if (heat != null && heat.intensity.size >= 10) {
-        val raw = heat.intensity
-        val n = raw.size
-        val segMs = heat.segmentMs.coerceAtLeast(1L)
-        val totalMs = (heat.durationMs.takeIf { it > 0L } ?: durationMs).coerceAtLeast(1L)
-        val sm = FloatArray(n) { i ->
-            val a = raw[(i - 1).coerceAtLeast(0)].coerceIn(0f, 1f)
-            val b = raw[i].coerceIn(0f, 1f)
-            val c = raw[(i + 1).coerceAtMost(n - 1)].coerceIn(0f, 1f)
-            a * 0.25f + b * 0.50f + c * 0.25f
-        }
-        val headIdx = ((5_000L / segMs).toInt()).coerceIn(2, (n / 4).coerceAtLeast(2))
-        val tailIdx = (n - 1 - ((5_000L / segMs).toInt()).coerceAtLeast(1)).coerceAtLeast(headIdx + 1)
-        var peakIdx = headIdx
-        var peakVal = -1f
-        for (i in headIdx..tailIdx) {
-            if (sm[i] > peakVal) {
-                peakVal = sm[i]
-                peakIdx = i
-            }
-        }
-        if (peakVal >= 0.16f) {
-            val sorted = sm.copyOfRange(headIdx, tailIdx + 1).apply { sort() }
-            val median = sorted[sorted.size / 2]
-            val cut = median + (peakVal - median) * 0.55f
-            val maxHalf = (n * 0.08f).toInt().coerceAtLeast(2)
-            var lo = peakIdx
-            while (lo > headIdx && sm[lo - 1] >= cut && (peakIdx - lo) < maxHalf) lo--
-            var hi = peakIdx
-            while (hi < tailIdx && sm[hi + 1] >= cut && (hi - peakIdx) < maxHalf) hi++
-
-            val peakFrac = (((peakIdx + 0.5f) * segMs) / totalMs.toFloat()).coerceIn(0.02f, 0.98f)
-            var startFrac = ((lo * segMs) / totalMs.toFloat()).coerceIn(0.01f, peakFrac)
-            var endFrac = (((hi + 1) * segMs) / totalMs.toFloat()).coerceIn(peakFrac, 0.99f)
-            if (endFrac - startFrac < 0.035f) {
-                startFrac = (peakFrac - 0.018f).coerceAtLeast(0.01f)
-                endFrac = (peakFrac + 0.018f).coerceAtMost(0.99f)
-            }
-            return ScrubberHighlight(startFrac..endFrac, peakFrac)
-        }
-    }
-    val startMs = fallbackStartMs ?: return null
-    val f = (startMs.toFloat() / durationMs.toFloat()).coerceIn(0.02f, 0.96f)
-    return ScrubberHighlight(f..(f + 0.055f).coerceAtMost(0.98f), f)
 }
 
 /** Each Ribbons strand: its wavelength (a share of the bar's width), speed (waves a second, signed) and strength. */
@@ -884,32 +652,7 @@ fun PlayerScrubber(positionMs: Long, durationMs: Long, centerLabel: @Composable 
     // The song's length or the time left (#82): tapping the time switches, and it stays that way.
     val showLength = LocalAppSettings.current.showTrackLength
     val c = LocalContainer.current
-    val showHeatmap = com.prism.music.custom.CustomSettings.rememberScrubberHeatmapEnabled()
-    val showHighlight = com.prism.music.custom.CustomSettings.rememberScrubberHighlightEnabled()
     val streamedId = current?.let { c.versions.streamedOf(it.id) ?: it.id }
-    val best by c.bestParts.current.collectAsState()
-    val currentBest = best?.takeIf { it.songId == current?.id }
-    var fetchedHeat by remember(streamedId) { mutableStateOf<com.prism.music.data.Heatmap?>(null) }
-    LaunchedEffect(streamedId, showHeatmap, showHighlight, currentBest?.heat) {
-        val vid = streamedId ?: return@LaunchedEffect
-        val song = current ?: return@LaunchedEffect
-        if (song.isLocal || song.isLive || song.isEpisode) {
-            fetchedHeat = null
-            return@LaunchedEffect
-        }
-        if (currentBest?.heat != null) {
-            fetchedHeat = currentBest.heat
-            return@LaunchedEffect
-        }
-        if (showHeatmap || showHighlight) {
-            fetchedHeat = c.bestParts.heatmap(vid, fetch = true)
-        }
-    }
-    val activeHeat = currentBest?.heat ?: fetchedHeat
-    val heatmapCurve = if (showHeatmap) activeHeat?.intensity else null
-    val highlight = remember(showHighlight, activeHeat, currentBest?.startMs, duration) {
-        if (!showHighlight) null else computeScrubberHighlight(activeHeat, currentBest?.startMs, duration)
-    }
 
     // 유튜브 영상 공식 챕터 / 설명 타임스탬프 (2개 이상 존재 시 재생바 위 챕터 칩 + 구간 노치 표시)
     val videoInfo = com.prism.music.custom.CustomVideoDetails.rememberVideoInfo(
@@ -1046,9 +789,6 @@ fun PlayerScrubber(positionMs: Long, durationMs: Long, centerLabel: @Composable 
             onMarkTap = openTransition,
             markTag = com.prism.music.ui.screens.TRANSITION_PLAYER_MARK_TAG,
             markLabel = tr(R.string.transition_edit),
-            heatmap = heatmapCurve,
-            highlightRange = highlight?.range,
-            highlightPeak = highlight?.peakFrac,
             chapterMarks = chapterMarks,
             liquidPlayed = true,
         )

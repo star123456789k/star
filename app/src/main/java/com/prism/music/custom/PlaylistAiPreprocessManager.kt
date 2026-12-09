@@ -68,14 +68,13 @@ object PlaylistAiPreprocessManager {
 
     data class Options(
         val fetchStats: Boolean = true,
-        val fetchHeatmap: Boolean = true,
         val translateTitle: Boolean = true,
         val fetchAndTranslateLyrics: Boolean = true,
         val classifyMoodEffect: Boolean = true,
         val analyzeSongMeaning: Boolean = false,
     ) {
         fun anySelected(): Boolean =
-            fetchStats || fetchHeatmap || translateTitle || fetchAndTranslateLyrics || classifyMoodEffect || analyzeSongMeaning
+            fetchStats || translateTitle || fetchAndTranslateLyrics || classifyMoodEffect || analyzeSongMeaning
     }
 
     data class State(
@@ -196,22 +195,6 @@ object PlaylistAiPreprocessManager {
                                     .onFailure { e -> if (e is CancellationException) throw e }
                                 didWorkForSong = true
                             }
-                        }
-                    }
-
-                    if (!isActive) break
-
-                    // 2. 재생바 구간 인기도(히트맵) · 하이라이트 DB 캐시 저장
-                    if (options.fetchHeatmap && !song.isLocal && !song.isLive && !song.isEpisode) {
-                        val cachedHeat = runCatching { container.bestParts.heatmap(videoId, fetch = false) }.getOrNull()
-                        if (cachedHeat == null) {
-                            _state.value = _state.value.copy(
-                                currentSongTitle = shown.title,
-                                currentStep = "구간 인기도 · 하이라이트 저장 중...",
-                            )
-                            runCatching { container.bestParts.heatmap(videoId, fetch = true) }
-                                .onFailure { e -> if (e is CancellationException) throw e }
-                            didWorkForSong = true
                         }
                     }
 
@@ -441,12 +424,6 @@ fun PlaylistPreprocessSheet(
                     subtitle = "곡 정보 및 인기 지표를 미리 저장합니다.",
                     checked = options.fetchStats,
                 ) { options = options.copy(fetchStats = it) }
-
-                PreprocessOptionCheckRow(
-                    title = "재생바 구간 인기도(히트맵) · 하이라이트",
-                    subtitle = "가장 많이 재생된 구간 그래프와 하이라이트 마커를 저장합니다.",
-                    checked = options.fetchHeatmap,
-                ) { options = options.copy(fetchHeatmap = it) }
 
                 PreprocessOptionCheckRow(
                     title = "곡명 자동 번역",

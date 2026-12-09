@@ -544,17 +544,18 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
         val inSettingsScreen = route != null && (
             route == Routes.SETTINGS ||
                 route.startsWith("settings/") ||
-                route == Routes.BACKGROUNDS ||
+                route.startsWith(Routes.BACKGROUNDS) ||
                 route == Routes.EQ ||
                 route.startsWith(Routes.ACCOUNT) ||
                 route == Routes.EXCLUSIONS ||
                 route == Routes.BRING_HISTORY ||
                 route == Routes.IMPORT_REVIEW ||
-                route == Routes.GUIDE ||
+                route.startsWith(Routes.GUIDE) ||
                 route == Routes.SUPPORTERS ||
                 route == Routes.DESIGN_GALLERY
             )
         val hideBottomTabBar = inSettingsScreen && (route != Routes.SETTINGS || NavTab.SETTINGS !in settings.navTabs)
+        val showMiniPlayer = song != null && !playerOpen && !inSettingsScreen
         val tabs = settings.navTabs.map { it.tab(settings.tabNames[it]) }
 
         val together by c.together.state.collectAsState()
@@ -570,8 +571,8 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
         val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val bottomPadding = navInset +
             (if (useRail || hideBottomTabBar) 16.dp else navHeight(settings.navStyle, settings.navBarSize) + (if (settings.navStyle == NavBarStyle.DOCKED) 0.dp else 16.dp)) +
-            (if (song != null) miniHeight(settings.miniPlayerStyle) + 8.dp else 0.dp) +
-            (if (inSession) 42.dp else 0.dp)
+            (if (song != null && !inSettingsScreen) miniHeight(settings.miniPlayerStyle) + 8.dp else 0.dp) +
+            (if (inSession && !inSettingsScreen) 42.dp else 0.dp)
 
         // Decided once: the tab Prism opens on is the root every other tab sits on, and the welcome
         // screen is a real destination, so signing in from it navigates inside a graph that already exists.
@@ -903,10 +904,10 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
                             .padding(start = railInset).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        AnimatedVisibility(inSession && !playerOpen && route != Routes.TOGETHER, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
+                        AnimatedVisibility(inSession && !playerOpen && !inSettingsScreen && route != Routes.TOGETHER, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
                             TogetherPill(together, Modifier.padding(bottom = 8.dp)) { navigator.go(Routes.TOGETHER) }
                         }
-                        AnimatedVisibility(song != null && !playerOpen && !selection.selecting, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
+                        AnimatedVisibility(showMiniPlayer && !selection.selecting, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
                             MiniPlayer(Modifier.widthIn(max = 720.dp).customizable(com.prism.music.ui.components.CustomizeTarget.MINI_PLAYER)) { playerOpen = true }
                         }
                     }
@@ -923,7 +924,7 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
                     val docked = settings.navStyle == NavBarStyle.DOCKED
                     val keyboard = WindowInsets.ime
                     val dark = com.prism.music.ui.theme.LocalIsDark.current
-                    val showAnyBottomBar = !hideBottomTabBar || (song != null && !playerOpen) || (inSession && !playerOpen && route != Routes.TOGETHER)
+                    val showAnyBottomBar = !hideBottomTabBar || showMiniPlayer || (inSession && !playerOpen && !inSettingsScreen && route != Routes.TOGETHER)
                     if (showAnyBottomBar && !playerOpen) {
                         val scrimColor = if (dark) Color(0xFF0B0B0F) else MaterialTheme.colorScheme.surface
                         Box(
@@ -948,12 +949,12 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
                             .graphicsLayer { alpha = if (com.prism.music.ui.theme.hiddenByKeyboard(keyboard.getBottom(this), size.height)) 0f else 1f }
                             .then(if (docked && !hideBottomTabBar) Modifier else Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)),
                     ) {
-                        AnimatedVisibility(inSession && !playerOpen && route != Routes.TOGETHER, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
+                        AnimatedVisibility(inSession && !playerOpen && !inSettingsScreen && route != Routes.TOGETHER, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
                             TogetherPill(together, Modifier.padding(bottom = 8.dp)) { navigator.go(Routes.TOGETHER) }
                         }
                         // "Joined to the tab bar" (1.7.6): one piece of glass, the mini player on top of the tabs.
                         val joined = !hideBottomTabBar && settings.miniPlayerJoined && settings.navStyle == NavBarStyle.FLOATING
-                        if (!joined) AnimatedVisibility(song != null && !playerOpen, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
+                        if (!joined) AnimatedVisibility(showMiniPlayer, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
                             // Spectrum's bar (the Card style over the docked tab bar) sits right on the tab bar, edge to edge.
                             val flush = !hideBottomTabBar && docked && settings.miniPlayerStyle == MiniPlayerStyle.CARD && !(settings.liquidGlass || settings.frostedGlass)
                             MiniPlayer(
@@ -963,7 +964,7 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
                         }
                         if (!hideBottomTabBar) {
                             val joinedMini: (@Composable () -> Unit)? = if (!joined) null else ({
-                                AnimatedVisibility(song != null && !playerOpen, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                                AnimatedVisibility(showMiniPlayer, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                                     MiniPlayer(Modifier.customizable(com.prism.music.ui.components.CustomizeTarget.MINI_PLAYER), bare = true) { playerOpen = true }
                                 }
                             })
@@ -1573,8 +1574,8 @@ private fun handleDeepLink(uri: Uri, nav: Navigator, c: AppContainer) {
         uri.scheme == "prism" && uri.host == "blends" -> nav.go(Routes.BLENDS)
         // Bring your history's matching notification (1.8.1).
         uri.scheme == "prism" && uri.host == "bring" -> nav.go(Routes.BRING_HISTORY)
-        // A Look shared to Prism: Appearance → Looks, which shows it first.
-        uri.scheme == "prism" && uri.host == "looks" -> nav.go(Routes.settings(com.prism.music.ui.screens.SettingsSection.LOOKS.key))
+        // Legacy look link: redirect to Theme & colors.
+        uri.scheme == "prism" && uri.host == "looks" -> nav.go(Routes.settings(com.prism.music.ui.screens.settings.SettingsPageId.THEME_COLORS.key))
         // The Quick Settings tile: straight to listening.
         uri.scheme == "prism" && uri.host == "recognize" -> nav.go(Routes.RECOGNIZE + "?start=true")
         uri.scheme == "prism" && uri.host == "recognized" -> nav.go(Routes.RECOGNIZED)
