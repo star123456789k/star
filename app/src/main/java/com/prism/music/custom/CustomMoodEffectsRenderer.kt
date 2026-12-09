@@ -39,6 +39,8 @@ internal class MoodParticle(
     var rotDeg: Float,
     var rotSpeed: Float,
     var colorSlot: Int,
+    var flutterPhase: Float = 0f,
+    var flutterRate: Float = 2.4f,
 )
 
 /** 베이스 모드 전용 분위기 워프 파티클 슬롯 (사전 할당, 3D 원근 전진, GC 0). */
@@ -54,8 +56,8 @@ internal class MoodWarpParticle(
     var colorSlot: Int,
 )
 
-internal const val MOOD_PARTICLE_COUNT = 52
-internal const val MOOD_WARP_COUNT = 34
+internal const val MOOD_PARTICLE_COUNT = 64
+internal const val MOOD_WARP_COUNT = 40
 
 private val RAINBOW_RGBS = intArrayOf(
     0xF43F5E,
@@ -66,12 +68,12 @@ private val RAINBOW_RGBS = intArrayOf(
     0xA855F7,
 )
 
-private inline fun argb(rgb: Int, alpha: Float): Int {
+internal inline fun argb(rgb: Int, alpha: Float): Int {
     val a = (alpha.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
     return (a shl 24) or (rgb and 0x00FFFFFF)
 }
 
-private fun lerpRgb(rgbA: Int, rgbB: Int, t: Float): Int {
+internal fun lerpRgb(rgbA: Int, rgbB: Int, t: Float): Int {
     val f = t.coerceIn(0f, 1f)
     val rA = (rgbA ushr 16) and 0xFF
     val gA = (rgbA ushr 8) and 0xFF
@@ -424,7 +426,7 @@ internal class MoodRenderCache {
 /**
  * 사전 빌드된 불변(Immutable) 네이티브 Android 단위 기하 Path 캐시 (기준 반경/길이 = 100f).
  */
-private object MoodNativeShapeCache {
+internal object MoodNativeShapeCache {
     const val SNOWFLAKE_STROKE_UNIT = 15f
     const val HEXAGON_STROKE_UNIT = 18f
 
@@ -557,7 +559,7 @@ private object MoodNativeShapeCache {
     }
 }
 
-private inline fun drawNativeFillShape(
+internal inline fun drawNativeFillShape(
     nc: AndroidCanvas,
     shape: AndroidPath,
     cx: Float,
@@ -577,7 +579,7 @@ private inline fun drawNativeFillShape(
     nc.restore()
 }
 
-private fun drawNativeTaperedStreak(
+internal fun drawNativeTaperedStreak(
     nc: AndroidCanvas,
     x0: Float,
     y0: Float,
@@ -600,7 +602,7 @@ private fun drawNativeTaperedStreak(
     nc.drawLine(mx, my, x1, y1, paint)
 }
 
-private fun drawNativeSoftOrb(
+internal fun drawNativeSoftOrb(
     nc: AndroidCanvas,
     cx: Float,
     cy: Float,
@@ -619,11 +621,18 @@ private fun drawNativeSoftOrb(
     nc.drawCircle(cx, cy, radius * 0.28f, paint)
 }
 
+private var organicWindClock = 0f
+
+/** 다중 조화파 유기적 기류장(Curl/Gust Wind Field) — 직선 반복 없이 자연스러운 바람 흐름 생성 */
+private inline fun sampleOrganicWind(x: Float, y: Float, clock: Float): Float =
+    (sin(clock * 0.48f + y * 3.1f) * 0.58f + cos(clock * 0.79f - x * 2.6f + y * 1.4f) * 0.42f)
+
 internal fun stepMoodParticles(
     particles: Array<MoodParticle>,
     dt: Float,
     theme: MoodEffectTheme?,
 ) {
+    organicWindClock = (organicWindClock + dt) % 10_000f
     val upward = when (theme) {
         null,
         MoodEffectTheme.LOVE,
@@ -640,30 +649,48 @@ internal fun stepMoodParticles(
         MoodEffectTheme.CHERRY_WINE,
         MoodEffectTheme.UNDERWATER,
         MoodEffectTheme.GOLD_LUXURY,
-        MoodEffectTheme.ANIME_MAGIC -> true
+        MoodEffectTheme.ANIME_MAGIC,
+        MoodEffectTheme.CANDLELIGHT,
+        MoodEffectTheme.DANDELION,
+        MoodEffectTheme.FIRE_SPARKS,
+        MoodEffectTheme.GOLDEN_HOUR,
+        MoodEffectTheme.PASTEL_CLOUDS -> true
         else -> false
     }
     val fastFall = when (theme) {
-        MoodEffectTheme.RAIN, MoodEffectTheme.STORM, MoodEffectTheme.CYBER -> true
+        MoodEffectTheme.RAIN,
+        MoodEffectTheme.STORM,
+        MoodEffectTheme.CYBER,
+        MoodEffectTheme.CITY_RAIN,
+        MoodEffectTheme.BLIZZARD,
+        MoodEffectTheme.THUNDER_CLOUD -> true
         else -> false
     }
     val crossWind = when (theme) {
-        MoodEffectTheme.DESERT, MoodEffectTheme.CLOUD_SKY, MoodEffectTheme.MIDNIGHT_DRIVE -> true
+        MoodEffectTheme.DESERT,
+        MoodEffectTheme.CLOUD_SKY,
+        MoodEffectTheme.MIDNIGHT_DRIVE,
+        MoodEffectTheme.MIST_FOG,
+        MoodEffectTheme.PAPER_PLANE -> true
         else -> false
     }
 
     for (i in particles.indices) {
         val p = particles[i]
         val speedScale = p.vy.coerceIn(0.65f, 1.45f)
+        val gust = sampleOrganicWind(p.x, p.y, organicWindClock)
+        p.flutterPhase = (p.flutterPhase + p.flutterRate * dt) % 628.3185f
+
         when {
             crossWind -> {
                 val vxMul = when (theme) {
                     MoodEffectTheme.MIDNIGHT_DRIVE -> 0.92f
-                    MoodEffectTheme.CLOUD_SKY -> 0.045f
+                    MoodEffectTheme.PAPER_PLANE -> 0.34f
+                    MoodEffectTheme.CLOUD_SKY, MoodEffectTheme.MIST_FOG -> 0.045f
                     else -> 0.30f
                 }
-                p.x += (vxMul + (if (theme == MoodEffectTheme.CLOUD_SKY) 0.02f else 0.24f) * p.depth) * speedScale * dt
-                p.y += (sin(p.phase + p.x * 7.2f) * 0.026f + p.vx * 0.25f) * dt
+                p.x += (vxMul + (if (theme == MoodEffectTheme.CLOUD_SKY || theme == MoodEffectTheme.MIST_FOG) 0.02f else 0.24f) * p.depth) * speedScale * dt
+                p.y += (sin(p.phase + p.x * 6.8f) * 0.026f + gust * 0.018f + p.vx * 0.22f) * dt
                 p.rotDeg = (p.rotDeg + p.rotSpeed * dt) % 360f
                 if (p.x > 1.08f) {
                     val seq = ++particleRecycleSeq
@@ -676,34 +703,47 @@ internal fun stepMoodParticles(
 
             fastFall -> {
                 val wind = when (theme) {
-                    MoodEffectTheme.STORM -> -0.19f
+                    MoodEffectTheme.STORM -> -0.19f + gust * 0.045f
+                    MoodEffectTheme.BLIZZARD -> -0.34f + gust * 0.09f
                     MoodEffectTheme.CYBER -> 0f
-                    else -> -0.095f
+                    else -> -0.095f + gust * 0.028f
                 }
                 val speedY = when (theme) {
                     MoodEffectTheme.CYBER -> 0.34f + 0.28f * p.depth
                     MoodEffectTheme.STORM -> 1.08f + 0.65f * p.depth
+                    MoodEffectTheme.BLIZZARD -> 0.42f + 0.34f * p.depth
+                    MoodEffectTheme.THUNDER_CLOUD -> 0.52f + 0.36f * p.depth
                     else -> 0.88f + 0.56f * p.depth
                 }
                 val xDrift = if (theme == MoodEffectTheme.CYBER) 0f else (wind + p.vx * 0.45f) * p.depth
                 p.x += xDrift * dt
                 p.y += speedY * speedScale * dt
+                if (theme == MoodEffectTheme.BLIZZARD) {
+                    p.rotDeg = (p.rotDeg + p.rotSpeed * 1.4f * dt) % 360f
+                }
             }
 
             upward -> {
-                val swayAmp = if (theme == MoodEffectTheme.BUTTERFLY) 0.085f else 0.036f
-                val swayFreq = 4.2f + p.depth * 2.4f
-                val sway = sin(p.phase + p.y * swayFreq) * swayAmp * p.depth + p.vx * 0.45f
+                val swayAmp = when (theme) {
+                    MoodEffectTheme.BUTTERFLY -> 0.088f
+                    MoodEffectTheme.DANDELION -> 0.062f
+                    else -> 0.036f
+                }
+                val swayFreq = 4.0f + p.depth * 2.4f
+                val sway = sin(p.phase + p.y * swayFreq) * swayAmp * p.depth + gust * 0.028f * p.depth + p.vx * 0.42f
                 p.x += sway * dt
                 val speedY = when (theme) {
                     MoodEffectTheme.FIRE -> 0.24f + 0.18f * p.depth
+                    MoodEffectTheme.FIRE_SPARKS -> 0.34f + 0.26f * p.depth
                     MoodEffectTheme.LANTERN -> 0.046f + 0.038f * p.depth
                     MoodEffectTheme.BUTTERFLY -> 0.055f + 0.042f * p.depth
-                    MoodEffectTheme.COFFEE_CAFE -> 0.024f + 0.018f * p.depth
+                    MoodEffectTheme.DANDELION -> 0.042f + 0.034f * p.depth
+                    MoodEffectTheme.COFFEE_CAFE, MoodEffectTheme.CANDLELIGHT -> 0.026f + 0.020f * p.depth
                     MoodEffectTheme.LOVE -> 0.072f + 0.058f * p.depth
                     MoodEffectTheme.FIREFLY -> 0.034f + 0.026f * p.depth
                     MoodEffectTheme.OCEAN, MoodEffectTheme.UNDERWATER -> 0.052f + 0.042f * p.depth
-                    MoodEffectTheme.DAWN, MoodEffectTheme.SPRING, MoodEffectTheme.GOLD_LUXURY -> 0.038f + 0.030f * p.depth
+                    MoodEffectTheme.DAWN, MoodEffectTheme.SPRING, MoodEffectTheme.GOLD_LUXURY, MoodEffectTheme.GOLDEN_HOUR -> 0.036f + 0.028f * p.depth
+                    MoodEffectTheme.PASTEL_CLOUDS -> 0.022f + 0.018f * p.depth
                     MoodEffectTheme.SUMMER -> 0.045f + 0.032f * p.depth
                     null -> 0.032f + 0.024f * p.depth
                     else -> 0.042f + 0.032f * p.depth
@@ -719,7 +759,9 @@ internal fun stepMoodParticles(
                     MoodEffectTheme.AUTUMN,
                     MoodEffectTheme.ROSE,
                     MoodEffectTheme.FOREST,
-                    MoodEffectTheme.SUNFLOWER -> 0.044f + sin(p.phase + p.y * swayFreq) * 0.050f + p.vx * 0.55f
+                    MoodEffectTheme.SUNFLOWER,
+                    MoodEffectTheme.WISTERIA,
+                    MoodEffectTheme.BAMBOO_WIND -> 0.042f + sin(p.phase + p.y * swayFreq) * 0.048f + gust * 0.036f + p.vx * 0.50f
                     MoodEffectTheme.SPACE,
                     MoodEffectTheme.NIGHT_SKY,
                     MoodEffectTheme.AURORA,
@@ -727,8 +769,14 @@ internal fun stepMoodParticles(
                     MoodEffectTheme.BLOOD_MOON,
                     MoodEffectTheme.NOSTALGIA,
                     MoodEffectTheme.RAINBOW,
-                    MoodEffectTheme.WATER_RIPPLE -> sin(p.phase + p.y * 2.8f) * 0.018f + p.vx * 0.25f
-                    else -> sin(p.phase + p.y * swayFreq) * 0.026f + p.vx * 0.45f
+                    MoodEffectTheme.WATER_RIPPLE,
+                    MoodEffectTheme.METEOR_SHOWER,
+                    MoodEffectTheme.COSMIC_DUST,
+                    MoodEffectTheme.SUN_GLINT,
+                    MoodEffectTheme.CRYSTAL_PRISM,
+                    MoodEffectTheme.VINYL_LOUNGE,
+                    MoodEffectTheme.MIDNIGHT_OCEAN -> sin(p.phase + p.y * 2.8f) * 0.018f + gust * 0.014f + p.vx * 0.24f
+                    else -> sin(p.phase + p.y * swayFreq) * 0.026f + gust * 0.024f + p.vx * 0.42f
                 }
                 val fallRate = when (theme) {
                     MoodEffectTheme.SNOW, MoodEffectTheme.WINTER, MoodEffectTheme.SNOWY_NIGHT -> 0.064f + 0.052f * p.depth
@@ -736,7 +784,9 @@ internal fun stepMoodParticles(
                     MoodEffectTheme.AUTUMN,
                     MoodEffectTheme.ROSE,
                     MoodEffectTheme.FOREST,
-                    MoodEffectTheme.SUNFLOWER -> 0.082f + 0.058f * p.depth
+                    MoodEffectTheme.SUNFLOWER,
+                    MoodEffectTheme.WISTERIA,
+                    MoodEffectTheme.BAMBOO_WIND -> 0.078f + 0.056f * p.depth
                     MoodEffectTheme.BREAKUP -> 0.15f + 0.11f * p.depth
                     MoodEffectTheme.SPACE,
                     MoodEffectTheme.NIGHT_SKY,
@@ -745,7 +795,13 @@ internal fun stepMoodParticles(
                     MoodEffectTheme.BLOOD_MOON,
                     MoodEffectTheme.NOSTALGIA,
                     MoodEffectTheme.RAINBOW,
-                    MoodEffectTheme.WATER_RIPPLE -> 0.016f + 0.018f * p.depth
+                    MoodEffectTheme.WATER_RIPPLE,
+                    MoodEffectTheme.METEOR_SHOWER,
+                    MoodEffectTheme.COSMIC_DUST,
+                    MoodEffectTheme.SUN_GLINT,
+                    MoodEffectTheme.CRYSTAL_PRISM,
+                    MoodEffectTheme.VINYL_LOUNGE,
+                    MoodEffectTheme.MIDNIGHT_OCEAN -> 0.016f + 0.018f * p.depth
                     else -> 0.050f + 0.036f * p.depth
                 }
                 p.x += drift * p.depth * dt
@@ -986,23 +1042,25 @@ internal fun DrawScope.drawMoodAmbientTheme(
                 0.55f, 0xF472B6, 0f,
                 0xFBCFE8, (0.10f * capped).coerceAtMost(0.16f),
             )
-            for (i in 0 until min(28, pCount)) {
+            for (i in 0 until min(42, pCount)) {
                 val p = particles[i]
                 val cx = p.x * w
                 val cy = p.y * h
-                val len = (5.2f + p.size * 4.2f) * d
-                val a = ((0.34f + 0.32f * p.depth) * capped).coerceIn(0f, 0.68f)
-                if (i % 5 == 0) {
-                    fillP.color = argb(0xFDF2F8, a * 0.55f)
-                    nc.drawCircle(cx, cy, (1.8f + p.size) * d, fillP)
+                val len = (4.8f + p.size * 4.4f * p.depth) * d
+                val a = ((0.26f + 0.38f * p.depth) * capped).coerceIn(0f, 0.70f)
+                if (p.depth < 0.44f || i % 6 == 0) {
+                    // 원경 소프트 보케 꽃잎 빛망울
+                    drawNativeSoftOrb(nc, cx, cy, (2.2f + p.size * 2.4f) * d, 0xFBCFE8, a * 0.65f, fillP)
                 } else {
                     val col = when (i % 3) {
                         0 -> 0xFCE7F3
                         1 -> 0xF9A8D4
                         else -> 0xF472B6
                     }
+                    // 3D 공중 나풀거림(Flutter Foreshortening)
+                    val flutter = 0.28f + 0.72f * abs(cos(p.flutterPhase))
                     val sc = len / 100f
-                    drawNativeFillShape(nc, MoodNativeShapeCache.sakuraPetalPath, cx, cy, sc, sc, p.rotDeg, argb(col, a), fillP)
+                    drawNativeFillShape(nc, MoodNativeShapeCache.sakuraPetalPath, cx, cy, sc * flutter, sc, p.rotDeg, argb(col, a), fillP)
                 }
             }
         }
@@ -2040,6 +2098,27 @@ internal fun DrawScope.drawMoodAmbientTheme(
                 }
             }
         }
+
+        MoodEffectTheme.METEOR_SHOWER,
+        MoodEffectTheme.BLIZZARD,
+        MoodEffectTheme.MIST_FOG,
+        MoodEffectTheme.CANDLELIGHT,
+        MoodEffectTheme.DANDELION,
+        MoodEffectTheme.CITY_RAIN,
+        MoodEffectTheme.SUN_GLINT,
+        MoodEffectTheme.COSMIC_DUST,
+        MoodEffectTheme.CRYSTAL_PRISM,
+        MoodEffectTheme.GOLDEN_HOUR,
+        MoodEffectTheme.PAPER_PLANE,
+        MoodEffectTheme.VINYL_LOUNGE,
+        MoodEffectTheme.THUNDER_CLOUD,
+        MoodEffectTheme.WISTERIA,
+        MoodEffectTheme.BAMBOO_WIND,
+        MoodEffectTheme.FIRE_SPARKS,
+        MoodEffectTheme.PASTEL_CLOUDS,
+        MoodEffectTheme.MIDNIGHT_OCEAN -> {
+            drawExtendedMoodAmbientTheme(theme, particles, cache, t, capped, bassBounce, rms, midHigh)
+        }
     }
 
     if (accentColor != Color.Unspecified) {
@@ -2105,7 +2184,14 @@ private fun DrawScope.drawMoodLiquidGlassCaustics(
         MoodEffectTheme.DREAM,
         MoodEffectTheme.MOONLIGHT,
         MoodEffectTheme.RAINBOW,
-        MoodEffectTheme.CLOUD_SKY -> true
+        MoodEffectTheme.CLOUD_SKY,
+        MoodEffectTheme.CITY_RAIN,
+        MoodEffectTheme.SUN_GLINT,
+        MoodEffectTheme.CRYSTAL_PRISM,
+        MoodEffectTheme.MIDNIGHT_OCEAN,
+        MoodEffectTheme.BLIZZARD,
+        MoodEffectTheme.MIST_FOG,
+        MoodEffectTheme.PASTEL_CLOUDS -> true
         else -> false
     }
     if (!hasDropletOptics) return
@@ -2436,6 +2522,29 @@ internal fun DrawScope.drawMoodBassWarpTheme(
                 nc.drawCircle(nx, ny, headSize * 1.85f, fillP)
                 fillP.color = argb(lerpRgb(rgb, 0xFFFFFF, 0.45f), alpha)
                 nc.drawCircle(nx, ny, headSize * 0.65f, fillP)
+            }
+
+            MoodEffectTheme.METEOR_SHOWER,
+            MoodEffectTheme.BLIZZARD,
+            MoodEffectTheme.MIST_FOG,
+            MoodEffectTheme.CANDLELIGHT,
+            MoodEffectTheme.DANDELION,
+            MoodEffectTheme.CITY_RAIN,
+            MoodEffectTheme.SUN_GLINT,
+            MoodEffectTheme.COSMIC_DUST,
+            MoodEffectTheme.CRYSTAL_PRISM,
+            MoodEffectTheme.GOLDEN_HOUR,
+            MoodEffectTheme.PAPER_PLANE,
+            MoodEffectTheme.VINYL_LOUNGE,
+            MoodEffectTheme.THUNDER_CLOUD,
+            MoodEffectTheme.WISTERIA,
+            MoodEffectTheme.BAMBOO_WIND,
+            MoodEffectTheme.FIRE_SPARKS,
+            MoodEffectTheme.PASTEL_CLOUDS,
+            MoodEffectTheme.MIDNIGHT_OCEAN -> {
+                drawExtendedMoodBassWarpParticle(
+                    theme, nc, d, t, wp, px, py, nx, ny, rgb, alpha, headSize, fillP, strokeP, path,
+                )
             }
         }
     }

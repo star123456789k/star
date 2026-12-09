@@ -743,8 +743,12 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
         val aBase = ((0.42f + midHighSmooth * 0.28f + beatPulse * 0.24f) * vis).coerceIn(0f, 0.78f)
 
         when (theme) {
-            MoodEffectTheme.RAIN, MoodEffectTheme.BREAKUP -> {
-                val col = if (theme == MoodEffectTheme.RAIN) 0xFFBAE6FD.toInt() else 0xFF93C5FD.toInt()
+            MoodEffectTheme.RAIN, MoodEffectTheme.BREAKUP, MoodEffectTheme.CITY_RAIN -> {
+                val col = when (theme) {
+                    MoodEffectTheme.RAIN -> 0xFFBAE6FD.toInt()
+                    MoodEffectTheme.CITY_RAIN -> 0xFF22D3EE.toInt()
+                    else -> 0xFF93C5FD.toInt()
+                }
                 microPaint.style = Paint.Style.STROKE
                 microPaint.strokeWidth = 1.25f * density
                 for (i in 0 until 16) {
@@ -753,15 +757,18 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
                     val x = if (left) (1.8f + p.offsetFrac * 5.0f) * density else w - (1.8f + p.offsetFrac * 5.0f) * density
                     val y = cornerGuard + p.pos.coerceIn(0f, 1f) * spanY
                     val len = (7f + p.sizeScale * 7f) * density
-                    microPaint.color = ColorUtils.setAlphaComponent(pointTinted(col, i), (aBase * 0.85f * 255f).roundToInt().coerceIn(0, 185))
+                    val dropCol = if (theme == MoodEffectTheme.CITY_RAIN && i % 3 == 0) theme.secondaryColorInt else col
+                    microPaint.color = ColorUtils.setAlphaComponent(pointTinted(dropCol, i), (aBase * 0.85f * 255f).roundToInt().coerceIn(0, 185))
                     canvas.drawLine(x, y, x - 0.8f * density, y + len, microPaint)
                 }
             }
 
-            MoodEffectTheme.SNOW, MoodEffectTheme.WINTER, MoodEffectTheme.SNOWY_NIGHT -> {
+            MoodEffectTheme.SNOW, MoodEffectTheme.WINTER, MoodEffectTheme.SNOWY_NIGHT,
+            MoodEffectTheme.BLIZZARD, MoodEffectTheme.DANDELION -> {
                 val colA = when (theme) {
                     MoodEffectTheme.WINTER -> 0xFFA5F3FC.toInt()
                     MoodEffectTheme.SNOWY_NIGHT -> 0xFFFDE047.toInt()
+                    MoodEffectTheme.DANDELION -> 0xFFFEF08A.toInt()
                     else -> Color.WHITE
                 }
                 for (i in 0 until 18) {
@@ -801,7 +808,9 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
             MoodEffectTheme.AUTUMN,
             MoodEffectTheme.FOREST,
             MoodEffectTheme.SPRING,
-            MoodEffectTheme.SUNFLOWER -> {
+            MoodEffectTheme.SUNFLOWER,
+            MoodEffectTheme.WISTERIA,
+            MoodEffectTheme.BAMBOO_WIND -> {
                 val cA = theme.primaryColorInt
                 val cB = theme.secondaryColorInt
                 microPaint.style = Paint.Style.FILL
@@ -835,7 +844,11 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
             MoodEffectTheme.DESERT,
             MoodEffectTheme.COFFEE_CAFE,
             MoodEffectTheme.CHERRY_WINE,
-            MoodEffectTheme.BLOOD_MOON -> {
+            MoodEffectTheme.BLOOD_MOON,
+            MoodEffectTheme.CANDLELIGHT,
+            MoodEffectTheme.GOLDEN_HOUR,
+            MoodEffectTheme.VINYL_LOUNGE,
+            MoodEffectTheme.FIRE_SPARKS -> {
                 microPaint.style = Paint.Style.FILL
                 for (i in 0 until 18) {
                     val p = microParticles[i]
@@ -875,7 +888,13 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
             MoodEffectTheme.FIREFLY,
             MoodEffectTheme.DREAM,
             MoodEffectTheme.NOSTALGIA,
-            MoodEffectTheme.CLOUD_SKY -> {
+            MoodEffectTheme.CLOUD_SKY,
+            MoodEffectTheme.METEOR_SHOWER,
+            MoodEffectTheme.COSMIC_DUST,
+            MoodEffectTheme.CRYSTAL_PRISM,
+            MoodEffectTheme.SUN_GLINT,
+            MoodEffectTheme.PAPER_PLANE,
+            MoodEffectTheme.PASTEL_CLOUDS -> {
                 microPaint.style = Paint.Style.FILL
                 for (i in 0 until 18) {
                     val p = microParticles[i]
@@ -892,7 +911,9 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
                     val col = if (i % 2 == 0) theme.primaryColorInt else theme.secondaryColorInt
                     microPaint.color = ColorUtils.setAlphaComponent(pointTinted(col, i), (aBase * tw * 255f).roundToInt().coerceIn(0, 200))
                     if (theme == MoodEffectTheme.NIGHT_SKY || theme == MoodEffectTheme.SPACE || theme == MoodEffectTheme.MOONLIGHT ||
-                        theme == MoodEffectTheme.GOLD_LUXURY || theme == MoodEffectTheme.ANIME_MAGIC
+                        theme == MoodEffectTheme.GOLD_LUXURY || theme == MoodEffectTheme.ANIME_MAGIC ||
+                        theme == MoodEffectTheme.METEOR_SHOWER || theme == MoodEffectTheme.COSMIC_DUST ||
+                        theme == MoodEffectTheme.CRYSTAL_PRISM || theme == MoodEffectTheme.SUN_GLINT
                     ) {
                         drawTinyFourPointStar(canvas, x, y, 3.1f * density * p.sizeScale * tw)
                     } else {
@@ -901,7 +922,7 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
                 }
             }
 
-            MoodEffectTheme.STORM -> {
+            MoodEffectTheme.STORM, MoodEffectTheme.THUNDER_CLOUD -> {
                 if (kickImpulse > 0.18f || (sin(auroraTime * 9f) > 0.88f)) {
                     val flashA = (maxOf(kickImpulse, 0.45f) * vis * 0.85f * 255f).roundToInt().coerceIn(0, 215)
                     microPaint.style = Paint.Style.STROKE
@@ -948,7 +969,9 @@ class GlobalEdgeVisualizerOverlayView(context: Context) : View(context) {
             MoodEffectTheme.NEON_CITY,
             MoodEffectTheme.CYBER,
             MoodEffectTheme.CLUB,
-            MoodEffectTheme.MIDNIGHT_DRIVE -> {
+            MoodEffectTheme.MIDNIGHT_DRIVE,
+            MoodEffectTheme.MIST_FOG,
+            MoodEffectTheme.MIDNIGHT_OCEAN -> {
                 microPaint.style = Paint.Style.FILL
                 for (i in 0 until 12) {
                     val p = microParticles[i]

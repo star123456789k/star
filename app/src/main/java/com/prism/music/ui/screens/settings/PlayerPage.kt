@@ -607,7 +607,7 @@ internal fun PlayerVisualizerRows() {
     SwitchRow(
         "곡 분위기 자동 이펙트 (AI · 가사)",
         moodEffectOn,
-        info = "AI와 가사 키워드(비, 눈, 벚꽃, 밤하늘, 풍등, 나비, 무지개, 골드, 마법, 심해, 카페, 새벽 드라이브 등 42종)를 분석해 배경과 아일랜드 링에 전용 이펙트를 자동 매칭합니다. 가사가 없는 곡은 앱 강조 색상으로 배경과 아일랜드 링을 연출합니다.",
+        info = "AI와 가사·감성 키워드(비, 눈, 벚꽃, 유성우, 눈보라, 윤슬, 촛불, 도시비, 은하수, 크리스탈, 골든아워, 등나무 등 60종)를 분석해 배경과 아일랜드 링에 전용 이펙트를 자동 매칭합니다. 가사가 없는 곡은 앱 강조 색상으로 배경과 아일랜드 링을 연출합니다.",
         changed = !moodEffectOn,
     ) { com.prism.music.custom.CustomSettings.setMoodEffectEnabled(context, it) }
     val moodGlobalOn = com.prism.music.custom.CustomSettings.rememberMoodEffectGlobal()
@@ -842,7 +842,7 @@ val playerIndex: List<SettingEntry> by lazy {
             SettingEntry(page, g.modes, "서브우퍼 저음 햅틱 (전역)", "서브우퍼 저음 베이스 진동 햅틱 타격 킥 드럼 전역 bass subwoofer haptic vibration"),
             SettingEntry(page, g.modes, "햅틱 싱크 미세 조절", "햅틱 싱크 진동 지연 오디오 동기화 블루투스 이어폰 ms haptic sync latency bluetooth"),
             SettingEntry(page, g.modes, "보컬 성량 연동 가사 타이포", "보컬 반응 가사 성량 광채 호흡 타이포 vocal reactive lyrics glow"),
-            SettingEntry(page, g.modes, "곡 분위기 자동 이펙트 (AI · 가사)", "곡 분위기 자동 이펙트 42종 비 눈 벚꽃 불꽃 사랑 밤하늘 파티클 자동 매칭 AI 가사 mood effect particles"),
+            SettingEntry(page, g.modes, "곡 분위기 자동 이펙트 (AI · 가사)", "곡 분위기 자동 이펙트 60종 비 눈 벚꽃 불꽃 사랑 밤하늘 유성우 윤슬 촛불 크리스탈 파티클 자동 매칭 AI 가사 mood effect particles"),
             SettingEntry(page, g.modes, "앱 전역에 분위기 이펙트 표시", "곡 분위기 전역 표시 앱 전체 화면 홈 보관함 플레이리스트 배경 분위기 이펙트 global mood effect"),
             SettingEntry(
                 page, g.modes, tr(R.string.settings_player_cover_animation),

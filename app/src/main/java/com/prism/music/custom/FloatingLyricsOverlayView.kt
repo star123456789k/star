@@ -1125,30 +1125,44 @@ class FloatingLyricsOverlayView(
                 MoodEffectTheme.CHERRY_WINE,
                 MoodEffectTheme.UNDERWATER,
                 MoodEffectTheme.GOLD_LUXURY,
-                MoodEffectTheme.ANIME_MAGIC -> true
+                MoodEffectTheme.ANIME_MAGIC,
+                MoodEffectTheme.CANDLELIGHT,
+                MoodEffectTheme.DANDELION,
+                MoodEffectTheme.FIRE_SPARKS,
+                MoodEffectTheme.GOLDEN_HOUR,
+                MoodEffectTheme.PASTEL_CLOUDS -> true
                 else -> false
             }
-            val fastFall = theme == MoodEffectTheme.RAIN || theme == MoodEffectTheme.STORM || theme == MoodEffectTheme.CYBER
+            val fastFall = theme == MoodEffectTheme.RAIN || theme == MoodEffectTheme.STORM || theme == MoodEffectTheme.CYBER ||
+                theme == MoodEffectTheme.CITY_RAIN || theme == MoodEffectTheme.METEOR_SHOWER || theme == MoodEffectTheme.BLIZZARD
             val speedScale = when {
                 fastFall -> 1.15f
-                theme == MoodEffectTheme.CHERRY_BLOSSOM || theme == MoodEffectTheme.SNOW || theme == MoodEffectTheme.SNOWY_NIGHT || theme == MoodEffectTheme.AUTUMN -> 0.24f
+                theme == MoodEffectTheme.CHERRY_BLOSSOM || theme == MoodEffectTheme.SNOW || theme == MoodEffectTheme.SNOWY_NIGHT ||
+                    theme == MoodEffectTheme.AUTUMN || theme == MoodEffectTheme.WISTERIA || theme == MoodEffectTheme.BAMBOO_WIND -> 0.24f
                 upward -> 0.22f
                 else -> 0.14f
             }
 
             for (p in particles) {
-                if (theme == MoodEffectTheme.DESERT || theme == MoodEffectTheme.MIDNIGHT_DRIVE || theme == MoodEffectTheme.CLOUD_SKY) {
+                if (theme == MoodEffectTheme.DESERT || theme == MoodEffectTheme.MIDNIGHT_DRIVE || theme == MoodEffectTheme.CLOUD_SKY ||
+                    theme == MoodEffectTheme.MIST_FOG || theme == MoodEffectTheme.PAPER_PLANE || theme == MoodEffectTheme.THUNDER_CLOUD
+                ) {
                     val hSpd = when (theme) {
                         MoodEffectTheme.MIDNIGHT_DRIVE -> 0.95f
-                        MoodEffectTheme.CLOUD_SKY -> 0.08f
+                        MoodEffectTheme.PAPER_PLANE -> 0.42f
+                        MoodEffectTheme.CLOUD_SKY, MoodEffectTheme.MIST_FOG, MoodEffectTheme.THUNDER_CLOUD -> 0.09f
                         else -> 0.36f
                     }
                     p.x += (hSpd * p.depth) * dt
                     if (p.x > 1.08f) p.x -= 1.16f
                 } else {
                     val driftX = when {
+                        theme == MoodEffectTheme.METEOR_SHOWER -> -0.68f
+                        theme == MoodEffectTheme.BLIZZARD -> -0.52f
                         fastFall -> -0.10f
-                        theme == MoodEffectTheme.CHERRY_BLOSSOM || theme == MoodEffectTheme.AUTUMN || theme == MoodEffectTheme.ROSE || theme == MoodEffectTheme.SUNFLOWER ->
+                        theme == MoodEffectTheme.CHERRY_BLOSSOM || theme == MoodEffectTheme.AUTUMN || theme == MoodEffectTheme.ROSE ||
+                            theme == MoodEffectTheme.SUNFLOWER || theme == MoodEffectTheme.WISTERIA || theme == MoodEffectTheme.BAMBOO_WIND ||
+                            theme == MoodEffectTheme.DANDELION ->
                             sin(timeSec * 2.1f + p.phase) * 0.08f + 0.04f
                         theme == MoodEffectTheme.BUTTERFLY -> sin(timeSec * 3.4f + p.phase) * 0.14f
                         else -> sin(timeSec * 1.4f + p.phase) * 0.045f
@@ -1228,21 +1242,41 @@ class FloatingLyricsOverlayView(
             canvas.drawRect(0f, 0f, w, h, washPaint)
             washPaint.shader = null
 
-            // 2. 캡슐 내부 42종 분위기별 미니 이펙트 입자
+            // 2. 캡슐 내부 60종 분위기별 미니 이펙트 입자
             val pAlpha = (78f + rmsSmooth * 48f + midHighSmooth * 44f).roundToInt().coerceIn(60, 175)
             when (theme) {
-                MoodEffectTheme.RAIN, MoodEffectTheme.STORM, MoodEffectTheme.BREAKUP -> {
+                MoodEffectTheme.RAIN, MoodEffectTheme.STORM, MoodEffectTheme.BREAKUP,
+                MoodEffectTheme.CITY_RAIN, MoodEffectTheme.THUNDER_CLOUD -> {
                     particlePaint.style = Paint.Style.STROKE
                     particlePaint.strokeWidth = 1.0f * density
-                    particlePaint.color = ColorUtils.setAlphaComponent(cSecondary, pAlpha)
-                    for (p in particles) {
+                    for (i in particles.indices) {
+                        val p = particles[i]
                         val px = p.x * w
                         val py = p.y * h
                         val len = (5f + 5f * p.depth) * density
+                        val col = if (theme == MoodEffectTheme.CITY_RAIN && i % 3 == 0) cPrimary else cSecondary
+                        particlePaint.color = ColorUtils.setAlphaComponent(col, pAlpha)
                         canvas.drawLine(px, py, px - 1.2f * density, py + len, particlePaint)
                     }
                 }
-                MoodEffectTheme.MIDNIGHT_DRIVE, MoodEffectTheme.DESERT -> {
+                MoodEffectTheme.METEOR_SHOWER, MoodEffectTheme.FIRE_SPARKS -> {
+                    particlePaint.style = Paint.Style.STROKE
+                    particlePaint.strokeWidth = 1.35f * density
+                    for (i in 0 until 12) {
+                        val p = particles[i]
+                        val px = p.x * w
+                        val py = p.y * h
+                        val len = (9f + 7f * p.depth) * density
+                        val col = if (i % 2 == 0) cPrimary else cSecondary
+                        particlePaint.color = ColorUtils.setAlphaComponent(col, pAlpha)
+                        if (theme == MoodEffectTheme.METEOR_SHOWER) {
+                            canvas.drawLine(px + len * 0.7f, py - len * 0.6f, px, py, particlePaint)
+                        } else {
+                            canvas.drawLine(px, py, px + sin(p.phase) * len * 0.4f, py + len * 0.65f, particlePaint)
+                        }
+                    }
+                }
+                MoodEffectTheme.MIDNIGHT_DRIVE, MoodEffectTheme.DESERT, MoodEffectTheme.PAPER_PLANE -> {
                     particlePaint.style = Paint.Style.STROKE
                     particlePaint.strokeWidth = 1.25f * density
                     for (i in particles.indices) {
@@ -1255,11 +1289,12 @@ class FloatingLyricsOverlayView(
                         canvas.drawLine(px - len, py, px, py, particlePaint)
                     }
                 }
-                MoodEffectTheme.SNOW, MoodEffectTheme.WINTER, MoodEffectTheme.SNOWY_NIGHT -> {
+                MoodEffectTheme.SNOW, MoodEffectTheme.WINTER, MoodEffectTheme.SNOWY_NIGHT,
+                MoodEffectTheme.BLIZZARD, MoodEffectTheme.DANDELION -> {
                     particlePaint.style = Paint.Style.FILL
                     for (i in particles.indices) {
                         val p = particles[i]
-                        val col = if (theme == MoodEffectTheme.SNOWY_NIGHT && i % 3 == 0) cPrimary else Color.WHITE
+                        val col = if ((theme == MoodEffectTheme.SNOWY_NIGHT || theme == MoodEffectTheme.DANDELION) && i % 3 == 0) cPrimary else Color.WHITE
                         particlePaint.color = ColorUtils.setAlphaComponent(col, pAlpha)
                         canvas.drawCircle(p.x * w, p.y * h, (1.2f + p.size * 0.9f) * density, particlePaint)
                     }
@@ -1287,7 +1322,9 @@ class FloatingLyricsOverlayView(
                 MoodEffectTheme.AUTUMN,
                 MoodEffectTheme.FOREST,
                 MoodEffectTheme.SPRING,
-                MoodEffectTheme.SUNFLOWER -> {
+                MoodEffectTheme.SUNFLOWER,
+                MoodEffectTheme.WISTERIA,
+                MoodEffectTheme.BAMBOO_WIND -> {
                     particlePaint.style = Paint.Style.FILL
                     for (i in particles.indices) {
                         val p = particles[i]
@@ -1306,7 +1343,8 @@ class FloatingLyricsOverlayView(
                         canvas.restore()
                     }
                 }
-                MoodEffectTheme.AURORA, MoodEffectTheme.OCEAN, MoodEffectTheme.RAINBOW, MoodEffectTheme.CLOUD_SKY -> {
+                MoodEffectTheme.AURORA, MoodEffectTheme.OCEAN, MoodEffectTheme.RAINBOW, MoodEffectTheme.CLOUD_SKY,
+                MoodEffectTheme.MIST_FOG, MoodEffectTheme.PASTEL_CLOUDS, MoodEffectTheme.MIDNIGHT_OCEAN -> {
                     shapePath.rewind()
                     shapePath.moveTo(0f, h)
                     var x = 0f
@@ -1323,7 +1361,8 @@ class FloatingLyricsOverlayView(
                     particlePaint.color = ColorUtils.setAlphaComponent(cPrimary, (34f + rmsSmooth * 30f).roundToInt().coerceIn(22, 72))
                     canvas.drawPath(shapePath, particlePaint)
                 }
-                MoodEffectTheme.WATER_RIPPLE, MoodEffectTheme.UNDERWATER, MoodEffectTheme.CHERRY_WINE -> {
+                MoodEffectTheme.WATER_RIPPLE, MoodEffectTheme.UNDERWATER, MoodEffectTheme.CHERRY_WINE,
+                MoodEffectTheme.VINYL_LOUNGE -> {
                     particlePaint.style = Paint.Style.STROKE
                     particlePaint.strokeWidth = 1.0f * density
                     for (i in 0 until 12) {
@@ -1348,7 +1387,9 @@ class FloatingLyricsOverlayView(
                         canvas.drawPath(shapePath, particlePaint)
                     }
                 }
-                MoodEffectTheme.GOLD_LUXURY, MoodEffectTheme.ANIME_MAGIC, MoodEffectTheme.NIGHT_SKY, MoodEffectTheme.SPACE, null -> {
+                MoodEffectTheme.GOLD_LUXURY, MoodEffectTheme.ANIME_MAGIC, MoodEffectTheme.NIGHT_SKY, MoodEffectTheme.SPACE,
+                MoodEffectTheme.COSMIC_DUST, MoodEffectTheme.SUN_GLINT, MoodEffectTheme.CRYSTAL_PRISM,
+                MoodEffectTheme.GOLDEN_HOUR, MoodEffectTheme.CANDLELIGHT, null -> {
                     particlePaint.style = Paint.Style.FILL
                     val thirdCol = if (theme == null) color2 else cSecondary
                     for (i in particles.indices) {

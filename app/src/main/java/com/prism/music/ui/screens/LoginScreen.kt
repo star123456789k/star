@@ -424,54 +424,131 @@ private val DISCORD_HOOK_JS = """
 @Composable
 fun WelcomeScreen(onSignIn: () -> Unit, onAccount: () -> Unit, onSkip: () -> Unit) {
     val t = rememberInfiniteTransition(label = "welcome")
-    val a by t.animateFloat(0f, (Math.PI * 2).toFloat(), infiniteRepeatable(tween(16_000, easing = LinearEasing)), label = "a")
+    val a by t.animateFloat(0f, (Math.PI * 2).toFloat(), infiniteRepeatable(tween(18_000, easing = LinearEasing)), label = "a")
     Box(Modifier.fillMaxSize().background(Color(0xFF07060C))) {
         Canvas(Modifier.fillMaxSize()) {
             val cols = listOf(Color(0xFF7C5CFF), Color(0xFFFF3B5C), Color(0xFF00B4D8), Color(0xFFFFB627))
             cols.forEachIndexed { i, col ->
                 val ph = a + i * 1.6f
-                val p = Offset(size.width * (0.5f + 0.35f * cos(ph)), size.height * (0.35f + 0.22f * sin(ph * 1.3f)))
-                drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.55f), Color.Transparent), p, size.width * 0.7f), size.width * 0.7f, p)
+                val p = Offset(size.width * (0.5f + 0.35f * cos(ph)), size.height * (0.30f + 0.20f * sin(ph * 1.3f)))
+                drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.50f), Color.Transparent), p, size.width * 0.72f), size.width * 0.72f, p)
             }
-            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color(0xFF07060C)), startY = size.height * 0.35f))
+            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC07060C), Color(0xFF07060C)), startY = size.height * 0.26f))
         }
-        // A phone's width in the middle on a tablet, rather than buttons stretched across the screen. It scrolls: with
-        // large text or display size the list pushed the buttons off the bottom and new listeners couldn't go on (1.7.9.3,
-        // owner's report). When it doesn't fit, it opens scrolled to the buttons; the rest is a swipe up.
         val scroll = androidx.compose.foundation.rememberScrollState()
         LaunchedEffect(scroll.maxValue) { if (scroll.maxValue > 0 && scroll.value == 0) scroll.scrollTo(scroll.maxValue) }
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.align(Alignment.TopCenter).widthIn(max = 480.dp).fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(scroll).heightIn(min = maxHeight).padding(28.dp).testTag("welcome"),
-            verticalArrangement = Arrangement.Bottom,
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            Modifier.align(Alignment.TopCenter).widthIn(max = 480.dp).fillMaxSize().statusBarsPadding().navigationBarsPadding(),
         ) {
-            Text(tr(R.string.app_name), color = Color.White, style = MaterialTheme.typography.displayLarge)
-            Text(tr(R.string.your_music_refracted), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(28.dp))
-            // 1.8.8 (plan-tour.md D4): three lines, not six. The old six stay in strings.xml, unused, until a clean-up.
-            Feature(PrismIcons.Play, tr(R.string.welcome_line_music))
-            Feature(PrismIcons.Lyrics, tr(R.string.welcome_line_lyrics))
-            Feature(PrismIcons.Palette, tr(R.string.welcome_line_looks))
-            Spacer(Modifier.height(32.dp))
-            PrismButton(onClick = onSignIn, Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(18.dp)) {
-                Text(tr(R.string.sign_in_with_google), style = MaterialTheme.typography.titleMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(scroll).heightIn(min = maxHeight).padding(horizontal = 24.dp, vertical = 22.dp).testTag("welcome"),
+                verticalArrangement = Arrangement.Bottom,
+            ) {
+                // First-launch greeting badge
+                Row(
+                    Modifier
+                        .background(Color.White.copy(alpha = 0.11f), com.prism.music.ui.theme.AppCorners.Pill)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(PrismIcons.Spatial, null, tint = Color(0xFFC4B5FD), modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        tr(R.string.welcome_badge),
+                        color = Color.White.copy(alpha = 0.92f),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    tr(R.string.app_name),
+                    color = Color.White,
+                    style = MaterialTheme.typography.displayMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    tr(R.string.your_music_refracted),
+                    color = Color.White.copy(alpha = 0.90f),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    tr(R.string.welcome_intro_desc),
+                    color = Color.White.copy(alpha = 0.72f),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(20.dp))
+                // Glass feature highlight card (24dp outer / 12dp inner icon -> concentric!)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Color.White.copy(alpha = 0.08f), com.prism.music.ui.theme.AppCorners.LargeShape)
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    WelcomeFeatureRow(PrismIcons.Play, tr(R.string.welcome_line_music), tr(R.string.welcome_line_music_sub))
+                    WelcomeFeatureRow(PrismIcons.Translate, tr(R.string.welcome_line_ai), tr(R.string.welcome_line_ai_sub))
+                    WelcomeFeatureRow(PrismIcons.Lyrics, tr(R.string.welcome_line_lyrics), tr(R.string.welcome_line_lyrics_sub))
+                    WelcomeFeatureRow(PrismIcons.Equalizer, tr(R.string.welcome_line_haptic), tr(R.string.welcome_line_haptic_sub))
+                    WelcomeFeatureRow(PrismIcons.Palette, tr(R.string.welcome_line_looks), tr(R.string.welcome_line_looks_sub))
+                }
+                Spacer(Modifier.height(22.dp))
+                PrismButton(
+                    onClick = onSignIn,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("welcome_sign_in_button"),
+                    shape = com.prism.music.ui.theme.AppCorners.MediumShape,
+                ) {
+                    Text(
+                        tr(R.string.sign_in_with_google),
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                com.prism.music.ui.components.PrismOutlinedButton(
+                    onClick = onSkip,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("welcome_skip_button"),
+                    shape = com.prism.music.ui.theme.AppCorners.MediumShape,
+                ) {
+                    Text(
+                        tr(R.string.skip_for_now),
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleSmall,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    tr(R.string.welcome_guest_hint),
+                    color = Color.White.copy(alpha = 0.56f),
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(4.dp))
+                WelcomeRestoreButton()
             }
-            PrismTextButton(onClick = onSkip, Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                Text(tr(R.string.skip_for_now), color = Color.White.copy(alpha = 0.8f))
-            }
-            WelcomeRestoreButton()
-        }
         }
     }
 }
 
 @Composable
-private fun Feature(icon: ImageVector, text: String) {
-    Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(34.dp).background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+private fun WelcomeFeatureRow(icon: ImageVector, title: String, subtitle: String) {
+    Row(verticalAlignment = Alignment.Top) {
+        Box(
+            Modifier
+                .size(36.dp)
+                .background(Color.White.copy(alpha = 0.12f), com.prism.music.ui.theme.AppCorners.SmallShape),
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
         }
-        Spacer(Modifier.width(14.dp))
-        Text(text, color = Color.White, style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = Color.White.copy(alpha = 0.68f), style = MaterialTheme.typography.bodySmall)
+        }
     }
 }

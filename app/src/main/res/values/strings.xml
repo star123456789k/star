@@ -321,7 +321,7 @@
     <string name="your_name">Your name</string>
     <string name="home_greets_you_by_it_blend">Home greets you by it; Blend, Listen Together and other phones see it.</string>
     <string name="make_my_account">Make my account</string>
-    <string name="skip_for_now">Skip for now</string>
+    <string name="skip_for_now">Start without signing in</string>
     <string name="your_youtube_music_library">Your YouTube Music library</string>
     <string name="starting">Starting…</string>
     <string name="couldn_t_reach_youtube_music_try">Couldn\'t reach YouTube Music. Try again.</string>
@@ -1084,7 +1084,7 @@
     <string name="document_documentelement_innerhtml_length" translatable="false">document.documentElement.innerHTML.length</string>
     <string name="the_page_came_back_empty">The page came back empty</string>
     <string name="couldn_t_reach_discord">Couldn\'t reach Discord</string>
-    <string name="your_music_refracted">Your music, refracted.</string>
+    <string name="your_music_refracted">Where your music comes alive in light and feeling.</string>
     <string name="make_a_prism_account">Make a YT Music account</string>
     <string name="kept_on_this_phone_no_email">Kept on this phone. No email, no password, no server.</string>
     <string name="sign_in_with_google">Sign in with Google</string>
@@ -5831,16 +5831,26 @@
     <string name="spot_canvas_offer_title">Show Spotify\'s canvas?</string>
     <string name="spot_canvas_offer_text">YT Music can play the short looping video Spotify shows with a song, where it has one. This is unofficial and uses your Spotify sign-in. YT Music Canvas shows for every other song. You can change this later in Player, under Canvas.</string>
     <!-- 1.8.8: First steps, the new-user tour (plan-tour.md §3 B), and the welcome screen's three lines (D4) -->
-    <string name="first_steps_play">Tap a song to play it.</string>
-    <string name="first_steps_player">This is your player. Tap it.</string>
-    <string name="first_steps_lyrics">Lyrics follow the song. Tap here.</string>
-    <string name="first_steps_like">Like it, and it\'s in your Library.</string>
-    <string name="first_steps_looks">Everything can look your way.</string>
-    <string name="first_steps_closing">That\'s the start. The Guide has the rest, whenever you want it.</string>
-    <string name="first_steps_open_guide">Open the Guide</string>
-    <string name="welcome_line_music">Your YouTube Music, with no ads in the way</string>
-    <string name="welcome_line_lyrics">Lyrics that follow the song</string>
-    <string name="welcome_line_looks">Looks, sound and a player you can make yours</string>
+    <string name="first_steps_play">Tap a recommended track on Home to play your first song.</string>
+    <string name="first_steps_player">Tap the mini player at the bottom to open the full player.</string>
+    <string name="first_steps_lyrics">Open Lyrics to follow along with vocal-reactive motion.</string>
+    <string name="first_steps_like">Tap the heart to save this track to your Library.</string>
+    <string name="first_steps_looks">Open Settings to personalize themes, Liquid Glass, app name &amp; icon.</string>
+    <string name="first_steps_closing">You\'re all set! Enjoy your music — and reopen the Guide anytime for deeper tips.</string>
+    <string name="first_steps_open_guide">Open full Guide</string>
+    <string name="welcome_badge">Welcome · First visit</string>
+    <string name="welcome_intro_desc">Search and play music right away without signing in. Sign in with Google anytime to bring over your YouTube Music playlists and likes.</string>
+    <string name="welcome_guest_hint">You can sign in later anytime from Settings.</string>
+    <string name="welcome_line_music">Ad-free streaming &amp; 60 Auto Mood Effects</string>
+    <string name="welcome_line_music_sub">Rain, snow, sakura, meteors, sun glint &amp; more matched automatically to each song.</string>
+    <string name="welcome_line_ai">AI Lyrics &amp; Title Translation + Song Insights</string>
+    <string name="welcome_line_ai_sub">Translate foreign titles and lyrics naturally and explore AI song interpretations.</string>
+    <string name="welcome_line_lyrics">Dynamic Island Floating Lyrics &amp; Vocal Motion</string>
+    <string name="welcome_line_lyrics_sub">Follow live lyrics over other apps with atmospheric particles and vocal-reactive text.</string>
+    <string name="welcome_line_haptic">Subwoofer Bass Haptics &amp; Classic Visualizer</string>
+    <string name="welcome_line_haptic_sub">Feel low-end bass beats with fine sync tuning and a clean accent-colored visualizer.</string>
+    <string name="welcome_line_looks">Liquid Glass · App Name &amp; Icon Customization</string>
+    <string name="welcome_line_looks_sub">Make it yours with Liquid Glass, custom accent colors, Prism/YT Music branding &amp; icons.</string>
     <!-- 1.8.8 tour, parts C and D (plan-tour.md): What's new and the Guide. -->
     <string name="whats_new">What\'s new</string>
     <string name="back_to_whats_new">Back to what\'s new</string>
@@ -5855,7 +5865,7 @@
     <string name="guide_search_hint">Search the Guide</string>
     <string name="guide_nothing_found">Nothing in the Guide matches that.</string>
     <string name="guide_first_steps">First steps</string>
-    <string name="guide_first_steps_line">Five things, about a minute.</string>
+    <string name="guide_first_steps_line">14 friendly steps covering playback, AI, effects &amp; custom tools</string>
     <string name="guide_first_steps_again">Take First steps again</string>
     <string name="guide_show_me_how">Show me how</string>
     <string name="guide_show_me_how_line">A short tour, done for real.</string>

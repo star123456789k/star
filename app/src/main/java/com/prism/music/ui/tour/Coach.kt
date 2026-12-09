@@ -14,18 +14,28 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -125,6 +135,13 @@ class CoachStep(
     val done: (TourState) -> Boolean,
     val passOver: (TourState) -> Boolean = { false },
     val prep: (CoachActions.(TourState) -> Unit)? = null,
+    val title: String? = null,
+    val detail: String? = null,
+    val tips: List<String> = emptyList(),
+    val icon: ImageVector? = null,
+    val category: String? = null,
+    val allowNextImmediately: Boolean = false,
+    val nextLabel: String? = null,
 )
 
 /** What a step's [CoachStep.prep] can do in the app. */
@@ -276,9 +293,14 @@ fun CoachLayer(
     val hole = holeFor(target, layer, pad, margin).takeIf { life.isAtLeast(Lifecycle.State.RESUMED) }
     val holeNow by rememberUpdatedState(hole)
 
-    // Never trapped: Next after 2 s without the control, after 8 s without a touch, or at once for a screen reader.
+    // Never trapped: Next immediately for info/guided steps or after 2 s without the control / 8 s idle.
     LaunchedEffect(run, i, hole != null) {
-        if (hole == null) { if (step.anchor != null) delay(COACH_MISSING_MS); run.nextOffered = true }
+        if (step.allowNextImmediately || step.anchor == null) {
+            run.nextOffered = true
+        } else if (hole == null) {
+            delay(COACH_MISSING_MS)
+            run.nextOffered = true
+        }
     }
     LaunchedEffect(run, i, run.touches) { delay(COACH_IDLE_MS); run.nextOffered = true }
     if (screenReader) LaunchedEffect(run, i) { run.nextOffered = true }
@@ -339,22 +361,157 @@ private fun Caption(run: CoachRun, step: CoachStep, i: Int) {
     val scheme = MaterialTheme.colorScheme
     val n = run.steps.size
     val count = if (n > 1) tr(R.string.of_2, i + 1, n) else run.label
-    val shape = RoundedCornerShape(22.dp)
+    val shape = com.prism.music.ui.theme.AppCorners.LargeShape
+    val scroll = rememberScrollState()
+    LaunchedEffect(run, i) { scroll.scrollTo(0) }
     Column(
-        Modifier.fillMaxWidth().shadow(16.dp, shape).clip(shape).background(scheme.surfaceContainerHigh)
-            .padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 8.dp).testTag(COACH_CAPTION_TAG)
-            .semantics { paneTitle = step.caption },
+        Modifier.fillMaxWidth()
+            .shadow(18.dp, shape)
+            .clip(shape)
+            .background(scheme.surfaceContainerHigh)
+            .border(1.dp, scheme.outlineVariant.copy(alpha = 0.35f), shape)
+            .padding(start = 18.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)
+            .testTag(COACH_CAPTION_TAG)
+            .semantics { paneTitle = step.title ?: step.caption },
     ) {
-        if (!count.isNullOrEmpty()) Text(count, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
-        Text(
-            step.caption, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface,
-            modifier = Modifier.padding(top = 2.dp, bottom = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
-        )
-        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        if (!count.isNullOrEmpty() || !step.category.isNullOrEmpty()) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!step.category.isNullOrEmpty()) {
+                        Box(
+                            Modifier
+                                .clip(CircleShape)
+                                .background(scheme.primary.copy(alpha = 0.14f))
+                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                        ) {
+                            Text(
+                                step.category,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    if (!count.isNullOrEmpty()) {
+                        Text(count, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                    }
+                }
+            }
+            if (n > 1) {
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { (i + 1).toFloat() / n.toFloat() },
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                    color = scheme.primary,
+                    trackColor = scheme.surfaceVariant.copy(alpha = 0.7f),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+
+        Column(Modifier.fillMaxWidth().heightIn(max = 310.dp).verticalScroll(scroll)) {
+            if (step.title != null || step.icon != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (step.icon != null) {
+                        Box(
+                            Modifier
+                                .size(38.dp)
+                                .clip(com.prism.music.ui.theme.AppCorners.SmallShape)
+                                .background(scheme.primary.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(step.icon, null, tint = scheme.primary, modifier = Modifier.size(20.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    Text(
+                        step.title ?: step.caption,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+                if (step.title != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        step.caption,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurface.copy(alpha = 0.90f),
+                    )
+                }
+            } else {
+                Text(
+                    step.caption,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = scheme.onSurface,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+
+            if (!step.detail.isNullOrEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    step.detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+
+            if (step.tips.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(com.prism.music.ui.theme.AppCorners.MediumShape)
+                        .background(scheme.surfaceContainerLowest.copy(alpha = 0.65f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    step.tips.forEach { tip ->
+                        Row(verticalAlignment = Alignment.Top) {
+                            Box(
+                                Modifier
+                                    .padding(top = 7.dp)
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(scheme.primary),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                tip,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurface.copy(alpha = 0.88f),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 42.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (i > 0) PrismTextButton(onClick = run::back, modifier = Modifier.testTag(COACH_BACK_TAG)) {
                 Text(tr(R.string.back), color = scheme.onSurfaceVariant)
             } else Spacer(Modifier)
-            if (run.nextOffered) PrismButton(onClick = run::next, modifier = Modifier.testTag(COACH_NEXT_TAG)) { Text(tr(R.string.widget_next)) }
+            if (run.nextOffered) {
+                val isLast = i == n - 1
+                val btnText = step.nextLabel ?: if (isLast) tr(R.string.done) else tr(R.string.widget_next)
+                PrismButton(
+                    onClick = run::next,
+                    modifier = Modifier.testTag(COACH_NEXT_TAG),
+                    shape = com.prism.music.ui.theme.AppCorners.Pill,
+                ) { Text(btnText) }
+            }
         }
     }
 }

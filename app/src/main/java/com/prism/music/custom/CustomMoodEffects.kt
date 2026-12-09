@@ -98,7 +98,26 @@ enum class MoodEffectTheme(
     WATER_RIPPLE("호수·물결", "🪷", "호수, 연못, 잔물결, 반영, 연꽃, 湖, 波紋, ripple, lake", 0xFF14B8A6.toInt(), 0xFFBAE6FD.toInt()),
     UNDERWATER("심해·아쿠아리움", "🪼", "수족관, 아쿠아리움, 해파리, 물고기, 深海, クラゲ, aquarium, jellyfish", 0xFF0284C7.toInt(), 0xFF38BDF8.toInt()),
     SUNFLOWER("해바라기·들꽃", "🌻", "해바라기, 민들레, 들꽃, 꽃밭, 햇살, ひまわり, 花畑, sunflower", 0xFFFACC15.toInt(), 0xFF84CC16.toInt()),
-    SNOWY_NIGHT("눈 오는 밤·성탄", "🎄", "크리스마스, 성탄절, 캐롤, 트리, 산타, 종소리, 聖夜, イブ, christmas", 0xFFF59E0B.toInt(), 0xFFEF4444.toInt());
+    SNOWY_NIGHT("눈 오는 밤·성탄", "🎄", "크리스마스, 성탄절, 캐롤, 트리, 산타, 종소리, 聖夜, イブ, christmas", 0xFFF59E0B.toInt(), 0xFFEF4444.toInt()),
+    // 신규 18종 분위기 테마 (총 60종)
+    METEOR_SHOWER("유성우", "☄️", "유성우, 별똥별, 유성, 소원빌기, 流星群, 流れ星, meteor, shooting star", 0xFF60A5FA.toInt(), 0xFFF8FAFC.toInt()),
+    BLIZZARD("눈보라", "🌬️", "눈보라, 폭설, 설원, 혹한, 吹雪, 銀世界, blizzard, snowstorm", 0xFFBAE6FD.toInt(), 0xFFF0F9FF.toInt()),
+    MIST_FOG("새벽 안개", "🌫️", "안개, 물안개, 새벽안개, 흐린날, 霧, 朝霧, mist, fog, haze", 0xFFCBD5E1.toInt(), 0xFF94A3B8.toInt()),
+    CANDLELIGHT("촛불·온기", "🕯️", "촛불, 벽난로, 온기, 촛농, 따스함, ろうそく, 暖炉, candle, fireplace", 0xFFF59E0B.toInt(), 0xFFFDE68A.toInt()),
+    DANDELION("민들레 홀씨", "🌼", "민들레, 홀씨, 솜털, 바람결, たんぽぽ, 綿毛, dandelion, seeds", 0xFFFEFCE8.toInt(), 0xFFFDE047.toInt()),
+    CITY_RAIN("도시의 빗속", "☔", "밤비, 빗길, 네온비, 가로등 비, 雨の街, 夜雨, city rain, rainy night", 0xFF22D3EE.toInt(), 0xFFF472B6.toInt()),
+    SUN_GLINT("윤슬·물빛", "💎", "윤슬, 물빛, 반짝이는 물결, 햇살 파도, きらめき, 水面, sun glint, shimmer", 0xFF38BDF8.toInt(), 0xFFFEF9C3.toInt()),
+    COSMIC_DUST("은하수·성단", "✨", "은하수, 성운, 성간, 별먼지, 天の川, 星屑, milky way, stardust", 0xFFA78BFA.toInt(), 0xFFF9A8D4.toInt()),
+    CRYSTAL_PRISM("크리스탈 프리즘", "🔮", "크리스탈, 수정, 유리구슬, 굴절, 結晶, ガラス, crystal, prism glass", 0xFFE0F2FE.toInt(), 0xFFC4B5FD.toInt()),
+    GOLDEN_HOUR("골든아워", "🌇", "골든아워, 오후 햇살, 창가 햇빛, 주황빛, 夕日, 木漏れ日, golden hour, sunlight", 0xFFFBBF24.toInt(), 0xFFFB923C.toInt()),
+    PAPER_PLANE("종이비행기", "✈️", "종이비행기, 여행, 떠나자, 비행기, 紙飛行機, 旅立ち, paper plane, journey", 0xFF60A5FA.toInt(), 0xFFF8FAFC.toInt()),
+    VINYL_LOUNGE("바이닐 라운지", "💿", "바이닐, LP, 턴테이블, 레코드, 어쿠스틱, レコード, 蓄音機, vinyl, turntable", 0xFFD97706.toInt(), 0xFFFCD34D.toInt()),
+    THUNDER_CLOUD("먹구름", "⛈️", "먹구름, 흐린 하늘, 소나기 전, 우울한 구름, 暗雲, 曇り空, dark clouds, overcast", 0xFF64748B.toInt(), 0xFFA5B4FC.toInt()),
+    WISTERIA("등나무 꽃비", "🪻", "등나무, 라벤더, 보라꽃, 제비꽃, 藤の花, ラベンダー, wisteria, lavender", 0xFFC084FC.toInt(), 0xFFE9D5FF.toInt()),
+    BAMBOO_WIND("대나무 숲", "🎋", "대나무, 댓잎, 산들바람, 정원, 竹林, そよ風, bamboo, breeze", 0xFF34D399.toInt(), 0xFF6EE7B7.toInt()),
+    FIRE_SPARKS("불꽃 스파크", "⚡", "스파크, 불티, 전율, 폭발, 질주, 火花, 閃光, sparks, ignite, electric", 0xFFFB923C.toInt(), 0xFFFEF08A.toInt()),
+    PASTEL_CLOUDS("파스텔 구름", "🫧", "솜사탕, 파스텔, 분홍구름, 포근한, 綿あめ, パステル, pastel, cotton candy", 0xFFF9A8D4.toInt(), 0xFF93C5FD.toInt()),
+    MIDNIGHT_OCEAN("달빛 밤바다", "🌙", "밤바다, 새벽바다, 달빛 파도, 고요한 바다, 夜の海, 月の海, midnight sea, dark ocean", 0xFF3B82F6.toInt(), 0xFFCBD5E1.toInt());
 
     companion object {
         fun fromKey(raw: String?): MoodEffectTheme? {
@@ -129,11 +148,11 @@ data class MoodCollectionEntry(
 )
 
 /**
- * AI 가사 분석 + 다국어 키워드 추출 기반 42종 곡 분위기 자동 매칭 이펙트 엔진.
+ * AI 가사 분석 + 다국어 키워드·후렴 가중·감성 분류 기반 60종 곡 분위기 자동 매칭 이펙트 엔진.
  */
 object CustomMoodEffects {
     const val CACHE_DIR_NAME = "ai_mood_effect_cache"
-    private const val CACHE_VERSION = "v3"
+    private const val CACHE_VERSION = "v4"
     private const val RESOLVED_INDEX_FILE = "resolved_moods.json"
 
     /** 재생 화면 분위기 이펙트가 현재 실제로 보이고 있는지(0f..1f) — 베이스 모드 흰 빛 대체용. */
@@ -185,6 +204,7 @@ object CustomMoodEffects {
         val theme: MoodEffectTheme,
         val strongWords: List<String>,
         val normalWords: List<String>,
+        val specificityBonus: Int = 0,
     )
 
     private val KEYWORD_RULES = listOf(
@@ -397,6 +417,115 @@ object CustomMoodEffects {
             MoodEffectTheme.DREAM,
             strongWords = listOf("몽환", "백일몽", "꿈결", "꿈속", "유영", "幻想", "夢の中", "daydream", "floating"),
             normalWords = listOf("꿈", "환상", "날개", "하늘을 날", "천사", "夢", "翼", "dream", "fantasy", "angel"),
+        ),
+        // 신규 18종 분위기 테마 키워드 규칙 (구체적 이미지에 specificityBonus 부여)
+        KeywordRule(
+            MoodEffectTheme.METEOR_SHOWER,
+            strongWords = listOf("유성우", "별똥별", "유성", "떨어지는 별", "流星群", "流れ星", "meteor", "shooting star", "falling star"),
+            normalWords = listOf("소원을 빌", "별이 떨어", "별이 쏟아", "밤하늘을 가르", "願い事", "comet", "wish upon"),
+            specificityBonus = 2,
+        ),
+        KeywordRule(
+            MoodEffectTheme.BLIZZARD,
+            strongWords = listOf("눈보라", "폭설", "설원", "혹한", "눈폭풍", "吹雪", "大雪", "blizzard", "snowstorm", "whiteout"),
+            normalWords = listOf("얼어붙", "매서운 바람", "눈이 몰아", "凍える", "frozen wind", "freezing snow"),
+            specificityBonus = 2,
+        ),
+        KeywordRule(
+            MoodEffectTheme.MIST_FOG,
+            strongWords = listOf("물안개", "새벽안개", "안개 속", "안개가 낀", "짙은 안개", "朝霧", "濃霧", "mist", "foggy", "haze"),
+            normalWords = listOf("안개", "뿌연", "희미한", "흐릿한", "霧", "霞", "fog", "blurry", "veil"),
+            specificityBonus = 1,
+        ),
+        KeywordRule(
+            MoodEffectTheme.CANDLELIGHT,
+            strongWords = listOf("촛불", "벽난로", "촛농", "양초", "장작불", "ろうそく", "キャンドル", "暖炉", "candlelight", "fireplace"),
+            normalWords = listOf("온기", "따스한 빛", "작은 불빛", "포근한 밤", "灯火", "candle", "hearth", "warm glow"),
+            specificityBonus = 2,
+        ),
+        KeywordRule(
+            MoodEffectTheme.DANDELION,
+            strongWords = listOf("민들레", "홀씨", "민들레 홀씨", "たんぽぽ", "綿毛", "dandelion", "dandelion seeds"),
+            normalWords = listOf("솜털", "바람에 날려", "흩날려 가", "피어나는 들꽃", "ふわり", "fluff", "drifting seed"),
+            specificityBonus = 2,
+        ),
+        KeywordRule(
+            MoodEffectTheme.CITY_RAIN,
+            strongWords = listOf("밤비", "빗길", "네온 비", "비 오는 밤거리", "젖은 아스팔트", "雨の街", "夜雨", "city rain", "rainy night", "wet street"),
+            normalWords = listOf("가로등 아래 비", "우산 속 거리", "창밖 빗물", "네온사인 비", "ネオンと雨", "rainy city", "puddle"),
+            specificityBonus = 2,
+        ),
+        KeywordRule(
+            MoodEffectTheme.SUN_GLINT,
+            strongWords = listOf("윤슬", "물빛", "반짝이는 물결", "수면 위 햇살", "水面", "きらめき", "sun glint", "water shimmer", "sparkling water"),
+            normalWords = listOf("빛나는 바다", "햇살이 부서", "잔잔히 빛나", "波光", "glittering sea", "sunlit waves"),
+            specificityBonus = 2,
+        ),
+        KeywordRule(
+            MoodEffectTheme.COSMIC_DUST,
+            strongWords = listOf("은하수", "성간", "별먼지", "은하", "성단", "天の川", "星屑", "銀河", "milky way", "stardust", "nebula"),
+            normalWords = listOf("수억 개의 별", "별빛이 쏟아", "우주의 먼지", "星々", "galaxy", "constellation", "starlight"),
+            specificityBonus = 2,
+        ),
+        KeywordRule(
+            MoodEffectTheme.CRYSTAL_PRISM,
+            strongWords = listOf("크리스탈", "유리구슬", "수정", "프리즘 빛", "유리조각", "クリスタル", "結晶", "ガラス玉", "crystal", "prism", "glass shard"),
+            normalWords = listOf("투명한 빛", "굴절", "반짝이는 유리", "透明", "refract", "shimmering glass", "diamond light"),
+            specificityBonus = 2,
+        ),
+        KeywordRule(
+            MoodEffectTheme.GOLDEN_HOUR,
+            strongWords = listOf("골든아워", "오후 햇살", "창가 햇빛", "황금빛 노을", "golden hour", "afternoon sun", "amber light"),
+            normalWords = listOf("따스한 햇살", "주황빛 하늘", "늦은 오후", "긴 그림자", "夕陽", "日差し", "warm sunlight", "sunbeam"),
+            specificityBonus = 1,
+        ),
+        KeywordRule(
+            MoodEffectTheme.PAPER_PLANE,
+            strongWords = listOf("종이비행기", "비행기 표", "여행을 떠나", "紙飛行機", "paper plane", "paper airplane"),
+            normalWords = listOf("떠나자", "여행", "공항", "하늘을 날아", "멀리 날아", "旅立ち", "飛行機", "journey", "take flight", "wanderlust"),
+            specificityBonus = 2,
+        ),
+        KeywordRule(
+            MoodEffectTheme.VINYL_LOUNGE,
+            strongWords = listOf("바이닐", "턴테이블", "LP판", "레코드판", "축음기", "レコード", "ターンテーブル", "vinyl", "turntable", "gramophone"),
+            normalWords = listOf("LP", "레코드", "어쿠스틱", "재즈 라운지", "지지직", "바늘이 돌", "analog", "lofi", "lo-fi", "cassette"),
+            specificityBonus = 2,
+        ),
+        KeywordRule(
+            MoodEffectTheme.THUNDER_CLOUD,
+            strongWords = listOf("먹구름", "비구름", "소나기 전", "어두운 구름", "暗雲", "雨雲", "thundercloud", "dark clouds", "overcast"),
+            normalWords = listOf("흐린 하늘", "잿빛 하늘", "우중충", "먹먹한 하늘", "曇り空", "heavy sky", "grey clouds", "gloomy"),
+            specificityBonus = 1,
+        ),
+        KeywordRule(
+            MoodEffectTheme.WISTERIA,
+            strongWords = listOf("등나무", "라벤더", "보라꽃", "제비꽃", "라일락", "藤の花", "ラベンダー", "ライラック", "wisteria", "lavender", "lilac"),
+            normalWords = listOf("보랏빛 꽃", "연보라", "꽃향기", "紫の花", "violet petals", "purple bloom"),
+            specificityBonus = 2,
+        ),
+        KeywordRule(
+            MoodEffectTheme.BAMBOO_WIND,
+            strongWords = listOf("대나무", "댓잎", "대숲", "산들바람", "竹林", "笹の葉", "bamboo", "bamboo forest"),
+            normalWords = listOf("청량한 바람", "초록 바람", "풀잎 소리", "솔바람", "そよ風", "青葉", "gentle breeze", "rustling leaves"),
+            specificityBonus = 2,
+        ),
+        KeywordRule(
+            MoodEffectTheme.FIRE_SPARKS,
+            strongWords = listOf("스파크", "불티", "불꽃이 튀", "전율", "폭발해", "火花", "閃光", "sparks", "ignite", "wildfire", "electric shock"),
+            normalWords = listOf("질주", "터져버려", "심장이 터", "아드레날린", "번쩍", "燃え上がれ", "overdrive", "adrenaline", "explosion", "voltage"),
+            specificityBonus = 1,
+        ),
+        KeywordRule(
+            MoodEffectTheme.PASTEL_CLOUDS,
+            strongWords = listOf("솜사탕", "파스텔", "분홍 구름", "마시멜로", "綿あめ", "パステル", "cotton candy", "pastel clouds", "marshmallow"),
+            normalWords = listOf("포근한 구름", "달콤한 하늘", "핑크빛 하늘", "몽실몽실", "ふわふわ", "fluffy clouds", "sweet sky", "soft pink"),
+            specificityBonus = 2,
+        ),
+        KeywordRule(
+            MoodEffectTheme.MIDNIGHT_OCEAN,
+            strongWords = listOf("밤바다", "새벽바다", "달빛 바다", "검은 바다", "夜の海", "月の海", "midnight ocean", "midnight sea", "dark ocean"),
+            normalWords = listOf("고요한 파도", "어두운 수평선", "밤의 파도", "밤 해변", "夜の波", "moonlit sea", "night waves"),
+            specificityBonus = 2,
         ),
     )
 
@@ -828,6 +957,150 @@ object CustomMoodEffects {
         return count
     }
 
+    /** 한국어 짧은 형태소 오탐 방지(예: '비밀'→'비', '이별'→'별', '눈물'→'눈') */
+    private val KOREAN_FALSE_POSITIVES: Map<String, List<String>> = mapOf(
+        "비" to listOf("비밀", "비교", "준비", "신비", "소비", "경비", "낭비", "비율", "비슷", "비웃", "비명", "비행", "비추", "비춰", "비켜"),
+        "눈" to listOf("눈물", "눈빛", "눈동자", "눈감", "눈을 감", "눈을 떠", "눈앞", "눈치", "눈길", "눈시울", "두 눈"),
+        "별" to listOf("이별", "특별", "구별", "작별", "별거", "별로", "별일"),
+        "봄" to listOf("돌아봄", "바라봄", "올려봄", "내려봄"),
+    )
+
+    private fun countSafeOccurrences(haystack: String, needle: String, maxCount: Int): Int {
+        if (haystack.isEmpty() || needle.isEmpty()) return 0
+        val asciiWord = isAsciiWordKeyword(needle)
+        val fpList = KOREAN_FALSE_POSITIVES[needle]
+        var count = 0
+        var idx = 0
+        while (count < maxCount) {
+            val found = haystack.indexOf(needle, idx)
+            if (found < 0) break
+            val end = found + needle.length
+            val boundaryOk = !asciiWord || (!isAsciiLetterAt(haystack, found - 1) && !isAsciiLetterAt(haystack, end))
+            val notFalsePositive = fpList == null || fpList.none { fp ->
+                val startCheck = (found - fp.length).coerceAtLeast(0)
+                val endCheck = (end + fp.length).coerceAtMost(haystack.length)
+                val window = haystack.substring(startCheck, endCheck)
+                val fpIdx = window.indexOf(fp)
+                fpIdx >= 0 && (startCheck + fpIdx) <= found && (startCheck + fpIdx + fp.length) >= end
+            }
+            if (boundaryOk && notFalsePositive) {
+                count++
+                idx = end
+            } else {
+                idx = found + 1
+            }
+        }
+        return count
+    }
+
+    /**
+     * 직설적 자연/사물 키워드가 없는 가사 곡을 위한 2단계 감성·에너지 시맨틱 분류기.
+     * 가사가 있는 곡이라면 곡의 정서(따스함·그리움·에너지·몽환·청량·레트로·고독·찬란함)에 꼭 맞는 테마를 선택한다.
+     */
+    private fun inferSemanticMoodFallback(
+        titleBlock: String,
+        aiBlock: String,
+        lyricsBlock: String,
+    ): MoodMatchResult? {
+        val allText = "$titleBlock $aiBlock $lyricsBlock"
+        if (allText.trim().length < 18) return null
+
+        data class SentimentBucket(
+            val theme: MoodEffectTheme,
+            val label: String,
+            val cues: List<String>,
+        )
+
+        val buckets = listOf(
+            SentimentBucket(
+                MoodEffectTheme.FIRE_SPARKS,
+                "강렬한 에너지",
+                listOf("fight", "run", "faster", "wild", "power", "crazy", "boom", "burn", "loud", "higher", "미쳐", "달려", "터져", "뜨거워", "강렬", "멈추지", "질주", "소리쳐", "燃え", "走れ"),
+            ),
+            SentimentBucket(
+                MoodEffectTheme.CITY_RAIN,
+                "쓸쓸한 밤 감성",
+                listOf("alone", "cry", "sorry", "hurt", "empty", "cold", "pain", "gone", "leave", "forget", "아파", "미안", "지워", "차가운", "혼자", "공허", "슬퍼", "울어", "切ない", "痛い"),
+            ),
+            SentimentBucket(
+                MoodEffectTheme.CANDLELIGHT,
+                "따스한 위로",
+                listOf("warm", "hold", "stay", "home", "hug", "gentle", "soft", "safe", "beside", "always", "따뜻", "안아", "곁에", "위로", "포근", "지켜줄", "괜찮아", "머물러", "優しい", "そばに"),
+            ),
+            SentimentBucket(
+                MoodEffectTheme.GOLDEN_HOUR,
+                "설레는 빛",
+                listOf("smile", "laugh", "happy", "bright", "shine", "beautiful", "today", "together", "hand", "웃어", "행복", "빛나", "아름다", "함께", "손을 잡", "눈부셔", "설레", "笑顔", "幸せ"),
+            ),
+            SentimentBucket(
+                MoodEffectTheme.COSMIC_DUST,
+                "몽환적 울림",
+                listOf("forever", "eternal", "infinity", "fade", "echo", "silence", "slow", "deep", "wonder", "영원", "아득", "깊은", "고요", "울려", "스며", "시간을 멈", "永遠", "響く"),
+            ),
+            SentimentBucket(
+                MoodEffectTheme.VINYL_LOUNGE,
+                "아날로그 여운",
+                listOf("memory", "yesterday", "old", "time", "story", "letter", "song", "melody", "guitar", "기억", "어제", "시간", "편지", "노래", "멜로디", "계절", "그때", "記憶", "季節"),
+            ),
+            SentimentBucket(
+                MoodEffectTheme.PAPER_PLANE,
+                "자유로운 비행",
+                listOf("free", "fly", "road", "way", "tomorrow", "new", "world", "far", "step", "자유", "내일", "세상", "멀리", "발걸음", "길 위", "새로운", "향해", "明日", "世界"),
+            ),
+            SentimentBucket(
+                MoodEffectTheme.PASTEL_CLOUDS,
+                "포근한 설렘",
+                listOf("sweet", "cute", "pink", "candy", "sugar", "heart", "crush", "kiss", "달콤", "두근", "부드러", "향기", "좋아해", "설레는", "甘い", "ときめき"),
+            ),
+            SentimentBucket(
+                MoodEffectTheme.MIDNIGHT_OCEAN,
+                "깊은 밤의 여운",
+                listOf("night", "midnight", "dark", "shadow", "secret", "breathe", "sleep", "quiet", "밤", "새벽", "어둠", "그림자", "숨결", "고요한", "잠들", "夜", "静か"),
+            ),
+            SentimentBucket(
+                MoodEffectTheme.CRYSTAL_PRISM,
+                "투명한 울림",
+                listOf("clear", "pure", "glass", "mirror", "light", "voice", "true", "miracle", "투명", "거울", "목소리", "기적", "순수", "반짝", "奇跡", "光"),
+            ),
+        )
+
+        var bestBucket: SentimentBucket? = null
+        var bestHits = 0
+        for (b in buckets) {
+            var hits = 0
+            for (cue in b.cues) {
+                val c = countSafeOccurrences(allText, cue, 4)
+                if (c > 0) hits += c
+            }
+            if (hits > bestHits) {
+                bestHits = hits
+                bestBucket = b
+            }
+        }
+        val chosen = bestBucket?.takeIf { bestHits >= 2 } ?: run {
+            // 최소 단서조차 적은 짧은 가사라도 결정론적·부드러운 감성 테마 매핑
+            val fallbackPool = arrayOf(
+                MoodEffectTheme.CRYSTAL_PRISM,
+                MoodEffectTheme.GOLDEN_HOUR,
+                MoodEffectTheme.COSMIC_DUST,
+                MoodEffectTheme.CANDLELIGHT,
+                MoodEffectTheme.SUN_GLINT,
+                MoodEffectTheme.PASTEL_CLOUDS,
+            )
+            val idx = ((titleBlock.hashCode() and 0x7FFFFFFF) % fallbackPool.size)
+            return MoodMatchResult(
+                theme = fallbackPool[idx],
+                keyword = fallbackPool[idx].label,
+                source = "감성 분위기 추론",
+            )
+        }
+        return MoodMatchResult(
+            theme = chosen.theme,
+            keyword = chosen.label,
+            source = "가사 감성 분석",
+        )
+    }
+
     fun matchByKeywords(
         context: Context,
         song: Song,
@@ -835,83 +1108,125 @@ object CustomMoodEffects {
         translatedTitle: String? = null,
         translatedLyrics: List<String>? = null,
     ): MoodMatchResult? {
-        val titleBlock = listOfNotNull(song.title, translatedTitle).joinToString(" ").lowercase()
+        val rawTitle = song.title.lowercase()
+        val transTitle = translatedTitle.orEmpty().lowercase()
         val cachedAi = runCatching { AiSongAnalyzer.getCached(context, song.id, lyricsLines) }.getOrNull()
         val aiKeywordsBlock = buildString {
             cachedAi?.moodKeywords?.forEach { append(' ').append(it) }
             cachedAi?.oneLineSummary?.let { append(' ').append(it) }
             cachedAi?.narrativeFrame?.setting?.let { append(' ').append(it) }
         }.lowercase()
-        val lyricsBlock = (cleanLyricTexts(lyricsLines).take(120) + translatedLyrics.orEmpty().take(120))
-            .joinToString("\n")
-            .lowercase()
 
-        if (titleBlock.isBlank() && aiKeywordsBlock.isBlank() && lyricsBlock.isBlank()) return null
+        val rawLines = cleanLyricTexts(lyricsLines).take(140)
+        val allLyricLines = (rawLines + translatedLyrics.orEmpty().take(140)).map { it.lowercase() }
+        val lyricsBlock = allLyricLines.joinToString("\n")
+
+        if (rawTitle.isBlank() && transTitle.isBlank() && aiKeywordsBlock.isBlank() && lyricsBlock.isBlank()) return null
+
+        // 후렴구(2회 이상 반복되는 가사 줄) + 도입/엔딩 핵심 줄 추출
+        val lineFreq = HashMap<String, Int>()
+        for (line in allLyricLines) {
+            val norm = line.trim()
+            if (norm.length >= 6) lineFreq[norm] = (lineFreq[norm] ?: 0) + 1
+        }
+        val chorusBlock = lineFreq.entries
+            .filter { it.value >= 2 }
+            .joinToString("\n") { it.key }
+        val framingBlock = if (allLyricLines.size >= 8) {
+            (allLyricLines.take(4) + allLyricLines.takeLast(4)).joinToString("\n")
+        } else ""
 
         var bestTheme: MoodEffectTheme? = null
-        var bestScore = 0
+        var bestScore = 0f
         var bestKeyword = ""
         var bestFromAi = false
 
         for (rule in KEYWORD_RULES) {
-            var score = 0
+            var score = 0f
             var matchedKw = ""
             var hitInAi = false
 
             for (w in rule.strongWords) {
                 val wl = w.lowercase()
-                if (containsKeyword(titleBlock, wl)) {
-                    score += 8
+                if (countSafeOccurrences(rawTitle, wl, 1) > 0) {
+                    score += 10f
                     if (matchedKw.isEmpty()) matchedKw = w.trim()
                 }
-                if (aiKeywordsBlock.isNotEmpty() && containsKeyword(aiKeywordsBlock, wl)) {
-                    score += 7
+                if (transTitle.isNotEmpty() && countSafeOccurrences(transTitle, wl, 1) > 0) {
+                    score += 9f
+                    if (matchedKw.isEmpty()) matchedKw = w.trim()
+                }
+                if (aiKeywordsBlock.isNotEmpty() && countSafeOccurrences(aiKeywordsBlock, wl, 1) > 0) {
+                    score += 8f
                     hitInAi = true
                     if (matchedKw.isEmpty()) matchedKw = w.trim()
                 }
                 if (lyricsBlock.isNotEmpty()) {
-                    val count = countKeywordOccurrences(lyricsBlock, wl).coerceAtMost(4)
+                    val count = countSafeOccurrences(lyricsBlock, wl, 5)
                     if (count > 0) {
-                        score += 4 * count
+                        score += 4.2f * count
+                        if (chorusBlock.isNotEmpty() && countSafeOccurrences(chorusBlock, wl, 2) > 0) {
+                            score += 4.5f // 후렴구 핵심 이미지 가산
+                        }
+                        if (framingBlock.isNotEmpty() && countSafeOccurrences(framingBlock, wl, 1) > 0) {
+                            score += 1.5f // 도입/엔딩 가산
+                        }
                         if (matchedKw.isEmpty()) matchedKw = w.trim()
                     }
                 }
             }
             for (w in rule.normalWords) {
                 val wl = w.lowercase()
-                if (containsKeyword(titleBlock, wl)) {
-                    score += 4
+                if (countSafeOccurrences(rawTitle, wl, 1) > 0) {
+                    score += 5f
                     if (matchedKw.isEmpty()) matchedKw = w.trim()
                 }
-                if (aiKeywordsBlock.isNotEmpty() && containsKeyword(aiKeywordsBlock, wl)) {
-                    score += 4
+                if (transTitle.isNotEmpty() && countSafeOccurrences(transTitle, wl, 1) > 0) {
+                    score += 4.5f
+                    if (matchedKw.isEmpty()) matchedKw = w.trim()
+                }
+                if (aiKeywordsBlock.isNotEmpty() && countSafeOccurrences(aiKeywordsBlock, wl, 1) > 0) {
+                    score += 4.2f
                     hitInAi = true
                     if (matchedKw.isEmpty()) matchedKw = w.trim()
                 }
                 if (lyricsBlock.isNotEmpty()) {
-                    val count = countKeywordOccurrences(lyricsBlock, wl).coerceAtMost(5)
+                    val count = countSafeOccurrences(lyricsBlock, wl, 5)
                     if (count > 0) {
-                        score += 2 * count
+                        score += 2.0f * count
+                        if (chorusBlock.isNotEmpty() && countSafeOccurrences(chorusBlock, wl, 2) > 0) {
+                            score += 2.2f
+                        }
                         if (matchedKw.isEmpty()) matchedKw = w.trim()
                     }
                 }
             }
 
-            if (score > bestScore && score >= 4) {
-                bestScore = score
-                bestTheme = rule.theme
-                bestKeyword = matchedKw.ifBlank { rule.theme.label }
-                bestFromAi = hitInAi
+            if (score >= 4.0f) {
+                val adjustedScore = score + rule.specificityBonus * 0.85f
+                if (adjustedScore > bestScore) {
+                    bestScore = adjustedScore
+                    bestTheme = rule.theme
+                    bestKeyword = matchedKw.ifBlank { rule.theme.label }
+                    bestFromAi = hitInAi
+                }
             }
         }
 
-        val chosen = bestTheme ?: return null
-        val src = if (bestFromAi) "AI · 가사 키워드" else "가사 · 제목 키워드"
-        return MoodMatchResult(
-            theme = chosen,
-            keyword = bestKeyword,
-            source = src,
-        )
+        val chosen = bestTheme
+        if (chosen != null) {
+            val src = if (bestFromAi) "AI · 가사 키워드" else "가사 · 제목 키워드"
+            return MoodMatchResult(
+                theme = chosen,
+                keyword = bestKeyword,
+                source = src,
+            )
+        }
+        // 가사가 있는 곡인데 직설적 자연 키워드가 없는 경우 2단계 감성 시맨틱 분류로 매칭
+        if (rawLines.isNotEmpty()) {
+            return inferSemanticMoodFallback("$rawTitle $transTitle", aiKeywordsBlock, lyricsBlock)
+        }
+        return null
     }
 
     suspend fun classifyWithAiIfAvailable(
@@ -948,9 +1263,10 @@ object CustomMoodEffects {
                 }
             }
 
-            val allowedKeys = MoodEffectTheme.entries.joinToString(", ") { it.name }
-            val systemPrompt = """You classify a song's dominant visual atmosphere from its title and lyrics into ONE theme key.
-Allowed theme keys (choose exactly one):
+            val allowedKeys = MoodEffectTheme.entries.joinToString(", ") { "${it.name}(${it.label})" }
+            val systemPrompt = """You are an art director classifying a song's dominant visual & emotional atmosphere from its title, artist, and lyrics into ONE visual theme key.
+Prefer vivid, poetic, and specific themes over generic ones whenever the song's imagery or mood fits.
+Allowed theme keys (choose exactly ONE key name before parentheses):
 $allowedKeys
 
 Return pure JSON only:
@@ -1012,17 +1328,26 @@ internal fun moodHash01(seed: Int): Float {
 }
 
 private fun createMoodParticles(): Array<MoodParticle> = Array(MOOD_PARTICLE_COUNT) { i ->
+    // 3단계 피사계 심도 분포: 원경(30%), 중경(45%), 근경 히어로(25%)
+    val tierRoll = moodHash01(i * 5381 + 97)
+    val depth = when {
+        tierRoll < 0.30f -> 0.28f + (tierRoll / 0.30f) * 0.20f
+        tierRoll < 0.75f -> 0.50f + ((tierRoll - 0.30f) / 0.45f) * 0.28f
+        else -> 0.80f + ((tierRoll - 0.75f) / 0.25f) * 0.24f
+    }
     MoodParticle(
         x = moodHash01(i * 1973 + 17),
         y = moodHash01(i * 9277 + 313),
         vx = (moodHash01(i * 3571 + 79) - 0.5f) * 0.055f,
         vy = 0.72f + moodHash01(i * 6131 + 149) * 0.58f,
-        size = 0.65f + moodHash01(i * 4219 + 211) * 0.95f,
+        size = 0.62f + moodHash01(i * 4219 + 211) * 1.02f,
         phase = moodHash01(i * 7919 + 53) * 6.2831853f,
-        depth = 0.38f + moodHash01(i * 5381 + 97) * 0.62f,
+        depth = depth,
         rotDeg = moodHash01(i * 2687 + 41) * 360f,
-        rotSpeed = (moodHash01(i * 8111 + 173) - 0.5f) * 110f,
+        rotSpeed = (moodHash01(i * 8111 + 173) - 0.5f) * 115f,
         colorSlot = (moodHash01(i * 1301 + 29) * 4f).toInt().coerceIn(0, 3),
+        flutterPhase = moodHash01(i * 4999 + 19) * 6.2831853f,
+        flutterRate = 1.6f + moodHash01(i * 6421 + 83) * 2.6f,
     )
 }
 
@@ -1037,7 +1362,7 @@ internal class MoodAnimState {
 }
 
 /**
- * 재생 화면 배경 위로 42종 곡 분위기 이펙트(가사 없는 곡은 앱 강조 색상 이펙트)를 출력하고,
+ * 재생 화면 배경 위로 60종 곡 분위기 이펙트(가사 없는 곡은 앱 강조 색상 이펙트)를 출력하고,
  * 베이스 모드 활성 시 흰색 다가오는 빛을 대체해 테마별 전용 3D 워프 이펙트를 그리는 컴포저블.
  */
 @Composable

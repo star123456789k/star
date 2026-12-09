@@ -280,7 +280,7 @@ object PlaylistAiPreprocessManager {
 
                     if (!isActive) break
 
-                    // 5. 42종 곡 분위기 자동 이펙트 AI 분류 (가사가 실제로 있는 곡만; 이미 캐시된 곡도 모음 인덱스에 등록)
+                    // 5. 60종 곡 분위기 자동 이펙트 AI 분류 (가사가 실제로 있는 곡만; 이미 캐시된 곡도 모음 인덱스에 등록)
                     if (options.classifyMoodEffect && !song.isEpisode && lyrics != null && CustomMoodEffects.hasActualLyrics(lyrics.lines)) {
                         val existingMood = CustomMoodEffects.getCachedAiMatch(appCtx, song.id)
                         if (existingMood != null) {
@@ -288,7 +288,7 @@ object PlaylistAiPreprocessManager {
                         } else if (hasAiKey) {
                             _state.value = _state.value.copy(
                                 currentSongTitle = shown.title,
-                                currentStep = "곡 분위기 이펙트(42종) AI 분석 중...",
+                                currentStep = "곡 분위기 이펙트(60종) AI 분석 중...",
                             )
                             val moodRes = runCatching {
                                 CustomMoodEffects.classifyWithAiIfAvailable(appCtx, container.http, song, lyrics.lines)
@@ -438,9 +438,9 @@ fun PlaylistPreprocessSheet(
                 ) { options = options.copy(fetchAndTranslateLyrics = it) }
 
                 PreprocessOptionCheckRow(
-                    title = "42종 곡 분위기 자동 이펙트 (AI 분석)",
+                    title = "60종 곡 분위기 자동 이펙트 (AI 분석)",
                     subtitle = if (aiConfigured) {
-                        "가사를 분석해 42종 전용 배경·아일랜드 이펙트(v3 캐시)를 미리 매칭합니다."
+                        "가사를 분석해 60종 전용 배경·아일랜드 이펙트(v4 캐시)를 미리 매칭합니다."
                     } else {
                         "AI API 키가 설정되지 않아 설정 후 사용 가능합니다."
                     },

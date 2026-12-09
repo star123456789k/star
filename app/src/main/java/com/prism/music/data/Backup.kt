@@ -24,7 +24,7 @@ enum class BackupPart(val label: String, val detail: String) {
     SETTINGS(tr(R.string.settings_looks), tr(R.string.everything_you_ve_set_your_looks)),
     CUSTOM(
         "커스텀 기능 및 AI 캐시",
-        "정렬 아티스트명, 곡명·가사 번역·AI 종합 해석·댓글 요약, 좋아요·재생수·42종 곡 분위기 이펙트(분위기별 모음 포함) 캐시, 전역 햅틱·싱크, 재생바 인기도·하이라이트, 다이나믹 아일랜드 링·리퀴드 글래스·아이콘 등 커스텀 설정",
+        "정렬 아티스트명, 곡명·가사 번역·AI 종합 해석·댓글 요약, 좋아요·재생수·60종 곡 분위기 이펙트(분위기별 모음 포함) 캐시, 전역 햅틱·싱크, 다이나믹 아일랜드 링·리퀴드 글래스·앱 이름/아이콘 등 커스텀 설정",
     ),
     LIBRARY(tr(R.string.library), tr(R.string.prism_playlists_folders_and_pins_starred)),
     HISTORY(tr(R.string.listening_history_replay), tr(R.string.what_you_ve_played_likes_replay)),
