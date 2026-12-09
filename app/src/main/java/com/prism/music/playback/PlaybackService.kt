@@ -144,6 +144,8 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
     private val reactiveAudio = ReactiveAudioProcessor(skippedFrames = { edges.skippedFrames })
     @Volatile private var headLevel: LevelMeter? = null
     private var songLoudness: Float? = null
+    /** In-progress live stereo BS.1770 (lufs, peakDb) measured directly from playing PCM. */
+    private val liveLoudness = java.util.concurrent.ConcurrentHashMap<String, Pair<Float, Float?>>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private val likeCommand = SessionCommand("prism.LIKE", Bundle.EMPTY)
@@ -233,6 +235,15 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
         effects = AudioEffects(this)
         // D62: each song's gain from its very first sample, not the last song's until the main thread catches up.
         normalizer.songGainDb = ::startingGain
+        // Real-time stereo BS.1770 metering for any song without a stored LUFS measurement (works on cellular/offline/single-song).
+        normalizer.shouldLiveMeasure = { id -> c.settings.current.normalize && c.mixTempo.loudness(id) == null }
+        normalizer.onLiveLoudness = { id, lufs, peakDb, isFinal ->
+            liveLoudness[id] = lufs to peakDb
+            if (isFinal) c.mixTempo.recordLiveLoudness(id, lufs, peakDb)
+            scope.launch {
+                if (trackedSong?.id == id) applyNormalization()
+            }
+        }
         // 1.8.8.1: debug builds' output recorder (OutputTap); null in release builds.
         OutputTap.installIfDebug(this)
         val mainTap = OutputTap.recorder?.processor("main") { edges.skippedMs }
@@ -412,7 +423,15 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
                 }
         }
         scope.launch { c.settings.flow.map { it.spatial to it.spatialAmount }.distinctUntilChanged().collect { (on, amount) -> spatial.configure(on, amount) } }
-        scope.launch { c.settings.flow.map { it.normalize }.distinctUntilChanged().collect { applyNormalization() } }
+        scope.launch {
+            c.settings.flow.map { it.normalize }.distinctUntilChanged().collect { on ->
+                if (on) normalizer.requestLiveMeasureRecheck()
+                applyNormalization()
+                if (on && ::player.isInitialized && player.currentMediaItem != null) {
+                    scanAhead(player.currentMediaItem, *upcoming(QUEUE_AHEAD).toTypedArray())
+                }
+            }
+        }
         // Prism's own volume (#116), when the player's slider is set to it; full otherwise (the phone's volume rules).
         scope.launch {
             c.settings.flow.map { if (it.volumeControl == com.prism.music.data.prefs.VolumeControl.PRISM) it.appVolume else 1f }.distinctUntilChanged()
@@ -1642,16 +1661,16 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
      * [NormalizerProcessor.songGainDb]) and gets what [applyNormalization] sets a moment later.
      */
     private fun normalizationGain(id: String?, yt: Float?, album: Pair<Float, Float?>?): Float {
-        // The song's own measured loudness (integrated LUFS, from [MixTempo]'s scan) is the real figure. YouTube's
-        // loudnessDb hardly differs between a loud master and a quiet one, so it only stands in until the song is
-        // measured.
-        val measured = id?.let { c.mixTempo.loudness(it) }
+        // The song's own measured loudness (full scan, live stereo BS.1770, or quick scan) is the real figure.
+        // YouTube's loudnessDb often returns ~0/-0.1 dB on many tracks, so it only stands in until real LUFS arrives.
+        val measured = id?.let { c.mixTempo.loudness(it) ?: liveLoudness[it]?.first ?: c.mixTempo.djLoudness(it) }
+        val peak = id?.let { c.mixTempo.peak(it) ?: liveLoudness[it]?.second }
         // The level picked (A2; -14 LUFS unless changed), and with "Albums as they are" one level for a whole album.
         val target = c.settings.current.sound.normalizeTarget.toFloat()
         return when {
             !c.settings.current.normalize -> 0f
             album != null -> NormalizerProcessor.gainFor(target, album.first, album.second)
-            measured != null -> NormalizerProcessor.gainFor(target, measured, id.let { c.mixTempo.peak(it) })
+            measured != null -> NormalizerProcessor.gainFor(target, measured, peak)
             yt != null -> NormalizerProcessor.gainFor(target, TARGET_LUFS + yt)
             else -> 0f
         }
@@ -1666,24 +1685,26 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
     }
 
     private fun applyNormalization() {
-        val measured = trackedSong?.id?.let { c.mixTempo.loudness(it) }
+        val id = trackedSong?.id
+        val measured = id?.let { c.mixTempo.loudness(it) ?: liveLoudness[it]?.first ?: c.mixTempo.djLoudness(it) }
         val yt = songLoudness
-        val gain = normalizationGain(trackedSong?.id, yt, albumLoudness())
-        // Once the song is under way, a better figure eases in over two seconds, and a small one isn't worth a change
-        // heard mid-song; before its sound starts, the right level is set at once.
+        val gain = normalizationGain(id, yt, albumLoudness())
+        // Once the song is under way, a better figure eases in smoothly over two seconds; tiny <0.5 dB tweaks are skipped
+        // on the audio gain while still updating NerdStats to show the verified measured LUFS.
         val underWay = player.isPlaying && player.currentPosition > 400
-        if (underWay && kotlin.math.abs(gain - normalizeGainDb) < MIN_MIDSONG_CHANGE_DB) return
-        // For this song only: a figure landing as it ended, after the audio moved on to the next, isn't put on that one.
-        normalizer.setGainDb(gain, if (underWay) 2f else 0.1f, trackedSong?.id)
-        if (gain != normalizeGainDb) AudioDiagnostics.log("normalize", "gain %.1f dB (%s) at %d s".format(gain, if (measured != null) "measured" else if (yt != null) "YouTube's figure" else "none", player.currentPosition / 1000))
-        normalizeGainDb = gain
+        val shouldApplyGain = !underWay || kotlin.math.abs(gain - normalizeGainDb) >= MIN_MIDSONG_CHANGE_DB
+        if (shouldApplyGain) {
+            normalizer.setGainDb(gain, if (underWay) 2f else 0.1f, id)
+            if (gain != normalizeGainDb) AudioDiagnostics.log("normalize", "gain %.1f dB (%s) at %d s".format(gain, if (measured != null) "measured" else if (yt != null) "YouTube's figure" else "none", player.currentPosition / 1000))
+            normalizeGainDb = gain
+        }
         c.nerdStats.value = c.nerdStats.value.copy(
-            loudnessDb = (measured ?: yt)?.toDouble(), loudnessMeasured = measured != null, normalizationGainDb = gain,
+            loudnessDb = (measured ?: yt)?.toDouble(), loudnessMeasured = measured != null, normalizationGainDb = normalizeGainDb,
         )
         android.util.Log.i(
             "PrismNormalize",
             (if (measured != null) "measured %.1f LUFS".format(measured) else "YouTube's figure ${yt ?: "unknown"} dB") +
-                " -> gain %.1f dB (normalize ${c.settings.current.normalize})".format(gain),
+                " -> gain %.1f dB (normalize ${c.settings.current.normalize})".format(normalizeGainDb),
         )
     }
 
@@ -1704,7 +1725,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
         val network = s.mix.tempoOnCellular || getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == false
         val playing = player.currentMediaItem?.mediaId
         val all = items.mapNotNull { it?.toSong() }.filter { !it.isLive && !it.isEpisode }.distinctBy { it.id }
-        val worth = MixTempo.worthScanning(all.map { it.id }, playing, c.visible.value, s.mix.on || wave, QUEUE_AHEAD)
+        val worth = MixTempo.worthScanning(all.map { it.id }, playing, c.visible.value, s.mix.on || wave || s.normalize, QUEUE_AHEAD)
         val songs = all.filter { it.id in worth }
         if (songs.isEmpty()) return
         // Songs scanned before fade-outs and intros were measured are scanned again only for Crossfade's automatic length.
@@ -1719,15 +1740,14 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
                 withContext(Dispatchers.IO) { runCatching { c.ytm.playerExtras(song.id, c.streams.signatureTimestamp()).loudnessDb } }
                     .getOrNull()?.let { c.loudness.edit().putFloat(song.id, it.toFloat()).apply() }
             }
-            // Then measured, the queued songs first (their volume is set as they start); the playing one last (only
-            // Crossfade needs it, near its end).
-            // With the waveform bar, the playing song goes first: its bar is waiting for it.
-            for (song in songs.sortedBy { if (wave) it.id != playing else it.id == playing }) {
+            // Prioritize the currently playing song first when it still needs a waveform or a loudness scan.
+            val playingFirst = wave || (s.normalize && playing != null && !c.mixTempo.hasFullLoudness(playing))
+            for (song in songs.sortedBy { if (playingFirst) it.id != playing else it.id == playing }) {
                 // Asked again for each: the listener may have left since these were lined up.
-                if (song.id !in MixTempo.worthScanning(all.map { it.id }, playing, c.visible.value, s.mix.on || wave, QUEUE_AHEAD)) continue
+                if (song.id !in MixTempo.worthScanning(all.map { it.id }, playing, c.visible.value, s.mix.on || wave || s.normalize, QUEUE_AHEAD)) continue
                 c.mixTempo.measure(song.id, network, edges, wave = wave, peak = s.normalize)
-                // Measured while it's just begun: its own figure takes over (later in the song, a jump would be heard).
-                if (trackedSong?.id == song.id && settling()) applyNormalization()
+                // Always ease in the full-song measured loudness smoothly (2s glide) instead of discarding it after 2s.
+                if (trackedSong?.id == song.id) applyNormalization()
             }
         }
     }
@@ -1748,9 +1768,9 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
             }
             ex?.loudnessDb?.toFloat()?.let { loud ->
                 c.loudness.edit().putFloat(song.id, loud).apply()
-                // Only while the song is just starting: later, the volume jumping mid-song is worse than a figure
-                // that's a little off (it's kept, so the song plays at it from the start next time).
-                if (trackedSong?.id == song.id && settling()) { songLoudness = loud; applyNormalization() }
+                // Only apply YouTube's estimate if real LUFS hasn't been measured yet and we're still near the start.
+                val hasMeasured = c.mixTempo.loudness(song.id) != null || liveLoudness.containsKey(song.id)
+                if (trackedSong?.id == song.id && !hasMeasured && settling()) { songLoudness = loud; applyNormalization() }
             }
             if (ex != null && c.settings.current.isLoggedIn) {
                 // #263: with "Same for your YouTube Music history" on, the account hears of the play once it counts here
@@ -1997,14 +2017,13 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
         // 1.8.6 Canvas: the next two songs' loops, on Wi-Fi, once this one has played a few seconds (a newer queue cancels).
         // (One lined up as its video shows the video, not a canvas.)
         c.canvasAhead.ahead(upcoming(com.prism.music.data.canvas.CanvasAhead.AHEAD).mapNotNull { if (it.videoModeId == null) it.toSong() else null })
+        // Scan the currently playing song and upcoming tracks even when playing a single song or the last track in a queue.
+        scanAhead(player.currentMediaItem, *upcoming(QUEUE_AHEAD).toTypedArray())
         val i = player.nextMediaItemIndex
         if (i == C.INDEX_UNSET) return
         songForNextVideo(player.getMediaItemAt(i))
         val next = player.getMediaItemAt(i).mediaId.takeIf { it.isNotBlank() } ?: return
         warmedNext = next
-        // The next few queued songs' loudness (for normalization) and edges (for Crossfade), ready well before they
-        // play, so each starts at its own volume from its first second. Once this song is under way ([scanAhead]).
-        scanAhead(player.currentMediaItem, *upcoming(QUEUE_AHEAD).toTypedArray())
         // Settings → Load ahead: the next song or three loaded whole, once this one is under way.
         val preload = c.settings.current.preload
         preloadJob?.cancel()
@@ -3558,10 +3577,10 @@ private const val PAUSE_FADE_STEP_MS = 30L
 /** How far a music video's length may be from its song's for its sound to play in the song's place (#93, Reddit R1). */
 private const val SOUND_FROM_SLACK_SEC = 8
 
-/** A song's volume (normalization) can still be set this far into it; after that it stays put for the song. */
-private const val SETTLE_MS = 2_000L
-/** A song already playing only has its volume changed for a better loudness figure this much apart (dB). */
-private const val MIN_MIDSONG_CHANGE_DB = 1.5f
+/** YouTube's fallback loudness estimate may still apply within this window before real LUFS measurement lands. */
+private const val SETTLE_MS = 8_000L
+/** A song already playing smoothly glides when a better measured loudness differs by at least this much (dB). */
+private const val MIN_MIDSONG_CHANGE_DB = 0.5f
 /** Queued songs are got ready once the playing one has played this long (not as it starts: that slowed its loading). */
 private const val UNDER_WAY_MS = 5_000L
 /**

@@ -311,15 +311,26 @@ class MixTempo(
     private val loudPrefs = context.getSharedPreferences("song_loudness", Context.MODE_PRIVATE)
     /** Song id -> its loudest sample (dBFS), measured with its loudness since 1.8.0: how far Normalize may lift it. */
     private val peakPrefs = context.getSharedPreferences("song_peak", Context.MODE_PRIVATE)
+    /** Song id -> real-time stereo BS.1770 LUFS measured directly during playback (works on cellular/offline/single-song). */
+    private val liveLoudPrefs = context.getSharedPreferences("song_live_loudness", Context.MODE_PRIVATE)
+    /** Song id -> real-time pre-gain peak (dBFS) measured directly during playback. */
+    private val livePeakPrefs = context.getSharedPreferences("song_live_peak", Context.MODE_PRIVATE)
     /** Song id -> its key ([MusicKey.encode], or "none" when it has no clear one); DJ mode's harmonic ordering. */
     private val keyPrefs = context.getSharedPreferences("song_key", Context.MODE_PRIVATE)
-    private val failed = ConcurrentHashMap.newKeySet<String>()
+    /** Song id -> elapsedRealtime when a full scan failed, retried after [FAILED_RETRY_MS]. */
+    private val failed = ConcurrentHashMap<String, Long>()
     /** One song at a time: decoding a whole song is the heaviest thing Prism does in the background. */
     private val lock = Mutex()
 
+    private fun recentlyFailed(id: String): Boolean {
+        val at = failed[id] ?: return false
+        return android.os.SystemClock.elapsedRealtime() - at < FAILED_RETRY_MS
+    }
+
     /** Forgets what was measured of [id] (another version of it plays now), so it's measured again. */
     fun forget(id: String) {
-        for (p in listOf(prefs, loudPrefs, peakPrefs, keyPrefs, quickPrefs)) p.edit().remove(id).apply()
+        for (p in listOf(prefs, loudPrefs, peakPrefs, liveLoudPrefs, livePeakPrefs, keyPrefs, quickPrefs)) p.edit().remove(id).apply()
+        failed.remove(id)
         traits?.forget(id)
     }
 
@@ -346,14 +357,33 @@ class MixTempo(
     /** How many songs have been measured so far, whole or by a quick scan: what a calm ↔ energetic radio has to go by. */
     fun measuredCount(): Int = (loudPrefs.all.keys + quickPrefs.all.keys).size
 
-    /** The song's measured loudness (integrated LUFS), once it's been scanned. */
-    fun loudness(id: String): Float? = loudPrefs.getFloat(id, Float.NaN).takeIf { !it.isNaN() }
+    /** The song's measured loudness (integrated LUFS): full scan first, else real-time stereo BS.1770 measurement. */
+    fun loudness(id: String): Float? =
+        loudPrefs.getFloat(id, Float.NaN).takeIf { !it.isNaN() }
+            ?: liveLoudPrefs.getFloat(id, Float.NaN).takeIf { !it.isNaN() }
 
-    /** The song's loudest sample (dBFS), once it's been scanned (by 1.8.0 or later). */
-    fun peak(id: String): Float? = peakPrefs.getFloat(id, Float.NaN).takeIf { !it.isNaN() }
+    /** The song's loudest sample (dBFS): full scan first, else real-time playback peak. */
+    fun peak(id: String): Float? =
+        peakPrefs.getFloat(id, Float.NaN).takeIf { !it.isNaN() }
+            ?: livePeakPrefs.getFloat(id, Float.NaN).takeIf { !it.isNaN() }
+
+    /** Whether [id] already has a full-song loudness scan (distinct from live playback metering). */
+    fun hasFullLoudness(id: String): Boolean = !loudPrefs.getFloat(id, Float.NaN).isNaN()
+
+    /**
+     * Persists a real-time stereo BS.1770 loudness & peak measurement from [NormalizerProcessor]
+     * without interfering with full-song tempo/waveform scanning ([scanned]).
+     */
+    fun recordLiveLoudness(id: String, lufs: Float, peakDb: Float?) {
+        if (lufs.isNaN() || lufs.isInfinite()) return
+        liveLoudPrefs.edit().putFloat(id, lufs).apply()
+        if (peakDb != null && !peakDb.isNaN() && !peakDb.isInfinite()) {
+            livePeakPrefs.edit().putFloat(id, peakDb).apply()
+        }
+    }
 
     /** Measured before peaks were (1.8.0): Normalize can lift it no more than 6 dB until it's scanned again. */
-    private fun noPeak(id: String) = loudness(id) != null && !peakPrefs.contains(id)
+    private fun noPeak(id: String) = hasFullLoudness(id) && !peakPrefs.contains(id)
 
     /** The song's key once it's been scanned for one (null for none clear, or not scanned yet). */
     fun key(id: String): MusicKey? = keyPrefs.getString(id, null)?.let(MusicKey::decode)
@@ -399,7 +429,7 @@ class MixTempo(
         scheduled: Boolean = false,
     ): QuickResult {
         if (keyed(id)) return QuickResult.KEYED
-        if (id in failed) return QuickResult.FAILED
+        if (recentlyFailed(id)) return QuickResult.FAILED
         // While music plays, one at a time (Reddit 1.7: "DJ mode is so laggy": three decodes beside playback were too
         // much for mid-range phones); while paused, a few at once.
         // A scheduled job does one at a time, with music off, and doesn't wait behind scans held while the listener's away.
@@ -432,7 +462,7 @@ class MixTempo(
                     QuickResult.KEYED
                 } catch (e: Exception) {
                     Log.w(TAG, "quick scan of $id failed: $e")
-                    failed += id
+                    failed[id] = android.os.SystemClock.elapsedRealtime()
                     QuickResult.FAILED
                 } finally {
                     android.os.Process.setThreadPriority(before)
@@ -489,7 +519,7 @@ class MixTempo(
     ): Tempo? {
         fun done() = scanned(id) && !(edges && old(id)) && !(key && !keyed(id)) && !(wave && waves?.has(id) == false) &&
             !(peak && noPeak(id))
-        if (done() || id in failed) return cached(id)
+        if (done() || recentlyFailed(id)) return cached(id)
         return lock.withLock {
             if (done()) return@withLock cached(id)
             withContext(Dispatchers.IO) {
@@ -507,9 +537,10 @@ class MixTempo(
                 }
                 val s = r.getOrNull()
                 when {
-                    r.isFailure -> { failed += id; cached(id) }
+                    r.isFailure -> { failed[id] = android.os.SystemClock.elapsedRealtime(); cached(id) }
                     s == null -> cached(id) // not on the phone, and no network for it now
                     else -> {
+                        failed.remove(id)
                         prefs.edit().putString(id, s.tempo?.encode() ?: "none").apply()
                         loudPrefs.edit().putFloat(id, s.lufs ?: Float.NaN).apply()
                         peakPrefs.edit().putFloat(id, s.peakDb ?: Float.NaN).apply()
@@ -644,6 +675,8 @@ class MixTempo(
         private const val TAG = "PrismMix"
         /** DJ mode's quick scans running at once. */
         private const val QUICK_AT_ONCE = 3
+        /** Transient scan failures are retried after 5 minutes instead of sticking for the whole session. */
+        private const val FAILED_RETRY_MS = 5 * 60_000L
 
         /** Room for a song of [lengthMs] at [rate], with a little over; a song whose length isn't known starts at 3 minutes. */
         internal fun decodedSize(lengthMs: Long, rate: Int): Int {

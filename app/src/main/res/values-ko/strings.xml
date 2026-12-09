@@ -5671,6 +5671,8 @@
     <string name="video_controls_always_shown">항상 표시</string>
     <string name="supporters_line">YT Music이 계속될 수 있게 도와주시는 분들</string>
     <string name="lyrics_source_ytm">YouTube Music(LyricFind)</string>
+    <string name="lyrics_source_yt_captions">YouTube 동영상 자막</string>
+    <string name="lyrics_source_yt_captions_detail">동영상 내부 공식 자막의 타임스탬프를 노래방 싱크 가사로 가져옵니다</string>
     <string name="equalizer_info">프리셋이나 직접 조절한 밴드로 소리를 다듬어 보세요. YT Music이 재생하는 모든 소리에 적용돼요.</string>
     <string name="rewind_on_december_1">Rewind, 12월 1일</string>
     <plurals name="buttons_and_n_more">

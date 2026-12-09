@@ -50,13 +50,13 @@ import com.prism.music.ui.theme.AppCorners
 import com.prism.music.ui.theme.PrismIcons
 
 /*
- * First steps: comprehensive 14-step guided onboarding combining live interactive spotlight actions
+ * First steps: comprehensive 15-step guided onboarding combining live interactive spotlight actions
  * with friendly, detailed feature cards covering both core playback and every custom capability.
  */
 object FirstSteps {
-    const val COUNT = 14
+    const val COUNT = 15
     /** The step on the Settings tab, which opens Theme & colors ([redirect]). */
-    const val LOOKS_STEP = 12
+    const val LOOKS_STEP = 13
 
     /** Where the Settings step lands: Settings → Theme & colors. */
     val looksRoute: String get() = Routes.settings(SettingsPageId.THEME_COLORS.key)
@@ -196,16 +196,17 @@ object FirstSteps {
                 allowNextImmediately = true,
             ),
 
-            // 4. 실시간 가사 & 보컬 성량 반응 (인터랙티브)
+            // 4. 실시간 가사 · 동영상 자막 싱크 & 보컬 반응 (인터랙티브)
             CoachStep(
                 anchor = TourAnchor.PLAYER_LYRICS,
                 category = "실시간 가사",
                 icon = PrismIcons.Lyrics,
-                title = "노래를 따라가는 가사 & 보컬 반응",
+                title = "노래를 따라가는 가사 & 동영상 자막",
                 caption = tr(R.string.first_steps_lyrics),
-                detail = "싱크 가사가 노래 진행에 맞춰 부드럽게 강조되며, 보컬 성량에 따라 글자가 생동감 있게 반응해요.",
+                detail = "싱크 가사가 노래 진행에 맞춰 부드럽게 강조되며, 동영상 내부에 공식 자막이 들어있다면 타임스탬프를 가져와 노래방 가사처럼 보여줘요.",
                 tips = listOf(
                     "원하는 가사 줄을 탭하면 그 구간으로 즉시 점프해요.",
+                    "동영상 자막 가사도 일반 가사처럼 실시간 AI 번역과 보컬 성량 반응이 그대로 적용돼요.",
                     "가사 설정에서 보컬 성량 연동 반응과 가로 모드 가사를 취향대로 켤 수 있어요.",
                 ),
                 done = { it.lyricsOpen },
@@ -224,7 +225,25 @@ object FirstSteps {
                 tips = listOf(
                     "플레이어 상단·옵션에서 'AI 곡 해석'을 열면 곡의 배경, 감정선, 가사 핵심 의미를 요약해 줘요.",
                     "플레이리스트 화면에서 AI 일괄 사전분석을 돌리면 여러 곡의 번역·분위기·해석을 미리 준비해 둘 수 있어요.",
-                    "설정 → 가사 및 번역에서 자동 번역과 AI 공급자·모델을 원하는 대로 설정하세요.",
+                    "가사·곡명 번역, AI 곡 해석, 60종 분위기 정밀 분류가 하나의 AI API 설정으로 연결돼요.",
+                ),
+                done = { false },
+                prep = { s -> if (s.song == null) loadPick(s); setPlayerOpen(true) },
+                allowNextImmediately = true,
+            ),
+
+            // 6. AI API 키 연동 가이드
+            CoachStep(
+                anchor = null,
+                category = "AI API 설정",
+                icon = PrismIcons.Settings,
+                title = "AI API 키 연동으로 AI 기능 열기",
+                caption = "Google Gemini 또는 OpenAI 호환 API 키를 한 번만 입력해 두면, 고품질 AI 번역·곡 종합 해석·정밀 분위기 분석이 모두 활성화돼요.",
+                tips = listOf(
+                    "설정 경로: 설정 → 가사 및 노래 → 번역 엔진에서 'AI 번역'을 선택하세요.",
+                    "Google Gemini(AIzaSy...)와 OpenAI 호환 API(sk-... · Base URL·모델·커스텀 프롬프트)를 모두 지원해요.",
+                    "API 키를 입력한 뒤 '연결 테스트' 버튼으로 정상 동작 여부를 바로 확인할 수 있어요.",
+                    "API 키를 넣지 않아도 기본 Google 웹 번역과 로컬 가사 분석으로 바로 감상할 수 있어요.",
                 ),
                 done = { false },
                 prep = { s -> if (s.song == null) loadPick(s); setPlayerOpen(true) },

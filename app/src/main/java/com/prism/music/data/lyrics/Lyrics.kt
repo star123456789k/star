@@ -766,6 +766,30 @@ class LyricsRepository(
     }
 
     /**
+     * Fetches original (non-ASR) embedded captions from the YouTube video itself and converts their
+     * timestamps into word-timed karaoke TTML so they play like karaoke lyrics and flow into AI translation.
+     */
+    private suspend fun fetchYouTubeCaptions(song: Song): String? {
+        if (song.isLocal || song.isRss || song.isEpisode) return null
+        val playerJson = ytm.captionTracksPlayer(song.id) ?: return null
+        val tracks = YouTubeCaptions.extractTracks(playerJson)
+        val candidates = YouTubeCaptions.selectTracks(tracks, song)
+        for (track in candidates.take(3)) {
+            val json3Url = runCatching { YouTubeCaptions.withFormat(track.baseUrl, "json3").toHttpUrl() }.getOrNull()
+            val json3Body = json3Url?.let { runCatching { getText(it) }.getOrNull() }
+            if (!json3Body.isNullOrBlank()) {
+                YouTubeCaptions.parseJson3ToTtml(json3Body)?.let { return it }
+            }
+            val xmlUrl = runCatching { YouTubeCaptions.withFormat(track.baseUrl, "srv3").toHttpUrl() }.getOrNull()
+            val xmlBody = xmlUrl?.let { runCatching { getText(it) }.getOrNull() }
+            if (!xmlBody.isNullOrBlank()) {
+                YouTubeCaptions.parseXmlToTtml(xmlBody)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    /**
      * The file hashes of KuGou song-search hits ([results], song_search_v2) that are [song]: its title, one of its
      * singers and its length; best first, up to 3.
      */
@@ -975,8 +999,8 @@ class LyricsRepository(
      * it, only line-timed lyrics already on the phone are compared with.
      */
     private suspend fun linedUp(song: Song, l: Lyrics, network: Boolean = true): Lyrics? {
-        // A file's own lyrics are timed to that file, and no service gets asked about them.
-        if (!l.wordSynced || l.source == LyricsSource.EMBEDDED) return l
+        // A file's own lyrics and the video's own embedded captions are already timed to what plays.
+        if (!l.wordSynced || l.source == LyricsSource.EMBEDDED || l.source == LyricsSource.YOUTUBE_CAPTIONS) return l
         val prefs = wordShifts ?: return l
         val key = shiftKey(song, l.source)
         val kept = prefs.getString(key, null)
@@ -1006,7 +1030,8 @@ class LyricsRepository(
     }
 
     /** Whether [l]'s words were compared with the song's line timing already ([linedUp]). */
-    private fun shiftKnown(song: Song, l: Lyrics) = l.source == LyricsSource.EMBEDDED || wordShifts?.getString(shiftKey(song, l.source), null)?.toLongOrNull() != null
+    private fun shiftKnown(song: Song, l: Lyrics) =
+        l.source == LyricsSource.EMBEDDED || l.source == LyricsSource.YOUTUBE_CAPTIONS || wordShifts?.getString(shiftKey(song, l.source), null)?.toLongOrNull() != null
 
     private fun shiftKey(song: Song, source: LyricsSource) = "${song.id}|${source.name}"
 
@@ -1087,6 +1112,7 @@ class LyricsRepository(
                 LyricsSource.LRCLIB -> fetchLrcLib(asked)
                 LyricsSource.NETEASE -> fetchNetEase(asked)
                 LyricsSource.YTMUSIC -> fetchYtMusic(song)
+                LyricsSource.YOUTUBE_CAPTIONS -> fetchYouTubeCaptions(song)
                 LyricsSource.KUGOU -> fetchKuGou(asked)
                 LyricsSource.UNISON -> fetchUnison(asked)
                 LyricsSource.GENIUS -> fetchGenius(asked)
@@ -1131,7 +1157,7 @@ class LyricsRepository(
         /** Sources that can have a timing for every word. */
         val WORD_SOURCES = setOf(
             LyricsSource.APPLE, LyricsSource.LYRICSPLUS, LyricsSource.BINI, LyricsSource.QQ,
-            LyricsSource.NETEASE, LyricsSource.KUGOU, LyricsSource.UNISON,
+            LyricsSource.YOUTUBE_CAPTIONS, LyricsSource.NETEASE, LyricsSource.KUGOU, LyricsSource.UNISON,
         )
     }
 

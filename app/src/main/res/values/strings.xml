@@ -3845,6 +3845,8 @@
     <string name="video_controls_always_shown">Always shown</string>
     <string name="supporters_line">The people who help keep YT Music going</string>
     <string name="lyrics_source_ytm">YouTube Music (LyricFind)</string>
+    <string name="lyrics_source_yt_captions">YouTube Captions</string>
+    <string name="lyrics_source_yt_captions_detail">Original video captions with karaoke timing</string>
     <string name="equalizer_info">Shape the sound with presets or your own bands. It applies to everything YT Music plays.</string>
     <string name="rewind_on_december_1">Rewind, on December 1</string>
     <plurals name="buttons_and_n_more">

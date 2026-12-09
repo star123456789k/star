@@ -1024,6 +1024,32 @@ class YouTubeMusic(
         return out.toString().takeIf { it.isNotBlank() }
     }
 
+    /**
+     * Fetches the YouTube player response containing embedded `captions.playerCaptionsTracklistRenderer.captionTracks`
+     * for [videoId]. Tries youtube.com WEB first, then visionOS, then signed-in WEB_REMIX for age-gated videos.
+     */
+    suspend fun captionTracksPlayer(videoId: String): JsonObject? {
+        fun hasTracks(res: JsonObject?): Boolean {
+            val renderer = (res?.get("captions") as? JsonObject)
+                ?.get("playerCaptionsTracklistRenderer") as? JsonObject
+            val tracks = renderer?.get("captionTracks") as? kotlinx.serialization.json.JsonArray
+            return tracks != null && tracks.isNotEmpty()
+        }
+        val body = buildJsonObject {
+            put("videoId", videoId)
+            put("racyCheckOk", true)
+            put("contentCheckOk", true)
+        }
+        runCatching { api.webPost("player", body) }.getOrNull()?.takeIf(::hasTracks)?.let { return it }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { api.visionOsPlayer(videoId) }.getOrNull()
+        }?.takeIf(::hasTracks)?.let { return it }
+        if (api.signedIn) {
+            runCatching { api.post("player", body) }.getOrNull()?.takeIf(::hasTracks)?.let { return it }
+        }
+        return null
+    }
+
     /** Fetches loudness + playback tracking info for normalization and history sync. */
     /**
      * Fetches loudness + playback tracking info for normalization and history sync. [signatureTimestamp]
@@ -1043,7 +1069,8 @@ class YouTubeMusic(
             }
         })
         return PlayerExtras(
-            loudnessDb = res.str("playerConfig", "audioConfig", "loudnessDb")?.toDoubleOrNull(),
+            loudnessDb = res.str("playerConfig", "audioConfig", "loudnessDb")?.toDoubleOrNull()
+                ?: res.str("playerConfig", "audioConfig", "perceptualLoudnessDb")?.toDoubleOrNull(),
             trackingUrl = res.str("playbackTracking", "videostatsPlaybackUrl", "baseUrl"),
             watchtimeUrl = res.str("playbackTracking", "videostatsWatchtimeUrl", "baseUrl"),
             seen = YouTubeSeen.of(res).text,

@@ -63,6 +63,7 @@ enum class LyricsSource(val label: String, val detail: String) {
     KUGOU(tr(R.string.kugou), tr(R.string.kugou_word_by_word_many_asian)),
     UNISON(tr(R.string.unison), tr(R.string.lyrics_listeners_submit_few_songs_so)),
     YTMUSIC(tr(R.string.lyrics_source_ytm), tr(R.string.lyricfind_lines_or_plain)),
+    YOUTUBE_CAPTIONS(tr(R.string.lyrics_source_yt_captions), tr(R.string.lyrics_source_yt_captions_detail)),
     GENIUS(tr(R.string.genius), tr(R.string.plain_text_also_fills_in_starred)),
     /** #344 (1.8.2): the lyrics in the song's own file's tags. Off until asked for ([AppSettings.lyricsSourceOn]). Keep it last. */
     EMBEDDED(tr(R.string.your_music_files), tr(R.string.the_lyrics_saved_inside_the_song_s_file)),
@@ -1659,7 +1660,8 @@ object HomeSections {
 
 /** The order lyric sources are tried in on a fresh install. */
 val defaultLyricsOrder = listOf(
-    LyricsSource.KUGOU, LyricsSource.QQ, LyricsSource.APPLE, LyricsSource.LYRICSPLUS, LyricsSource.BINI, LyricsSource.YTMUSIC,
+    LyricsSource.KUGOU, LyricsSource.QQ, LyricsSource.APPLE, LyricsSource.LYRICSPLUS, LyricsSource.BINI,
+    LyricsSource.YOUTUBE_CAPTIONS, LyricsSource.YTMUSIC,
     LyricsSource.NETEASE, LyricsSource.LRCLIB, LyricsSource.UNISON, LyricsSource.GENIUS, LyricsSource.EMBEDDED,
 )
 
