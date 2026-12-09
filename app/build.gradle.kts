@@ -22,12 +22,19 @@ android {
     namespace = "com.prism.music"
     compileSdk = 37
 
+    val baseVersionName = "1.8.8.5"
+    val baseVersionCode = 70
+    val ciRunNumber = (project.findProperty("buildNumber") as String?)?.toIntOrNull()?.takeIf { it > 0 }
+        ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.takeIf { it > 0 }
+    val resolvedVersionCode = if (ciRunNumber != null) baseVersionCode + ciRunNumber else baseVersionCode
+    val resolvedVersionName = if (ciRunNumber != null) "$baseVersionName-b$ciRunNumber" else baseVersionName
+
     defaultConfig {
         applicationId = "com.star.prism"
         minSdk = 26
         targetSdk = 36
-        versionCode = 70
-        versionName = "1.8.8.5"
+        versionCode = resolvedVersionCode
+        versionName = resolvedVersionName
         vectorDrawables { useSupportLibrary = true }
         // The name under the launcher icon; a side-by-side build (below) is called "Prism Dev" so it can't be mistaken for Prism.
         manifestPlaceholders["appLabel"] = "@string/app_name"
@@ -49,24 +56,60 @@ android {
         buildConfigField("String", "LASTFM_SECRET", "\"${localProps.getProperty("lastfm.secret", "")}\"")
     }
 
-    // Releases are signed with the key in keystore.properties (gitignored, with the .jks beside it) or env vars.
-    // Without it — or with -PdebugSign — they fall back to the debug key so anyone can build.
+    // Releases are signed with the fixed keystore from env vars (CI Secrets) or keystore.properties (local).
+    // In CI or when -PrequireReleaseSigning is passed, missing/invalid release signing fails the build instead of
+    // silently falling back to a throwaway debug keystore (which breaks in-place APK overwrite updates).
     val keyProps = Properties().apply {
         rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
     }
-    val envStoreFile = System.getenv("KEYSTORE_FILE")
+    val envStoreFile = System.getenv("KEYSTORE_FILE")?.trim()
     val envStorePassword = System.getenv("KEYSTORE_PASSWORD")
-    val envKeyAlias = System.getenv("KEY_ALIAS")
+    val envKeyAlias = System.getenv("KEY_ALIAS")?.trim()
     val envKeyPassword = System.getenv("KEY_PASSWORD")
-    val hasEnvKey = !envStoreFile.isNullOrBlank() && !envStorePassword.isNullOrBlank() && !envKeyAlias.isNullOrBlank() && !envKeyPassword.isNullOrBlank() && rootProject.file(envStoreFile).exists()
+    val hasEnvKey = !envStoreFile.isNullOrBlank() &&
+        !envStorePassword.isNullOrBlank() &&
+        !envKeyAlias.isNullOrBlank() &&
+        !envKeyPassword.isNullOrBlank() &&
+        rootProject.file(envStoreFile).exists()
 
-    val useReleaseKey = (keyProps.isNotEmpty() || hasEnvKey) && !project.hasProperty("debugSign")
+    val propStoreFile = keyProps.getProperty("storeFile")?.trim()
+    val propStorePassword = keyProps.getProperty("storePassword")
+    val propKeyAlias = keyProps.getProperty("keyAlias")?.trim()
+    val propKeyPassword = keyProps.getProperty("keyPassword")
+    val hasPropKey = !propStoreFile.isNullOrBlank() &&
+        !propStorePassword.isNullOrBlank() &&
+        !propKeyAlias.isNullOrBlank() &&
+        !propKeyPassword.isNullOrBlank() &&
+        rootProject.file(propStoreFile).exists()
+
+    val isReleaseTaskRequested = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+    val requireReleaseSigning = project.hasProperty("requireReleaseSigning") ||
+        (System.getenv("CI").equals("true", ignoreCase = true) && isReleaseTaskRequested && !project.hasProperty("sideBySide"))
+
+    if (requireReleaseSigning && project.hasProperty("debugSign")) {
+        throw org.gradle.api.GradleException(
+            "Refusing to sign a release build with -PdebugSign when fixed release signing is required."
+        )
+    }
+
+    val hasReleaseKey = hasEnvKey || hasPropKey
+    if (requireReleaseSigning && !hasReleaseKey) {
+        throw org.gradle.api.GradleException(
+            "Fixed release keystore is required for CI/release builds, but credentials or keystore file are missing. " +
+                "Check KEYSTORE_FILE/KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD."
+        )
+    }
+
+    val useReleaseKey = hasReleaseKey && !project.hasProperty("debugSign")
     signingConfigs {
         if (useReleaseKey) create("release") {
-            storeFile = if (hasEnvKey) rootProject.file(envStoreFile) else rootProject.file(keyProps.getProperty("storeFile"))
-            storePassword = if (hasEnvKey) envStorePassword else keyProps.getProperty("storePassword")
-            keyAlias = if (hasEnvKey) envKeyAlias else keyProps.getProperty("keyAlias")
-            keyPassword = if (hasEnvKey) envKeyPassword else keyProps.getProperty("keyPassword")
+            storeFile = rootProject.file(if (hasEnvKey) envStoreFile!! else propStoreFile!!)
+            storePassword = if (hasEnvKey) envStorePassword!! else propStorePassword!!
+            keyAlias = if (hasEnvKey) envKeyAlias!! else propKeyAlias!!
+            keyPassword = if (hasEnvKey) envKeyPassword!! else propKeyPassword!!
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 

@@ -1,28 +1,14 @@
-name: Build Release APK
+name: Build & Release APK
 
 on:
   push:
     branches:
       - main
       - master
-    paths-ignore:
-      - 'updater/**'
-      - '.github/workflows/build-updater.yml'
-      - '.github/workflows/sync-upstream.yml'
-      - '.github/scripts/**'
   workflow_dispatch:
-  workflow_call:
-    inputs:
-      release_tag:
-        description: 'Optional GitHub Release tag name'
-        required: false
-        type: string
-        default: ''
-      checkout_ref:
-        description: 'Exact git ref or commit SHA to build'
-        required: false
-        type: string
-        default: ''
+
+permissions:
+  contents: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -30,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build & Sign Release APK
+    name: Build Signed Release APK & Publish Release
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -38,8 +24,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.checkout_ref }}
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -53,60 +37,114 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Prepare Signing Keystore
+      - name: Decode & Verify Fixed Release Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
-            echo "Decoding release keystore..."
-            echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > release.jks
-            echo "Keystore decoded size: $(wc -c < release.jks) bytes"
-
-            # Validate keystore integrity and passwords
-            if keytool -list -keystore release.jks -storepass "$KEYSTORE_PASSWORD" > /dev/null 2>&1; then
-              echo "Keystore verified successfully."
-              printf "storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n" "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > keystore.properties
-            else
-              echo "::warning::Keystore password verification failed. Check KEYSTORE_PASSWORD / KEYSTORE_BASE64 in GitHub Secrets. Building with debug key fallback so APK build completes."
-              rm -f release.jks keystore.properties
-            fi
-          else
-            echo "Release keystore secrets not provided. Falling back to debug signing."
+          set -euo pipefail
+          missing=""
+          [ -z "${KEYSTORE_BASE64:-}" ] && missing="$missing KEYSTORE_BASE64"
+          [ -z "${KEYSTORE_PASSWORD:-}" ] && missing="$missing KEYSTORE_PASSWORD"
+          [ -z "${KEY_ALIAS:-}" ] && missing="$missing KEY_ALIAS"
+          [ -z "${KEY_PASSWORD:-}" ] && missing="$missing KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing required GitHub Repository Secrets:$missing. Aborting instead of falling back to debug signing."
+            exit 1
           fi
 
-      - name: Build Release APK
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > release.jks
+          if [ ! -s release.jks ]; then
+            echo "::error::Decoded release.jks is empty. Verify KEYSTORE_BASE64."
+            exit 1
+          fi
+
+          if ! keytool -list -keystore release.jks -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null 2>&1; then
+            echo "::error::Keystore validation failed. Verify KEYSTORE_BASE64, KEYSTORE_PASSWORD, and KEY_ALIAS."
+            exit 1
+          fi
+
+          echo "Fixed release keystore verified (size=$(wc -c < release.jks) bytes, alias=${KEY_ALIAS})."
+
+      - name: Build Signed Release APK
         env:
           KEYSTORE_FILE: release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -f "release.jks" ]; then
-            echo "Building Release APK with Release Keystore..."
-            ./gradlew assembleRelease --no-daemon --stacktrace -x lint -x test
-          else
-            echo "Building Release APK with debugSign..."
-            ./gradlew assembleRelease -PdebugSign --no-daemon --stacktrace -x lint -x test
+          ./gradlew :app:assembleRelease -PrequireReleaseSigning --no-daemon --stacktrace -x lint -x test
+
+      - name: Verify APK Signature & Prepare Release Asset
+        id: prepare
+        run: |
+          set -euo pipefail
+          APK_PATH=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -type f | head -n 1)
+          if [ -z "$APK_PATH" ] || [ ! -f "$APK_PATH" ]; then
+            echo "::error::Signed Release APK was not found in app/build/outputs/apk/release/"
+            exit 1
           fi
 
-      - name: Upload APK to Artifacts
+          mkdir -p dist
+          cp "$APK_PATH" dist/Prism-release.apk
+
+          APKSIGNER=$(find "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$APKSIGNER" ]; then
+            VERIFY_OUT=$("$APKSIGNER" verify --verbose --print-certs dist/Prism-release.apk)
+            echo "$VERIFY_OUT"
+            if echo "$VERIFY_OUT" | grep -qi "CN=Android Debug"; then
+              echo "::error::APK was signed with an ephemeral Android Debug key! Refusing to publish."
+              exit 1
+            fi
+            if ! echo "$VERIFY_OUT" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"; then
+              echo "::error::APK Signature Scheme v2 verification failed!"
+              exit 1
+            fi
+          else
+            echo "::warning::apksigner not found on runner; Gradle release signing config enforced."
+          fi
+
+          BASE_VERSION=$(sed -n 's/^[[:space:]]*val baseVersionName = "\([^"]*\)"/\1/p' app/build.gradle.kts | head -n 1)
+          BASE_CODE=$(sed -n 's/^[[:space:]]*val baseVersionCode = \([0-9][0-9]*\)/\1/p' app/build.gradle.kts | head -n 1)
+          if [ -z "$BASE_VERSION" ] || [ -z "$BASE_CODE" ]; then
+            echo "::error::Could not parse baseVersionName/baseVersionCode from app/build.gradle.kts"
+            exit 1
+          fi
+
+          VERSION_NAME="${BASE_VERSION}-b${GITHUB_RUN_NUMBER}"
+          VERSION_CODE=$((BASE_CODE + GITHUB_RUN_NUMBER))
+          RELEASE_TAG="v${VERSION_NAME}"
+
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Prepared dist/Prism-release.apk (tag=${RELEASE_TAG}, versionCode=${VERSION_CODE})"
+
+      - name: Upload APK to Workflow Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: prism-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: dist/Prism-release.apk
           if-no-files-found: error
 
-      - name: Publish Synced GitHub Release
-        if: inputs.release_tag != ''
+      - name: Publish GitHub Release
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.release_tag }}
-          name: "YT music ${{ inputs.release_tag }}"
-          target_commitish: ${{ inputs.checkout_ref != '' && inputs.checkout_ref || github.sha }}
-          files: app/build/outputs/apk/release/*.apk
+          tag_name: ${{ steps.prepare.outputs.release_tag }}
+          name: "YT Music ${{ steps.prepare.outputs.release_tag }}"
+          body: |
+            Automated signed release build.
+            - **Version**: `${{ steps.prepare.outputs.version_name }}` (`versionCode`: `${{ steps.prepare.outputs.version_code }}`)
+            - **Asset**: `Prism-release.apk`
+          generate_release_notes: true
           make_latest: true
+          files: dist/Prism-release.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Clean Up Keystore File
+        if: always()
+        run: rm -f release.jks keystore.properties

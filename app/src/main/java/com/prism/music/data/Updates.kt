@@ -76,11 +76,17 @@ class UpdateChecker(private val context: Context, private val http: OkHttpClient
     private val dir get() = File(context.cacheDir, "updates")
 
     init {
+        // Clear stale cache/ETag if the app previously checked a different repository (e.g. upstream Yigder/Prism).
+        if (prefs.getString("repo", null) != REPO) {
+            prefs.edit().clear().putString("repo", REPO).apply()
+            _available.value = null
+        }
         // A finished update leaves its APK behind; it's no use once that version is running.
         if (_available.value == null) scope.launch(Dispatchers.IO) { dir.deleteRecursively() }
     }
 
     private fun saved(): AppUpdate? {
+        if (prefs.getString("repo", null) != REPO) return null
         val v = prefs.getString("latest_version", null) ?: return null
         val url = prefs.getString("latest_url", null) ?: return null
         return AppUpdate(v, url).takeIf { isNewer(v, BuildConfig.VERSION_NAME) && v != prefs.getString("dismissed", null) }
@@ -129,10 +135,12 @@ class UpdateChecker(private val context: Context, private val http: OkHttpClient
             if (r.code == 304) { prefs.edit().putLong("checked_at", System.currentTimeMillis()).apply(); _available.value = saved(); return }
             r.header("ETag")?.let { prefs.edit().putString("etag", it).apply() }
             val json = InnerTube.json.parseToJsonElement(r.body.string())
-            val version = json.str("tag_name")?.removePrefix("v")?.trim() ?: error("GitHub's answer had no version")
-            val apk = json.arr("assets")?.firstOrNull { it.str("name")?.endsWith(".apk", true) == true }?.str("browser_download_url")
+            val version = json.str("tag_name")?.removePrefix("v")?.removePrefix("V")?.trim() ?: error("GitHub's answer had no version")
+            val assets = json.arr("assets").orEmpty()
+            val apk = assets.firstOrNull { it.str("name").equals(RELEASE_APK_NAME, ignoreCase = true) }?.str("browser_download_url")
+                ?: assets.firstOrNull { it.str("name")?.endsWith(".apk", ignoreCase = true) == true }?.str("browser_download_url")
             val url = apk ?: json.str("html_url") ?: "https://github.com/$REPO/releases/latest"
-            prefs.edit().putString("latest_version", version).putString("latest_url", url).putLong("checked_at", System.currentTimeMillis()).apply()
+            prefs.edit().putString("repo", REPO).putString("latest_version", version).putString("latest_url", url).putLong("checked_at", System.currentTimeMillis()).apply()
             _available.value = saved()
         }
     }
@@ -142,8 +150,8 @@ class UpdateChecker(private val context: Context, private val http: OkHttpClient
         val req = Request.Builder().url("https://github.com/$REPO/releases/latest").header("User-Agent", "Prism/${BuildConfig.VERSION_NAME}").build()
         http.newBuilder().followRedirects(false).followSslRedirects(false).build().newCall(req).execute().use { r ->
             val version = versionFromLatestRedirect(r.header("Location")) ?: return@use false
-            prefs.edit().putString("latest_version", version)
-                .putString("latest_url", "https://github.com/$REPO/releases/download/v$version/Prism.apk")
+            prefs.edit().putString("repo", REPO).putString("latest_version", version)
+                .putString("latest_url", "https://github.com/$REPO/releases/download/v$version/$RELEASE_APK_NAME")
                 .putLong("checked_at", System.currentTimeMillis()).apply()
             _available.value = saved()
             true
@@ -383,16 +391,17 @@ class UpdateChecker(private val context: Context, private val http: OkHttpClient
     enum class InstallStep { START, WAIT, REOPEN }
 
     companion object {
-        const val REPO = "Yigder/Prism"
+        const val REPO = "star123456789k/star"
+        const val RELEASE_APK_NAME = "Prism-release.apk"
 
         /** How long between background checks (#278: was six hours). */
         const val CHECK_EVERY_MS = 3_600_000L
 
         fun dueToCheck(now: Long, checkedAt: Long): Boolean = now - checkedAt !in 0 until CHECK_EVERY_MS
 
-        /** "1.8.1" from a redirect to ".../releases/tag/v1.8.1"; null for anywhere else (no release yet, a sign-in page). */
+        /** "1.8.8.5-b77" from a redirect to ".../releases/tag/v1.8.8.5-b77"; null for anywhere else. */
         fun versionFromLatestRedirect(location: String?): String? =
-            location?.substringAfter("/releases/tag/", "")?.substringBefore('?')?.removePrefix("v")?.trim()
+            location?.substringAfter("/releases/tag/", "")?.substringBefore('?')?.removePrefix("v")?.removePrefix("V")?.trim()
                 ?.takeIf { it.isNotEmpty() && it.first().isDigit() }
 
         /**
@@ -405,15 +414,38 @@ class UpdateChecker(private val context: Context, private val http: OkHttpClient
             else -> InstallStep.START
         }
 
-        /** "1.10.0" is newer than "1.9.2"; anything after a dash ("-beta") is ignored. */
+        private val BUILD_SUFFIX_REGEX = Regex("^(?:b|build\\.?|r)?(\\d+)$", RegexOption.IGNORE_CASE)
+
+        /**
+         * Compares dot-separated base versions ("1.10.0" > "1.9.2") and CI build suffixes
+         * ("1.8.8-b77" > "1.8.8-b76", "1.8.8-b100" > "1.8.8-b99", "1.8.8-b1" > "1.8.8").
+         */
         fun isNewer(candidate: String, current: String): Boolean {
-            fun parts(v: String) = v.substringBefore('-').split('.').map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
-            val a = parts(candidate); val b = parts(current)
+            fun normalize(v: String) = v.trim().removePrefix("v").removePrefix("V")
+            fun baseParts(v: String) = v.substringBefore('-').split('.').map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+            fun buildNumber(v: String): Int? {
+                val suffix = v.substringAfter('-', "").trim()
+                if (suffix.isEmpty()) return null
+                return BUILD_SUFFIX_REGEX.matchEntire(suffix)?.groupValues?.get(1)?.toIntOrNull()
+            }
+
+            val cand = normalize(candidate)
+            val curr = normalize(current)
+            val a = baseParts(cand)
+            val b = baseParts(curr)
             for (i in 0 until maxOf(a.size, b.size)) {
-                val x = a.getOrElse(i) { 0 }; val y = b.getOrElse(i) { 0 }
+                val x = a.getOrElse(i) { 0 }
+                val y = b.getOrElse(i) { 0 }
                 if (x != y) return x > y
             }
-            return false
+
+            val candBuild = buildNumber(cand)
+            val currBuild = buildNumber(curr)
+            return when {
+                candBuild != null && currBuild != null -> candBuild > currBuild
+                candBuild != null && !curr.contains('-') -> candBuild > 0
+                else -> false
+            }
         }
     }
 }
