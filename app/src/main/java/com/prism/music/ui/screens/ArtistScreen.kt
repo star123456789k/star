@@ -155,7 +155,10 @@ private class ArtistSections(page: ArtistPage) {
     private fun take(match: (Shelf) -> Boolean): Shelf? = rest.firstOrNull(match)?.also { rest.remove(it) }
     private fun Shelf.t() = title.lowercase()
 
-    val topSongs = take { s -> s.items.isNotEmpty() && s.items.all { it is SongItem && !it.song.isVideo } && s.t().contains("song") }
+    val topSongs = take { s ->
+        s.items.isNotEmpty() && s.items.all { it is SongItem && !it.song.isVideo } &&
+            (s.t().contains("song") || s.t().contains("인기") || s.t().contains("노래") || s.t().contains("곡"))
+    }
     val albums = take { it.t() == "albums" }?.newestFirst()
     val singles = take { it.t().contains("single") || it.t() == "eps" }?.newestFirst()
     val videos = take { it.t() == "videos" || it.t().contains("music video") }
@@ -249,13 +252,22 @@ private fun ArtistContent(opened: ArtistOpened, bottomPadding: Dp) {
         }
     }
     val quickTop = remember(quickTopItems) { quickTopItems.map { it.song } }
-    val topPlaysById = remember(quickTopItems) {
-        quickTopItems.mapNotNull { item -> item.plays?.let { item.song.id to it } }.toMap()
-    }
-    val fullTop by produceState<List<Song>?>(null, page.id, offline) {
+    val fullTopPage by produceState<com.prism.music.data.model.CollectionPage?>(null, page.id, offline) {
         val id = sections.topSongs?.moreBrowseId?.takeIf { it.startsWith("VL") } ?: return@produceState
         if (offline) return@produceState
-        value = runCatching { c.ytm.playlist(id).songs }.getOrNull()?.filter { !it.isVideo }
+        value = runCatching { c.ytm.playlist(id) }.getOrNull()
+    }
+    val fullTop = remember(fullTopPage) { fullTopPage?.songs?.filter { !it.isVideo } }
+    val topPlaysById = remember(quickTopItems, fullTopPage) {
+        buildMap {
+            quickTopItems.forEach { item -> item.plays?.let { put(item.song.id, it) } }
+            fullTopPage?.trackPlays?.forEach { (id, plays) ->
+                if (plays > 0L) {
+                    put(id, plays)
+                    com.prism.music.custom.CustomSongStats.seedPlayCount(id, plays)
+                }
+            }
+        }
     }
     val topSongs = fullTop?.takeIf { it.size > quickTop.size }?.take(TOP_SONGS) ?: quickTop
     // Which of the page's songs play right now (null: all of them).

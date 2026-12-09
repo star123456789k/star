@@ -393,11 +393,6 @@ class AppContainer(val app: Application) {
             if (s.isLocal) localMusic.uriFor(s.id) else localLossless.match(s)?.uri
         }
         fileLyrics = { s -> if (settings.current.behavior.embeddedLyrics) files.lyricsOf(s) else null }
-        unsyncedFallback = { s, force ->
-            if (com.prism.music.custom.CustomSettings.isNamuwikiLyricsEnabled(app)) {
-                com.prism.music.custom.NamuwikiLyricsProvider.fetchAsUnsyncedLyrics(app, http, s, force)
-            } else null
-        }
     }
     /** Search by a line of the lyrics, from the box itself (1.7.6). */
     val lyricSearch = com.prism.music.data.lyrics.LyricSearch(http, ytm, db.lyricsSearch(), db.songs(), lyrics::textLines)
@@ -766,9 +761,7 @@ class AppContainer(val app: Application) {
     /** "Listening to Prism" on the listener's Discord profile, when they've turned it on (Settings → Discord). */
     val discord = com.prism.music.playback.DiscordPresence(app, http, scope)
     init {
-        scope.launch {
-            settings.flow.collect { s -> discord.setEnabled(s.discordPresence && discord.signedIn) }
-        }
+        discord.setEnabled(false)
     }
 
     /** Listen Together sessions on the local network. */

@@ -539,7 +539,7 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
         // Done button sat under the tab bar on phones, which it measures itself against when it's opened from Settings).
         val onboardingPicker = (route?.startsWith(Routes.PICK_ARTISTS) == true || route?.startsWith(Routes.ACCOUNT) == true) &&
             backStack?.arguments?.getBoolean("onboarding") == true
-        val showChrome = route != Routes.LOGIN && route != Routes.LOGIN_ADD && route != Routes.DISCORD_LOGIN &&
+        val showChrome = route != Routes.LOGIN && route != Routes.LOGIN_ADD &&
             route != Routes.SPOTIFY_BEFORE && route != Routes.SPOTIFY_LOGIN && route != Routes.WELCOME && !onboardingPicker
         val inSettingsScreen = route != null && (
             route == Routes.SETTINGS ||
@@ -551,7 +551,6 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
                 route == Routes.BRING_HISTORY ||
                 route == Routes.IMPORT_REVIEW ||
                 route.startsWith(Routes.GUIDE) ||
-                route == Routes.SUPPORTERS ||
                 route == Routes.DESIGN_GALLERY
             )
         val hideBottomTabBar = inSettingsScreen && (route != Routes.SETTINGS || NavTab.SETTINGS !in settings.navTabs)
@@ -797,7 +796,6 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
                         composable(Routes.EXPLORE) { ScreenBackdrop(BackdropScreen.SEARCH) { com.prism.music.ui.screens.ExploreScreen(bottomPadding) } }
                         composable(Routes.IMPORT) { ScreenBackdrop(BackdropScreen.LIBRARY) { com.prism.music.ui.screens.ImportScreen(bottomPadding) } }
                         composable(Routes.DESIGN_GALLERY) { ScreenBackdrop(BackdropScreen.SETTINGS) { com.prism.music.ui.components.DesignGallery(bottomPadding) } }
-                        composable(Routes.SUPPORTERS) { ScreenBackdrop(BackdropScreen.SETTINGS) { com.prism.music.ui.screens.settings.SupportersScreen(bottomPadding) } }
                         // 1.8.8: the Guide and its topics. HOOK (part B): onFirstSteps = start First steps again.
                         composable(Routes.GUIDE) { ScreenBackdrop(BackdropScreen.SETTINGS) { com.prism.music.ui.tour.GuideScreen(bottomPadding, onFirstSteps = { com.prism.music.ui.tour.FirstSteps.start(context) { com.prism.music.ui.tour.FirstSteps.quickPick?.let { c.player.cue(it) } } }) } }
                         composable(Routes.guideTopic("{topic}")) { ScreenBackdrop(BackdropScreen.SETTINGS) { com.prism.music.ui.tour.GuideTopicScreen(bottomPadding, it.arguments?.getString("topic")) } }
@@ -818,9 +816,6 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
                                 onDone = goRoot,
                                 onBack = { navController.popBackStack() },
                             )
-                        }
-                        composable(Routes.DISCORD_LOGIN) {
-                            com.prism.music.ui.screens.DiscordLoginScreen(onBack = { navController.popBackStack() })
                         }
                         composable(Routes.SPOTIFY_BEFORE) {
                             com.prism.music.ui.screens.SpotifyBeforeScreen(

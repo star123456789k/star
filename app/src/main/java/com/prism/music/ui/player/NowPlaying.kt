@@ -1533,7 +1533,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                         // Settings → Player → Title (1.7.4): centred titles sit in the middle of the screen (a space as wide
                         // as the buttons on the right balances them), until the cover shrinks into the header.
                         val showInlineButtons = collapsePastHalf || layout == com.prism.music.data.prefs.PlayerLayout.MINIMAL
-                        val centred = settings.player.titleAlign == com.prism.music.data.prefs.PlayerTitleAlign.CENTER && !collapsePastHalf
+                        val centred = false
                         // Like picked for the buttons row: one heart is enough while that row is on screen (the
                         // header keeps its own over the lyrics and the queue, and with Cover / Minimal, which hide the row).
                         val heartBelow = com.prism.music.data.prefs.PlayerButton.LIKE in settings.player.buttons &&

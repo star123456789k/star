@@ -150,28 +150,77 @@ object GuideTours {
 @Composable
 fun GuideScreen(bottomPadding: Dp, onFirstSteps: (() -> Unit)? = null) {
     val nav = LocalNavigator.current
-    GuideContent(bottomPadding, onFirstSteps) { nav.go(Routes.guideTopic(it.name.lowercase())) }
+    GuideContent(
+        bottomPadding = bottomPadding,
+        onFirstSteps = onFirstSteps,
+        onTopic = { nav.go(Routes.guideTopic(it.name.lowercase())) },
+        onShowMe = { nav.go(it) },
+    )
 }
 
-/** The Guide's page: First steps, the search line, the topics. */
+/** Cards across all topics matching [query], newest first. */
+internal fun guideMatchingCards(query: String): List<Pair<TourTopic, TourStep>> {
+    val q = query.trim()
+    if (q.isEmpty()) return emptyList()
+    return TourTopic.entries.flatMap { topic ->
+        topic.cards.filter { card ->
+            (listOf(topic.title, card.title, card.body) + card.points).any { it.contains(q, ignoreCase = true) }
+        }.map { topic to it }
+    }
+}
+
+/** The Guide's page: First steps, the search line, the topics (with card counts), and direct matching cards when searching. */
 @Composable
-fun GuideContent(bottomPadding: Dp, onFirstSteps: (() -> Unit)?, onTopic: (TourTopic) -> Unit) {
+fun GuideContent(
+    bottomPadding: Dp,
+    onFirstSteps: (() -> Unit)?,
+    onTopic: (TourTopic) -> Unit,
+    onShowMe: (String) -> Unit = {},
+) {
     var query by rememberSaveable { mutableStateOf("") }
     val topics = remember(query) { guideTopics(query) }
+    val matchingCards = remember(query) { guideMatchingCards(query) }
     SettingsPageScaffold(tr(R.string.guide), bottomPadding) {
-        if (onFirstSteps != null) item("guide:first") {
+        if (onFirstSteps != null && query.isBlank()) item("guide:first") {
             Offer(tr(R.string.guide_first_steps), tr(R.string.guide_first_steps_line), tr(R.string.guide_first_steps_again), GuideTags.FIRST_STEPS, onFirstSteps)
         }
         item("guide:search") {
             SearchField(query, tr(R.string.guide_search_hint), { query = it }, Modifier.padding(bottom = 14.dp).testTag(GuideTags.SEARCH))
         }
-        if (topics.isEmpty()) item("guide:nothing") {
-            Text(
-                tr(R.string.guide_nothing_found), Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag(GuideTags.NOTHING),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else group(null, key = "guide:topics") {
-            for (t in topics) LinkRow(t.title, Modifier.testTag(GuideTags.TOPIC), value = t.line, icon = t.icon) { onTopic(t) }
+        if (topics.isEmpty() && matchingCards.isEmpty()) {
+            item("guide:nothing") {
+                Text(
+                    tr(R.string.guide_nothing_found), Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag(GuideTags.NOTHING),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            if (topics.isNotEmpty()) {
+                group(if (query.isNotBlank()) "일치하는 주제" else null, key = "guide:topics") {
+                    for (t in topics) {
+                        val count = t.cards.size
+                        LinkRow(
+                            t.title,
+                            Modifier.testTag(GuideTags.TOPIC),
+                            value = "${t.line} · ${count}개 안내",
+                            icon = t.icon,
+                        ) { onTopic(t) }
+                    }
+                }
+            }
+            if (matchingCards.isNotEmpty()) {
+                item("guide:matches:header") {
+                    Text(
+                        "검색된 안내 카드 (${matchingCards.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 8.dp, top = 6.dp, bottom = 8.dp),
+                    )
+                }
+                matchingCards.forEachIndexed { idx, (_, card) ->
+                    item("guide:match:$idx") { GuideCard(card, onShowMe) }
+                }
+            }
         }
     }
 }

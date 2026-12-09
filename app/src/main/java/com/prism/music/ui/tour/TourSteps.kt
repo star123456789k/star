@@ -320,21 +320,6 @@ const val V1_8_8_5 = 70
             topic = TourTopic.LIBRARY,
         ),
         TourStep(
-            V1_7_3, PrismIcons.Looks, tr(R.string.looks),
-            tr(R.string.settings_customize_prism_looks_your_whole),
-            listOf(
-                tr(R.string.try_prism_s_own_paper_midnight),
-                tr(R.string.save_yours_update_it_when_you),
-                tr(R.string.browse_looks_people_shared_under_from),
-                tr(R.string.one_look_by_day_and_another),
-                tr(R.string.every_look_page_shows_home_the),
-                tr(R.string.customize_by_tapping_hold_the_settings),
-            ),
-            listOf(PrismIcons.Sun, PrismIcons.Moon, PrismIcons.Undo),
-            showMe = Routes.settings("looks"),
-            topic = TourTopic.LOOKS,
-        ),
-        TourStep(
             V1_7_4, PrismIcons.PlayCircle, tr(R.string.the_player_your_way),
             tr(R.string.settings_customize_prism_player_or_player),
             listOf(
@@ -436,10 +421,8 @@ const val V1_8_8_5 = 70
                 tr(R.string.everything_about_how_prism_looks_is),
                 tr(R.string.gestures_and_buttons_in_controls_gestures),
                 tr(R.string.every_mobile_data_choice_on_one),
-                tr(R.string.android_auto_speakers_discord_and_last),
-                tr(R.string.performance_mode_at_the_top_for),
             ),
-            listOf(PrismIcons.Settings, PrismIcons.Speed),
+            listOf(PrismIcons.Settings, PrismIcons.Search),
             showMe = Routes.SETTINGS,
             topic = TourTopic.LOOKS,
         ),
@@ -483,18 +466,6 @@ const val V1_8_8_5 = 70
             listOf(PrismIcons.Speed, PrismIcons.Equalizer),
             showMe = Routes.settings("sound"),
             topic = TourTopic.SOUND,
-        ),
-        TourStep(
-            V1_7_8, PrismIcons.Looks, tr(R.string.classic_prism),
-            tr(R.string.liked_how_prism_1_6_looked),
-            listOf(
-                tr(R.string.the_classic_look_customize_prism_looks),
-                tr(R.string.or_only_its_icons_its_bold),
-                tr(R.string.the_player_s_buttons_apart_instead),
-            ),
-            listOf(PrismIcons.Looks, PrismIcons.Category),
-            showMe = Routes.settings("looks"),
-            topic = TourTopic.LOOKS,
         ),
         TourStep(
             V1_7_8, PrismIcons.QueueMusic, tr(R.string.also_new),
@@ -938,8 +909,6 @@ const val V1_8_8_5 = 70
                 tr(R.string.tour_1876_also_cast),
                 tr(R.string.tour_1876_also_history),
             ),
-            // The release's last card carries the one line about supporting Prism (plan-1.8.7.6 §4.1 S6).
-            support = true,
             topic = TourTopic.PLAYING,
         ),
         // 1.8.8, the first release under the two-card rule (plan-tour.md §3 C, D8): the headline, whose Show me uses the
@@ -969,7 +938,6 @@ const val V1_8_8_5 = 70
                 tr(R.string.tour_1885_also_likes),
             ),
             listOf(PrismIcons.Library, PrismIcons.Folder),
-            support = true,
             topic = TourTopic.LIBRARY,
         ),
         TourStep(
@@ -998,7 +966,42 @@ const val V1_8_8_5 = 70
                 tr(R.string.tour_188_also_tv, tr(R.string.clear_cache)),
             ),
             listOf(PrismIcons.Mic, PrismIcons.Tv),
-            support = true,
+            topic = TourTopic.PLAYING,
+        ),
+        TourStep(
+            V1_8_8_5, PrismIcons.Translate, "AI 가사 번역 · 곡명 번역 · AI 곡 해석",
+            "외국어 곡의 가사와 제목을 자연스러운 한국어로 확인하고, 곡의 배경과 가사 의미를 AI로 바로 살펴볼 수 있습니다.",
+            listOf(
+                "설정 › 가사 및 싱에서 AI 번역과 곡명 번역 옵션을 관리할 수 있습니다.",
+                "재생 화면 메뉴에서 AI 곡 분석을 열어 곡 분위기, 배경, 핵심 가사 해설을 확인하세요.",
+                "제목 번역 유무와 관계없이 곡 제목은 좌상단, 아티스트는 우하단으로 깔끔하게 정렬됩니다.",
+            ),
+            listOf(PrismIcons.Lyrics, PrismIcons.Translate),
+            showMe = Routes.settings(SettingsPageId.LYRICS_SING.key),
+            topic = TourTopic.LYRICS,
+        ),
+        TourStep(
+            V1_8_8_5, PrismIcons.Palette, "비주얼라이저 & 곡 분위기 이펙트",
+            "재생 화면을 더 생동감 있게 꾸며 주는 클래식 비주얼라이저와 곡 자동 분위기 이펙트를 제공합니다.",
+            listOf(
+                "설정 › 플레이어에서 클래식(Auto) 비주얼라이저와 곡 자동 분위기 이펙트를 간편하게 켜고 끌 수 있습니다.",
+                "부드러운 고주사율 스크롤은 별도 설정 없이 항상 켜져 쾌적하게 동작합니다.",
+                "아티스트 페이지의 인기곡 목록에서는 음원 재생수를 함께 확인할 수 있습니다.",
+            ),
+            listOf(PrismIcons.Palette, PrismIcons.Stats),
+            showMe = Routes.settings(SettingsPageId.PLAYER.key),
+            topic = TourTopic.LOOKS,
+        ),
+        TourStep(
+            V1_8_8_5, PrismIcons.Info, "자동 업데이트 · 백업 · 오픈소스 출처",
+            "원본 Prism(GNU GPL-3.0)을 기반으로 제작된 수정 버전으로, 인앱 업데이트와 재생 환경 진단을 지원합니다.",
+            listOf(
+                "설정 › 백업 및 정보에서 새 버전이 출시되면 바로 다운로드해 덮어쓰기 업데이트할 수 있습니다.",
+                "재생이 원활하지 않을 때는 '재생이 잘 되고 있나요?' 진단으로 네트워크·스트림·배터리·알림 상태를 한 번에 점검하세요.",
+                "원본 Prism 프로젝트 출처(github.com/Yigder/Prism)와 GNU GPL-3.0 라이선스 전문은 '오픈소스 라이선스'에서 언제든 확인할 수 있습니다.",
+            ),
+            listOf(PrismIcons.Update, PrismIcons.CheckCircle),
+            showMe = Routes.settings(SettingsPageId.BACKUP_ABOUT.key),
             topic = TourTopic.PLAYING,
         ),
         TourStep(

@@ -697,10 +697,12 @@ class YouTubeMusic(
         val shelf = res.findFirst("musicPlaylistShelfRenderer") ?: res.findFirst("musicShelfRenderer")
         val songs = playlistRows(shelf)
         val trackPlays = shelf.findAll("musicResponsiveListItemRenderer").mapNotNull { r ->
-            val vid = r.str("playlistItemData", "videoId") ?: return@mapNotNull null
-            Parser.playCount(r)?.let { plays ->
-                com.prism.music.custom.CustomSongStats.seedPlayCount(vid, plays)
-                vid to plays
+            val parsed = Parser.responsive(r) as? SongItem
+            val vid = r.str("playlistItemData", "videoId") ?: parsed?.song?.id ?: return@mapNotNull null
+            val plays = Parser.playCount(r) ?: parsed?.plays
+            plays?.takeIf { it > 0L }?.let { p ->
+                com.prism.music.custom.CustomSongStats.seedPlayCount(vid, p)
+                vid to p
             }
         }.toMap()
         val owned = editable != null && api.signedIn

@@ -138,5 +138,12 @@ class LiveProbe(private val c: AppContainer, private val context: Context = c.ap
             val app = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
             runCatching { context.startActivity(list) }.recoverCatching { context.startActivity(app) }
         }
+
+        /** Android's notification settings for this app, falling back to app info. */
+        fun openNotificationPage(context: Context) {
+            val notif = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            val app = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+            runCatching { context.startActivity(notif) }.recoverCatching { context.startActivity(app) }
+        }
     }
 }

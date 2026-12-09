@@ -23,7 +23,12 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.remember
+import com.prism.music.ui.components.SearchField
+
 const val SOURCE_URL = "https://github.com/Yigder/Prism"
+const val FORK_SOURCE_URL = "https://github.com/star123456789k/star"
 
 /** A library shipped in the APK; [text] names its license text in assets/licenses/. */
 private class Library(val name: String, val by: String, val license: String, val text: String, val url: String)
@@ -49,7 +54,7 @@ private val libraries = listOf(
     Library(tr(R.string.ipadic_downloaded_with_japanese_reading_data), tr(R.string.nara_institute_of_science_and_technology), tr(R.string.ipadic_license), "ipadic", "https://github.com/atilika/kuromoji"),
     Library(tr(R.string.material_3_adaptive_androidx_window), tr(R.string.the_android_open_source_project), tr(R.string.apache_2_0), "apache-2.0", "https://developer.android.com/jetpack/androidx"),
     // Prism TV (1.8.0): the name is the library's own, the same in every language.
-    Library(tr(R.string.compose_for_tv),tr(R.string.the_android_open_source_project), tr(R.string.apache_2_0), "apache-2.0", "https://developer.android.com/jetpack/androidx/releases/tv"),
+    Library(tr(R.string.compose_for_tv), tr(R.string.the_android_open_source_project), tr(R.string.apache_2_0), "apache-2.0", "https://developer.android.com/jetpack/androidx/releases/tv"),
     Library(tr(R.string.songrec_song_recognition_s_audio_fingerprint), tr(R.string.marin_m), tr(R.string.gpl_3_0), "gpl-3.0", "https://github.com/marin-m/SongRec"),
     // 1.8.7.5: the Spotify sign-in's reads are Prism's own code; which reads the web player makes was learned from Meld.
     Library(tr(R.string.meld_spotify_reads), tr(R.string.francesco_grazioso), tr(R.string.gpl_3_0), "gpl-3.0", "https://github.com/FrancescoGrazioso/Meld"),
@@ -69,21 +74,60 @@ private val libraries = listOf(
     Library(tr(R.string.opendyslexic_the_dyslexia_friendly_font), tr(R.string.abbie_gonzalez), tr(R.string.sil_open_font_license_1_1), "opendyslexic", "https://github.com/antijingoist/opendyslexic"),
 )
 
-/** Settings → About → Open-source licenses: Prism's own license, then everything it ships with. */
+/** Settings → About → Open-source licenses: original Prism attribution, GPL-3.0 license, and searchable bundled libraries. */
 @Composable
 fun LicensesPage() {
     val uri = LocalUriHandler.current
+    var query by rememberSaveable { mutableStateOf("") }
+    val filtered = remember(query) {
+        val q = query.trim()
+        if (q.isEmpty()) libraries
+        else libraries.filter {
+            it.name.contains(q, ignoreCase = true) ||
+                it.by.contains(q, ignoreCase = true) ||
+                it.license.contains(q, ignoreCase = true)
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
-        Group(tr(R.string.app_name)) {
-            Note(tr(R.string.prism_is_free_software_under_the))
-            Item(tr(R.string.source_code), SOURCE_URL.removePrefix("https://"), onClick = { uri.openUri(SOURCE_URL) }) {
+        Group("원본 출처 및 라이선스 (GNU GPL-3.0)") {
+            Note(
+                "이 앱은 오픈소스 Prism 프로젝트(Yigder/Prism)를 기반으로 제작된 수정 버전이며, 원본과 동일하게 GNU General Public License v3.0 (GPL-3.0 이상) 라이선스를 따릅니다.",
+            )
+            Item(
+                "원본 Prism 프로젝트 (출처)",
+                SOURCE_URL.removePrefix("https://"),
+                onClick = { runCatching { uri.openUri(SOURCE_URL) } },
+            ) {
                 Icon(PrismIcons.OpenInNew, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            LicenseRow(tr(R.string.gnu_gpl_3_0), tr(R.string.prism_s_license), "gpl-3.0")
+            Item(
+                "현재 앱 소스 저장소",
+                FORK_SOURCE_URL.removePrefix("https://"),
+                onClick = { runCatching { uri.openUri(FORK_SOURCE_URL) } },
+            ) {
+                Icon(PrismIcons.OpenInNew, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            LicenseRow(
+                tr(R.string.gnu_gpl_3_0),
+                "원본 Prism 및 본 앱의 라이선스 전문 보기",
+                "gpl-3.0",
+            )
         }
-        Group(tr(R.string.built_with)) {
-            Note(tr(R.string.tap_one_to_read_its_license))
-            libraries.forEach { LicenseRow(it.name, "${it.license} · ${it.by}", it.text, it.url) }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SearchField(
+                query = query,
+                hint = "라이브러리, 제작자 또는 라이선스 검색",
+                onChange = { query = it },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Group("${tr(R.string.built_with)} (${filtered.size}/${libraries.size})") {
+                if (filtered.isEmpty()) {
+                    Note("일치하는 오픈소스 라이브러리가 없습니다.")
+                } else {
+                    Note(tr(R.string.tap_one_to_read_its_license))
+                    filtered.forEach { LicenseRow(it.name, "${it.license} · ${it.by}", it.text, it.url) }
+                }
+            }
         }
     }
 }
@@ -98,7 +142,7 @@ private fun LicenseRow(title: String, subtitle: String, text: String, url: Strin
     }
     AnimatedVisibility(open) {
         Column {
-            if (url != null) Item(tr(R.string.project_page), url.removePrefix("https://"), onClick = { uri.openUri(url) }) {
+            if (url != null) Item(tr(R.string.project_page), url.removePrefix("https://"), onClick = { runCatching { uri.openUri(url) } }) {
                 Icon(PrismIcons.OpenInNew, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { LicenseText(text) }

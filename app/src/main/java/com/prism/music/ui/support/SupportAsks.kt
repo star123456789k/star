@@ -63,19 +63,8 @@ object SupportAsks {
         val zone: ZoneId = ZoneId.systemDefault(),
     )
 
-    /** Whether [ask] may show now. */
-    fun due(ask: Ask, s: State): Boolean {
-        if (s.supported || s.tv || !s.onboarded) return false
-        if (s.now - s.installedAt < QUIET_DAYS * DAY_MS) return false
-        if (ask.key in s.shown) return false
-        // One ask a day: another one shown today makes this one wait for tomorrow. (The same ask seen earlier today,
-        // the Home card not yet answered, may stay.)
-        if (s.lastAskAt > 0 && s.lastAskKey != ask.key && sameDay(s.lastAskAt, s.now, s.zone)) return false
-        return when (ask.kind) {
-            Kind.HOME_HOURS -> s.listenedMs >= HOURS_MS && !s.otherHomeOffer
-            else -> true
-        }
-    }
+    /** Support asks are disabled in this build. */
+    fun due(ask: Ask, s: State): Boolean = false
 
     fun sameDay(a: Long, b: Long, zone: ZoneId): Boolean =
         Instant.ofEpochMilli(a).atZone(zone).toLocalDate() == Instant.ofEpochMilli(b).atZone(zone).toLocalDate()

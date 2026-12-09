@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">YT Music</string>
     <string name="tile_recognize">Recognize song</string>
@@ -5642,7 +5642,7 @@
     <!-- 1.8.4 root lines -->
     <!-- old_cleanup -->
     <string name="root_looks_short">Whole looks, day and night</string>
-    <string name="root_accounts_short">Last.fm · Spotify · Discord</string>
+    <string name="root_accounts_short">Last.fm · Spotify</string>
     <string name="root_accounts_discord_on">Discord on · Last.fm · Spotify</string>
     <string name="root_backup_short">YT Music %1$s · backup, updates</string>
     <string name="root_connect_short">Play on speakers and TVs</string>

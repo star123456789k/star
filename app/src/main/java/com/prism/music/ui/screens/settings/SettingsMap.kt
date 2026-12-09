@@ -76,8 +76,8 @@ enum class SettingsPageId(
     ),
     ACCOUNTS_SHARING(
         "accounts_sharing", SettingsRootGroup.CONNECTIONS, tr(R.string.root_accounts_sharing), PrismIcons.Groups,
-        listOf(tr(R.string.devices_connections), tr(R.string.discord), LAST_FM, tr(R.string.spotify)).joinToString(" "),
-        tr(R.string.rich_presence_status) + " " + tr(R.string.lastfm_last_fm_scrobble_scrobbling),
+        listOf(tr(R.string.devices_connections), LAST_FM, tr(R.string.spotify)).joinToString(" "),
+        tr(R.string.lastfm_last_fm_scrobble_scrobbling),
     ),
     LANGUAGE_REGION("language_region", SettingsRootGroup.APP, tr(R.string.language_and_region), PrismIcons.Globe, tr(R.string.language)),
     BACKUP_ABOUT("backup_about", SettingsRootGroup.APP, tr(R.string.backup_about), PrismIcons.Info, "");
@@ -132,7 +132,6 @@ object SettingsMap {
             // Devices & connections: Android Auto, then links to the pages that are root entries now.
             "devices" to Alias(SettingsPageId.CAR),
             "connect" to Alias(SettingsPageId.SPEAKERS_TVS_BROWSER),
-            "discord" to Alias(SettingsPageId.ACCOUNTS_SHARING, tr(R.string.discord)),
             "lastfm" to Alias(SettingsPageId.ACCOUNTS_SHARING, LAST_FM),
             "spotify" to Alias(SettingsPageId.ACCOUNTS_SHARING, tr(R.string.spotify)),
             "language" to Alias(SettingsPageId.LANGUAGE_REGION),

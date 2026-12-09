@@ -35,7 +35,6 @@ enum class LyricsTranslationSource(
     val fullLabel: String,
     val accentColorHex: Long,
 ) {
-    NAMUWIKI("나무위키", "나무위키 번역", 0xFF34D399),
     AI("AI", "AI 번역", 0xFFC084FC),
     AI_REFINED("AI 개선", "AI 개선 번역", 0xFFFBBF24),
     GOOGLE("Google", "Google 번역", 0xFF60A5FA),
@@ -93,7 +92,6 @@ object CustomTranslationManager {
     fun retranslateSongLyrics(context: Context, songId: String) {
         val appCtx = context.applicationContext
         AiLyricsTranslator.clearCacheForSong(appCtx, songId)
-        NamuwikiLyricsProvider.clearCacheForSong(appCtx, songId)
         setTranslationSource(songId, null)
         _lyricsRetranslateFlow.value += 1
         Toast.makeText(appCtx, "AI 가사를 다시 번역하는 중...", Toast.LENGTH_SHORT).show()
@@ -278,8 +276,7 @@ object CustomTranslationManager {
         }
         val engine by AiTranslationConfigStore.engineFlow.collectAsState()
         val config by AiTranslationConfigStore.configFlow.collectAsState()
-        val namuwikiEnabled = CustomSettings.rememberNamuwikiLyricsEnabled()
-        return "${engine.name}_${config.provider.name}_${config.model}_${config.endpoint}_${config.apiKey.hashCode()}_${config.prompt.hashCode()}_$namuwikiEnabled"
+        return "${engine.name}_${config.provider.name}_${config.model}_${config.endpoint}_${config.apiKey.hashCode()}_${config.prompt.hashCode()}"
     }
 
     suspend fun translateComment(
@@ -392,40 +389,6 @@ object CustomTranslationManager {
         val aiConfig = if (aiEnabled) AiTranslationConfigStore.getConfig(appCtx) else null
         val hasRefinedAi = aiConfig != null && AiLyricsTranslator.isRefinedCached(appCtx, song.id, targetLang, aiConfig)
 
-        if (!hasRefinedAi && CustomSettings.isNamuwikiLyricsEnabled(appCtx) && targetLang.lowercase().startsWith("ko")) {
-            val namu = NamuwikiLyricsProvider.translateWithNamuwiki(
-                context = appCtx,
-                http = http,
-                song = song,
-                lines = lines,
-                targetLang = targetLang,
-                fallbackForUnmatched = { unmatchedLines ->
-                    if (aiEnabled && aiConfig != null) {
-                        runCatching {
-                            AiLyricsTranslator.translate(
-                                context = appCtx,
-                                http = http,
-                                songId = "${song.id}_namu_gap",
-                                lines = unmatchedLines,
-                                targetLang = targetLang,
-                                config = aiConfig,
-                            )
-                        }.onFailure { if (it is CancellationException) throw it }
-                            .getOrNull()
-                            ?: translateWithGoogleRepair(translator, unmatchedLines, targetLang)
-                    } else {
-                        translateWithGoogleRepair(translator, unmatchedLines, targetLang)
-                    }
-                },
-            )
-            if (namu != null) {
-                setTranslationSource(
-                    song.id,
-                    if (namu.sameLanguage) null else LyricsTranslationSource.NAMUWIKI,
-                )
-                return namu
-            }
-        }
         return if (aiEnabled) {
             var usedGoogleFallback = false
             val res = translate(

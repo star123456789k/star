@@ -254,19 +254,26 @@ object CustomSongStats {
         if (context != null) ensureLoaded(context)
         val cached = playCountCache[videoId]
         if (cached != null) return@withContext cached.takeIf { it > 0L }
+        var succeeded = false
         val fetched = try {
             playFetchGate.withPermit {
-                ytm.songFacts(videoId).count
+                ytm.songFacts(videoId).count.also { succeeded = true }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             null
         }
-        val resolved = fetched?.takeIf { it > 0L } ?: NO_COUNT
-        playCountCache[videoId] = resolved
-        if (context != null && resolved > 0L) persistToDisk(context)
-        resolved.takeIf { it > 0L }
+        val valid = fetched?.takeIf { it > 0L }
+        if (valid != null) {
+            playCountCache[videoId] = valid
+            if (context != null) persistToDisk(context)
+            return@withContext valid
+        }
+        if (succeeded) {
+            playCountCache[videoId] = NO_COUNT
+        }
+        null
     }
 
     /** 재생화면 좋아요 버튼용 유튜브 공식 좋아요 수 (예: "8.6천", "118만"). */

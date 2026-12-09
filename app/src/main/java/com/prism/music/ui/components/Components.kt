@@ -345,13 +345,14 @@ fun SongRowLayout(
             else -> MaterialTheme.typography.bodyLarge.copy(brush = com.prism.music.ui.theme.PrismTokens.spectrum(dark), fontWeight = FontWeight.Medium)
         }
         val titleColor = if (playing && pageMark != null) pageMark else scheme.onSurface
-        if (hasTranslation) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    song.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = titleStyle,
-                    color = titleColor,
-                )
+        Column(Modifier.weight(1f)) {
+            Text(
+                song.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = titleStyle,
+                color = titleColor,
+            )
+            val hasBadges = song.explicit || liked || videoSaved
+            if (hasTranslation || hasBadges || rightLabel.isNotBlank()) {
                 Row(
                     Modifier.fillMaxWidth().padding(top = 1.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -360,21 +361,25 @@ fun SongRowLayout(
                     if (song.explicit) Icon(PrismIcons.Explicit, tr(R.string.explicit), mark, tint = scheme.ink3)
                     if (liked) Icon(PrismIcons.HeartFilled, tr(R.string.liked), mark, tint = scheme.ink3)
                     if (videoSaved) Icon(PrismIcons.Video, tr(R.string.video_saved), mark, tint = scheme.ink3)
-                    val listTransSize = (12.5f * titleTransScale.coerceIn(0.75f, 1.35f)).sp
-                    Text(
-                        translatedTitle!!,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = listTransSize,
-                            lineHeight = listTransSize * 1.25f,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        color = scheme.onSurface.copy(alpha = 0.78f),
-                        modifier = Modifier.weight(1f),
-                    )
+                    if (hasTranslation) {
+                        val listTransSize = (12.5f * titleTransScale.coerceIn(0.75f, 1.35f)).sp
+                        Text(
+                            translatedTitle!!,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = listTransSize,
+                                lineHeight = listTransSize * 1.25f,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = scheme.onSurface.copy(alpha = 0.78f),
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
                     if (rightLabel.isNotBlank()) {
-                        Spacer(Modifier.width(8.dp))
+                        if (hasTranslation) Spacer(Modifier.width(8.dp))
                         Text(
                             rightLabel,
                             maxLines = 1,
@@ -382,41 +387,9 @@ fun SongRowLayout(
                             textAlign = TextAlign.End,
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
-                            modifier = Modifier.widthIn(max = 128.dp),
+                            modifier = Modifier.widthIn(max = if (hasTranslation) 128.dp else 220.dp),
                         )
                     }
-                }
-            }
-        } else {
-            Row(
-                Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val mark = Modifier.size(13.dp).padding(end = 3.dp)
-                    if (song.explicit) Icon(PrismIcons.Explicit, tr(R.string.explicit), mark, tint = scheme.ink3)
-                    if (liked) Icon(PrismIcons.HeartFilled, tr(R.string.liked), mark, tint = scheme.ink3)
-                    if (videoSaved) Icon(PrismIcons.Video, tr(R.string.video_saved), mark, tint = scheme.ink3)
-                    Text(
-                        song.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = titleStyle,
-                        color = titleColor,
-                    )
-                }
-                if (rightLabel.isNotBlank()) {
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        rightLabel,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.End,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        modifier = Modifier.widthIn(max = 148.dp),
-                    )
                 }
             }
         }

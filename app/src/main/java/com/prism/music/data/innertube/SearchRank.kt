@@ -184,7 +184,7 @@ object SearchRank {
         // Checked in order by prefix: longer words before the shorter ones they start with ("mil" before "mi", "mln" before "m").
         "mrd" to 1e9, "bn" to 1e9, "億" to 1e8, "亿" to 1e8, "억" to 1e8, "crore" to 1e7, "क" to 1e7, "lakh" to 1e5, "लाख" to 1e5,
         "mil" to 1e3, "mio" to 1e6, "mln" to 1e6, "млн" to 1e6, "mn" to 1e6, "mi" to 1e6, "jt" to 1e6, "tr" to 1e6, "ล้าน" to 1e6,
-        "مليون" to 1e6, "ألف" to 1e3, "萬" to 1e4, "万" to 1e4, "만" to 1e4, "тыс" to 1e3, "тис" to 1e3, "tys" to 1e3, "tsd" to 1e3,
+        "مليون" to 1e6, "ألف" to 1e3, "萬" to 1e4, "万" to 1e4, "만" to 1e4, "천" to 1e3, "千" to 1e3, "тыс" to 1e3, "тис" to 1e3, "tys" to 1e3, "tsd" to 1e3,
         "rb" to 1e3, "k" to 1e3, "m" to 1e6, "b" to 1e9,
     )
 

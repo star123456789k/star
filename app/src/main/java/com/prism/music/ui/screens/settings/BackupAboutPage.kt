@@ -39,6 +39,7 @@ import com.prism.music.playback.AudioDiagnostics
 import com.prism.music.tr
 import com.prism.music.ui.LocalNavigator
 import com.prism.music.ui.Routes
+import com.prism.music.ui.screens.FORK_SOURCE_URL
 import com.prism.music.ui.screens.LicensesPage
 import com.prism.music.ui.screens.SOURCE_URL
 import com.prism.music.ui.screens.SettingEntry
@@ -47,8 +48,6 @@ import com.prism.music.ui.screens.SettingsSection
 import com.prism.music.ui.screens.UpdateBanner
 import com.prism.music.ui.screens.rememberBackupFlow
 import com.prism.music.ui.screens.rememberRestoreFlow
-import com.prism.music.ui.support.SupportAsks
-import com.prism.music.ui.support.Supporters
 import com.prism.music.ui.theme.LocalAppSettings
 import com.prism.music.ui.theme.LocalContainer
 import kotlinx.coroutines.Dispatchers
@@ -212,19 +211,26 @@ internal fun BackupAboutContent(
         }
         // "Your data stays here" was a row that did nothing: its words are the group's ⓘ (§2.7).
         group(tr(R.string.about_3), info = tr(R.string.about_data_info)) {
-            // 1.8.7.6 Support Prism (plan-1.8.7.6 §4.1 S1–S3): Ko-fi opens in the browser, Prism never contacts it; the
-            // switch is the listener's word (nothing checks it) and turns every ask off; the names are shipped in the app.
-            LinkRow(tr(R.string.support_prism), value = KOFI, info = tr(R.string.support_prism_info), external = true) { SupportAsks.openKofi(uri) }
-            SwitchRow(
-                tr(R.string.i_ve_supported_prism), s.behavior.supported, info = tr(R.string.i_ve_supported_prism_info),
-                icon = if (s.behavior.supported) com.prism.music.ui.theme.PrismIcons.Heart else null,
-            ) { c.settings.setSupported(it) }
-            LinkRow(tr(R.string.supporters), value = tr(R.string.supporters_line)) { nav.go(Routes.SUPPORTERS) }
-            // The installed version is the Updates row's value line (and the root's); this one is where Prism comes from.
-            LinkRow(tr(R.string.source_code), value = tr(R.string.open_on_github), external = true) { runCatching { uri.openUri(SOURCE_URL) } }
-            // 1.8.8 (plan-tour.md D6): the Guide, every tour card by topic, in place of "Take the tour".
-            LinkRow(tr(R.string.guide), info = tr(R.string.guide_info)) { nav.go(Routes.GUIDE) }
-            LinkRow(tr(R.string.open_source_licenses), value = tr(R.string.gpl_3_0_or_later)) { nav.go(Routes.settings(SettingsSection.LICENSES.key)) }
+            LinkRow(
+                "원본 Prism 출처",
+                value = "github.com/Yigder/Prism · GNU GPL-3.0",
+                info = "이 앱은 오픈소스 Prism 프로젝트를 기반으로 제작되었으며 GNU GPL-3.0 라이선스를 따릅니다.",
+                external = true,
+            ) { runCatching { uri.openUri(SOURCE_URL) } }
+            LinkRow(
+                tr(R.string.source_code),
+                value = FORK_SOURCE_URL.removePrefix("https://"),
+                external = true,
+            ) { runCatching { uri.openUri(FORK_SOURCE_URL) } }
+            LinkRow(
+                tr(R.string.guide),
+                value = "주요 기능 안내 · 사용법 검색",
+                info = tr(R.string.guide_info),
+            ) { nav.go(Routes.GUIDE) }
+            LinkRow(
+                tr(R.string.open_source_licenses),
+                value = "원본 Prism · GNU GPL-3.0",
+            ) { nav.go(Routes.settings(SettingsSection.LICENSES.key)) }
             // Debug builds only, so it's left out of Settings search (named title: SettingsIndexTest skips it).
             if (BuildConfig.DEBUG) LinkRow(title = tr(R.string.design_gallery), info = tr(R.string.every_component_of_the_redesign_in)) { nav.go(Routes.DESIGN_GALLERY) }
         }
@@ -256,7 +262,8 @@ internal fun BackupAboutContent(
         // Not an explanation but what Prism has to say about itself: always on the page, under the groups.
         item(BACKUP_ABOUT_FOOT) {
             Text(
-                tr(R.string.unofficial_not_affiliated_with_google_or), Modifier.fillMaxWidth().padding(horizontal = 8.dp).testTag(BACKUP_ABOUT_FOOT),
+                "${tr(R.string.unofficial_not_affiliated_with_google_or)}\n원본 Prism (github.com/Yigder/Prism) 기반 · GNU GPL-3.0",
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp).testTag(BACKUP_ABOUT_FOOT),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
             )
         }
@@ -274,57 +281,6 @@ fun LicensesScreen(bottomPadding: Dp, showBack: Boolean = true, onSearch: (() ->
     }
 }
 
-/** Ko-fi's own name, the same in every language. */
-internal const val KOFI = "Ko-fi"
-
-/** The Supporters list's own tags (the page's names, the empty line). */
-internal object SupportersTags {
-    const val NAME = "supporters:name"
-    const val EMPTY = "supporters:empty"
-}
-
-/**
- * 1.8.7.6: the people who supported Prism (`supporters`), a screen of this page opened from About, in the licenses'
- * style: monthly members first under their own heading, then everyone else, from the list shipped in the app
- * ([Supporters]). Nothing is fetched. An empty list says so in one line, with the way to Ko-fi.
- */
-@Composable
-fun SupportersScreen(bottomPadding: Dp, showBack: Boolean = true) {
-    val context = LocalContext.current
-    val uri = LocalUriHandler.current
-    val list = remember { Supporters.read(context) }
-    SettingsPageScaffold(tr(R.string.supporters), bottomPadding, showBack = showBack) {
-        item("supporters") { SupportersList(list) { SupportAsks.openKofi(uri) } }
-    }
-}
-
-/** The list itself ([openKofi] is the only way out of the phone, and only on a tap). */
-@Composable
-internal fun SupportersList(list: Supporters, openKofi: () -> Unit) {
-    androidx.compose.foundation.layout.Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(22.dp)) {
-        if (list.isEmpty) {
-            com.prism.music.ui.screens.Group(tr(R.string.supporters), info = tr(R.string.supporters_info)) {
-                Box(Modifier.testTag(SupportersTags.EMPTY)) { com.prism.music.ui.screens.Note(tr(R.string.supporters_empty)) }
-                com.prism.music.ui.screens.Item(tr(R.string.support_prism), KOFI, onClick = openKofi) {
-                    androidx.compose.material3.Icon(com.prism.music.ui.theme.PrismIcons.OpenInNew, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            return@Column
-        }
-        @Composable fun names(title: String, names: List<String>, info: String?) {
-            com.prism.music.ui.screens.Group(title, info = info) {
-                names.forEach { n ->
-                    Text(
-                        n, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).testTag(SupportersTags.NAME),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                }
-            }
-        }
-        if (list.members.isNotEmpty()) names(tr(R.string.supporters_members), list.members, tr(R.string.supporters_info))
-        if (list.supporters.isNotEmpty()) names(tr(R.string.supporters_thank_you), list.supporters, if (list.members.isEmpty()) tr(R.string.supporters_info) else null)
-    }
-}
 
 /** The root's line for Backup & about: Prism's version, and what the page holds, in one short line. */
 fun backupAboutValue(s: AppSettings, dark: Boolean): String = tr(R.string.root_backup_short, com.prism.music.BuildConfig.VERSION_NAME)
@@ -349,13 +305,10 @@ val backupAboutIndex: List<SettingEntry> by lazy {
         SettingEntry(page, backup, tr(R.string.back_up), tr(R.string.backup_export_save_move_new_phone)),
         SettingEntry(page, backup, tr(R.string.restore_from_a_backup), tr(R.string.import_move_new_phone)),
         SettingEntry(page, updates, tr(R.string.check_for_updates), tr(R.string.update_new_version)),
-        SettingEntry(page, about, tr(R.string.support_prism), KOFI + " " + tr(R.string.support_prism_keywords)),
-        SettingEntry(page, about, tr(R.string.i_ve_supported_prism), tr(R.string.i_ve_supported_prism_keywords)),
-        SettingEntry(page, about, tr(R.string.supporters), tr(R.string.supporters_keywords)),
         // "Your data stays here" is the group's ⓘ now: its words still find About.
-        SettingEntry(page, about, tr(R.string.source_code), tr(R.string.app_name) + " " + tr(R.string.version_github) + " privacy " + tr(R.string.your_data_stays_here)),
+        SettingEntry(page, about, tr(R.string.source_code), "Prism GPL-3.0 " + tr(R.string.app_name) + " " + tr(R.string.version_github) + " privacy " + tr(R.string.your_data_stays_here)),
         SettingEntry(page, about, tr(R.string.guide), tr(R.string.guide_keywords) + " " + tr(R.string.take_the_tour)),
-        SettingEntry(page, about, tr(R.string.open_source_licenses), tr(R.string.license_gpl)),
+        SettingEntry(page, about, tr(R.string.open_source_licenses), "Prism " + tr(R.string.license_gpl)),
         SettingEntry(page, diagnostics, tr(R.string.selftest_title), tr(R.string.selftest_keywords)),
         SettingEntry(page, diagnostics, tr(R.string.playback_diagnostics), tr(R.string.stutter_judder_skip_glitch_lag_bluetooth) + " " + tr(R.string.a_log_for_tracking_down_stutters)),
         // The two crash rows show while a crash is kept on the phone (not a setting to turn on).

@@ -72,7 +72,6 @@ import kotlinx.coroutines.withContext
 val rootIndex: List<SettingEntry> by lazy {
     listOf(
         SettingEntry(null, tr(R.string.account), tr(R.string.account), tr(R.string.google_youtube_sign_in_sign_out)),
-        SettingEntry(null, tr(R.string.performance), tr(R.string.smooth_scrolling), tr(R.string.smooth_scrolling_keywords)),
     )
 }
 
@@ -108,18 +107,10 @@ fun SettingsRoot(
 ) {
     val c = LocalContainer.current
     val nav = LocalNavigator.current
-    // #336: whether this screen has a mode faster than its slowest (90 or 120 Hz); read once, it doesn't change.
-    val view = androidx.compose.ui.platform.LocalView.current
-    val fastScreen = remember(view) {
-        (view.context as? android.app.Activity)?.let { a ->
-            runCatching { com.prism.music.ui.displayModes(com.prism.music.ui.displayOf(a)).let { (m, id) -> com.prism.music.ui.hasFasterMode(m, id) } }.getOrDefault(false)
-        } ?: false
-    }
     SettingsRootContent(
         bottomPadding, LocalAppSettings.current, LocalIsDark.current, showBack, selected,
         account = { AccountCard() }, onPerformance = { c.settings.setPerformanceMode(it) },
         onOpen = onOpen, onRoute = { nav.go(it) }, searchFocus = searchFocus,
-        fastScreen = fastScreen, onSmoothScrolling = { c.settings.setSmoothScrolling(it) },
         onPerformanceKeep = { part, keep -> c.settings.setPerformanceKeeps(part, keep) },
     )
 }
@@ -182,15 +173,6 @@ internal fun SettingsRootContent(
             return@SettingsPageScaffold
         }
         item(accountKey) { account() }
-        // #336 (1.8.7): the screen's fastest refresh rate while Prism is open. Left out on a screen with nothing
-        // faster than 60 Hz, as other pages leave out what a phone can't do; still shown while on, to turn it off.
-        if (fastScreen || settings.behavior.smoothScrolling) group(null, key = performanceKey) {
-            SwitchRow(
-                tr(R.string.smooth_scrolling), settings.behavior.smoothScrolling,
-                info = tr(R.string.smooth_scrolling_info),
-                onChange = onSmoothScrolling,
-            )
-        }
         // Not `group(...)`: five titled groups would give the root jump chips, and it has its search for that.
         SettingsMap.groups.forEachIndexed { i, (group, pages) ->
             item("group:" + group.name) {

@@ -378,7 +378,6 @@ internal fun LsLanguageRows(d: AppSettings) {
         onPick = { code -> if (code == LS_TRANSLATE_OFF) prefs.setLyricsTranslate(false) else { prefs.setLyricsTranslateTo(code); prefs.setLyricsTranslate(true) } },
     )
     com.prism.music.custom.AiTranslationSettingsUi.AiTranslationSection()
-    com.prism.music.custom.CustomSettingsUi.NamuwikiTranslationSettingRow()
     com.prism.music.custom.CustomSettingsUi.TitleTranslationSettingRow()
     com.prism.music.custom.CustomSettingsUi.TitleTranslationScaleRow()
     com.prism.music.custom.CustomSettingsUi.StripTranslationSettingRow()

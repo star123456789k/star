@@ -1026,12 +1026,17 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                             else -> tr(R.string.songs_you_add_will_show_up)
                         })
                 }
-                val showPlayCounts = type == CollectionType.ALBUM ||
-                    (type == CollectionType.PLAYLIST && (
-                        com.prism.music.custom.CustomSongStats.isTopSongsPlaylist(page.id) ||
-                            com.prism.music.custom.CustomSongStats.isTopSongsPlaylist(page.playlistId) ||
-                            page.trackPlays.isNotEmpty()
-                        ))
+                val isArtistTopSongs = !page.owned && (
+                    com.prism.music.custom.CustomSongStats.isTopSongsPlaylist(page.id) ||
+                        com.prism.music.custom.CustomSongStats.isTopSongsPlaylist(page.playlistId) ||
+                        page.trackPlays.isNotEmpty() ||
+                        page.id.removePrefix("VL").startsWith("OLAK5uy_") ||
+                        page.playlistId?.removePrefix("VL")?.startsWith("OLAK5uy_") == true ||
+                        page.title.trim().lowercase().let { t ->
+                            t == "songs" || t == "top songs" || t.contains("인기곡") || t == "노래"
+                        }
+                    )
+                val showPlayCounts = type == CollectionType.ALBUM || (type == CollectionType.PLAYLIST && isArtistTopSongs)
                 if (groupByGenre && showGenres) {
                     // Each song's first row, for "Go to the playing song".
                     val firstRows = HashMap<String, Int>()

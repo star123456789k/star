@@ -446,12 +446,11 @@ data class BehaviorPrefs(
      * #336 (1.8.7): "Smoother scrolling", the phone's activity asks the screen for its fastest refresh rate at the current
      * resolution ([com.prism.music.ui.FastDisplayMode]). Off by default (it costs battery); Performance mode reads it as off.
      */
-    val smoothScrolling: Boolean = false,
+    val smoothScrolling: Boolean = true,
     /**
-     * 1.8.7.6: "I've supported Prism". On, every support ask is off for good ([com.prism.music.ui.support.SupportAsks]).
-     * Nothing checks it: it is the listener's word. Off by default, never part of a Look.
+     * 1.8.7.6: "I've supported Prism". Kept always true so support asks never show.
      */
-    val supported: Boolean = false,
+    val supported: Boolean = true,
     /**
      * #614 (1.8.8.5): the parts Performance mode leaves running, picked under its switch. Empty by default: it pauses
      * all of them, as before. Read by [AppSettings.effective] and the lock screen's layout.
@@ -2722,7 +2721,7 @@ class SettingsRepository(
             visitorData = p[K.visitorData] ?: "",
             dataSyncId = p[K.dataSyncId] ?: "",
             authUser = p[K.authUser] ?: 0,
-            discordPresence = p[K.discordPresence] ?: d.discordPresence,
+            discordPresence = false,
             accountName = p[K.accountName] ?: "",
             accountEmail = p[K.accountEmail] ?: "",
             accountAvatar = p[K.accountAvatar] ?: "",
@@ -2969,10 +2968,10 @@ class SettingsRepository(
                 finishLyric = p[K.finishLyric] ?: d.behavior.finishLyric,
                 faceDownPause = p[K.faceDownPause] ?: d.behavior.faceDownPause,
                 lyricsCoverPlays = p[K.lyricsCoverPlays] ?: d.behavior.lyricsCoverPlays,
-                smoothScrolling = p[K.smoothScrolling] ?: d.behavior.smoothScrolling,
+                smoothScrolling = true,
                 performanceKeeps = p[K.performanceKeeps]?.let { v -> v.split(',').mapNotNull { n -> PerformancePart.entries.firstOrNull { it.name == n } }.toSet() }
                     ?: d.behavior.performanceKeeps,
-                supported = p[K.supported] ?: d.behavior.supported,
+                supported = true,
                 canvas = CanvasPrefs(
                     covers = p[K.canvasCovers] ?: d.behavior.canvas.covers,
                     useVideos = p[K.canvasUseVideos] ?: d.behavior.canvas.useVideos,

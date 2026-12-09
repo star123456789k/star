@@ -77,14 +77,22 @@ object Parser {
     }
 
     private val durationRegex = Regex("^\\d{1,2}(:\\d{2}){1,2}$")
-    private val playsRegex = Regex("^([\\d.,]+)\\s*([KMB])?\\s+plays?$", RegexOption.IGNORE_CASE)
+    private val playsRegex = Regex("^([\\d.,]+)\\s*([KMB])?\\s+(?:plays?|views?)$", RegexOption.IGNORE_CASE)
+    private val localPlaysCueRegex = Regex("(?:plays?|views?|재생|조회수|회|回|reproducciones|wiedergaben|aufrufe|lectures|vues|riproduzioni|просмотр|прослуш|odtworze|visualizações|reproduções|kez|ditonton|diputar|lượt)", RegexOption.IGNORE_CASE)
 
-    /** "54M plays" -> 54,000,000; null if [text] isn't a play count. */
+    /** "54M plays", "908만회 재생", "4.3천회 재생" -> play count; null if [text] isn't a play count. */
     fun parsePlays(text: String): Long? {
-        val m = playsRegex.matchEntire(text.trim()) ?: return null
-        val n = m.groupValues[1].replace(",", "").toDoubleOrNull() ?: return null
-        val mult = when (m.groupValues[2].uppercase()) { "K" -> 1e3; "M" -> 1e6; "B" -> 1e9; else -> 1.0 }
-        return (n * mult).toLong()
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || durationRegex.matches(trimmed)) return null
+        playsRegex.matchEntire(trimmed)?.let { m ->
+            val n = m.groupValues[1].replace(",", "").toDoubleOrNull() ?: return null
+            val mult = when (m.groupValues[2].uppercase()) { "K" -> 1e3; "M" -> 1e6; "B" -> 1e9; else -> 1.0 }
+            return (n * mult).toLong().takeIf { it > 0L }
+        }
+        if (trimmed.any(Char::isDigit) && localPlaysCueRegex.containsMatchIn(trimmed)) {
+            return SearchRank.count(trimmed).takeIf { it > 0L }
+        }
+        return null
     }
 
     /**
@@ -97,10 +105,15 @@ object Parser {
             ?.let(SearchRank::count)?.takeIf { it > 0 }
 
     /** A list row's play count (album tracks and top songs show one), if it has one. */
-    fun playCount(r: JsonObject): Long? =
-        r.arr("flexColumns")?.drop(1)?.firstNotNullOfOrNull { col ->
-            parsePlays(col.obj("musicResponsiveListItemFlexColumnRenderer", "text").runs().joinToString("") { it.str("text") ?: "" })
-        }
+    fun playCount(r: JsonObject): Long? {
+        val cols = r.arr("flexColumns") ?: return null
+        cols.drop(2).firstNotNullOfOrNull { col ->
+            val joined = col.obj("musicResponsiveListItemFlexColumnRenderer", "text").runs().joinToString("") { it.str("text") ?: "" }
+            parsePlays(joined) ?: joined.takeIf { it.any(Char::isDigit) && !durationRegex.matches(it.trim()) }?.let(SearchRank::count)?.takeIf { it > 0L }
+        }?.let { return it }
+        val second = cols.getOrNull(1)?.obj("musicResponsiveListItemFlexColumnRenderer", "text")?.runs()?.joinToString("") { it.str("text") ?: "" }.orEmpty()
+        return second.split(" • ").firstNotNullOfOrNull { parsePlays(it) }
+    }
 
     private fun pageType(nav: JsonElement?): String? =
         nav.str("browseEndpoint", "browseEndpointContextSupportedConfigs", "browseEndpointContextMusicConfig", "pageType")
