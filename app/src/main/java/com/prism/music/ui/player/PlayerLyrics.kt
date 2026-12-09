@@ -1058,12 +1058,12 @@ fun FullscreenVideoLyricsOverlay(
                 Column(
                     modifier = Modifier
                         .wrapContentWidth(Alignment.CenterHorizontally)
-                        .widthIn(max = 520.dp)
+                        .widthIn(max = 560.dp)
                         .animateContentSize(tween(180, easing = FastOutSlowInEasing))
                         .clip(bubbleShape)
                         .background(pillBg)
                         .border(if (useGlassPill) 0.9.dp else 0.75.dp, pillBorder, bubbleShape)
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                        .padding(horizontal = 22.dp, vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     if (line.isWordSynced || !look.plainWhenLineTimed) {
@@ -1075,7 +1075,8 @@ fun FullscreenVideoLyricsOverlay(
                             axis = null,
                             modifier = Modifier.wrapContentWidth(),
                             maxLines = 2,
-                            strip = true
+                            strip = true,
+                            fillWidth = false,
                         )
                     } else {
                         Text(
@@ -1116,32 +1117,31 @@ private fun TranslationSourceBadge(
     compact: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val accent = Color(source.accentColorHex)
     val label = if (compact) source.shortLabel else source.fullLabel
     Row(
         modifier = modifier
             .clip(CircleShape)
-            .background(Color.Black.copy(alpha = if (compact) 0.28f else 0.36f))
-            .border(0.75.dp, accent.copy(alpha = 0.45f), CircleShape)
+            .background(Color.White.copy(alpha = if (compact) 0.11f else 0.13f))
+            .border(0.75.dp, Color.White.copy(alpha = if (compact) 0.20f else 0.24f), CircleShape)
             .padding(
-                horizontal = if (compact) 7.dp else 10.dp,
-                vertical = if (compact) 2.dp else 4.dp,
+                horizontal = if (compact) 8.dp else 11.dp,
+                vertical = if (compact) 2.5.dp else 4.5.dp,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
-                .size(if (compact) 5.dp else 6.dp)
+                .size(if (compact) 4.5.dp else 5.dp)
                 .clip(CircleShape)
-                .background(accent),
+                .background(Color.White.copy(alpha = 0.72f)),
         )
         Spacer(Modifier.width(if (compact) 4.dp else 5.dp))
         Text(
             text = label,
-            color = accent.copy(alpha = 0.96f),
+            color = Color.White.copy(alpha = 0.88f),
             fontSize = if (compact) 10.sp else 11.5.sp,
             lineHeight = if (compact) 13.sp else 15.sp,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
             maxLines = 1,
         )
     }
@@ -1229,6 +1229,7 @@ fun SweptLine(
     litBrush: Brush? = null,
     dimColor: Color? = null,
     glow: androidx.compose.ui.graphics.Shadow? = null,
+    fillWidth: Boolean = true,
 ) {
     var layout by remember(line) { mutableStateOf<TextLayoutResult?>(null) }
     val offsets = remember(line) {
@@ -1244,7 +1245,7 @@ fun SweptLine(
     // In a right-to-left layout a right-to-left line already starts at the right, so it can keep its own width.
     val ltrLayout = LocalLayoutDirection.current == LayoutDirection.Ltr
     // Full width, so centred and right-aligned lines (and right-to-left ones) sit where their plain copies do.
-    val wide = if ((rtl && ltrLayout) || style.textAlign == TextAlign.Center || style.textAlign == TextAlign.End) Modifier.fillMaxWidth() else Modifier
+    val wide = if (fillWidth && ((rtl && ltrLayout) || style.textAlign == TextAlign.Center || style.textAlign == TextAlign.End)) Modifier.fillMaxWidth() else Modifier
     // 1.8.0 (#253, "choppy"): the sung part is drawn onto the line itself, its edge faded in its own fill, instead of a
     // second copy in an offscreen layer with what's still to come erased: that redrew a layer and two texts every frame
     // (~5 ms a frame for Karaoke and Bold card, ~10 for Glow, on the CPU alone). A fill that's a gradient itself (your
@@ -1859,7 +1860,15 @@ fun LyricsPanel(
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
-                drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.06f to Color.Black, 0.88f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.11f to Color.Black,
+                        0.85f to Color.Black,
+                        1f to Color.Transparent,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
             },
         // Lower down, room for the last line to settle (lifted, #341, it needs a little more than the rest of the page).
         contentPadding = PaddingValues(top = settleAt, bottom = if (look.position == 0f) 400.dp else maxOf(400.dp, maxHeight)),
@@ -2065,7 +2074,7 @@ fun LyricsPanel(
         TranslationSourceBadge(
             source = activeTransSource,
             compact = false,
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp),
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 2.dp),
         )
     }
     // Full-screen lyrics: the bottom of the screen brings the controls back (tap or swipe up).

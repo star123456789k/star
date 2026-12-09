@@ -1168,10 +1168,10 @@ fun TransportRow(
 ) {
     val pc = LocalContainer.current.player
     val style = LocalAppSettings.current.transportStyle
-    val playSize = if (compact) 58.dp else 74.dp
+    val playSize = if (compact) 54.dp else 68.dp
     // With shuffle and repeat beside it, play's touch area gives a little room back (narrow phones).
-    val playTouch = if (compact) 76.dp else if (LocalAppSettings.current.player.shuffleRepeat) 80.dp else 92.dp
-    val skipSize = if (compact) 44.dp else 53.dp
+    val playTouch = if (compact) 74.dp else if (LocalAppSettings.current.player.shuffleRepeat) 78.dp else 88.dp
+    val skipSize = if (compact) 40.dp else 48.dp
     // Settings → Player: shuffle and repeat either side of the transport.
     val modes = LocalAppSettings.current.player.shuffleRepeat
     val shuffle by pc.shuffle.collectAsState()
@@ -1194,17 +1194,17 @@ fun TransportRow(
         if (style == TransportStyle.GLYPHS) {
             if (isLoading) {
                 Box(Modifier.size(playTouch), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(if (compact) 30.dp else 38.dp))
+                    CircularProgressIndicator(color = Color.White.copy(alpha = 0.90f), strokeWidth = 2.8.dp, modifier = Modifier.size(if (compact) 28.dp else 36.dp))
                 }
             } else {
-                TransportGlyph(if (isPlaying) PrismIcons.Pause else PrismIcons.Play, if (isPlaying) tr(R.string.widget_pause) else tr(R.string.widget_play), playSize, playTouch) { pc.togglePlay() }
+                TransportGlyph(if (isPlaying) PrismIcons.Pause else PrismIcons.Play, if (isPlaying) tr(R.string.widget_pause) else tr(R.string.widget_play), playSize, playTouch, activeAlpha = 0.91f) { pc.togglePlay() }
             }
         } else {
-            PlayDisc(isPlaying, isLoading, filled = style == TransportStyle.BUTTON, size = if (compact) 64.dp else 78.dp) { pc.togglePlay() }
+            PlayDisc(isPlaying, isLoading, filled = style == TransportStyle.BUTTON, size = if (compact) 60.dp else 74.dp) { pc.togglePlay() }
         }
         if (skips || episode) {
             if (episode) SkipGlyph(EPISODE_AHEAD_S, ahead = true, touch = 53.dp) { pc.seekBy(EPISODE_AHEAD_S * 1000L) }
-            else TransportGlyph(nextIcon, tr(R.string.widget_next), skip, 53.dp, if (style == TransportStyle.GLYPHS) 0.85f else 1f, nextEnabled, onHold = ahead) { pc.next() }
+            else TransportGlyph(nextIcon, tr(R.string.widget_next), skip, 53.dp, if (style == TransportStyle.GLYPHS) 0.85f else 1f, nextEnabled, activeAlpha = 0.86f, onHold = ahead) { pc.next() }
         }
         if (modes) ModeGlyph(
             PrismIcons.Repeat,
@@ -1350,7 +1350,7 @@ internal fun PreviousGlyph(
     onPreviousSong: () -> Unit,
     modifier: Modifier = Modifier,
 ) = TransportGlyph(
-    icon, tr(R.string.widget_previous), size, 53.dp, heightScale, enabled, onHold = holdSeek,
+    icon, tr(R.string.widget_previous), size, 53.dp, heightScale, enabled, activeAlpha = 0.86f, onHold = holdSeek,
     onLongPress = if (holdSeek == null) onPreviousSong else null, longPressLabel = tr(R.string.previous_song),
     modifier = modifier, onClick = onPrevious,
 )
@@ -1363,6 +1363,7 @@ private fun TransportGlyph(
     touch: Dp,
     heightScale: Float = 1f,
     enabled: Boolean = true,
+    activeAlpha: Float = 0.90f,
     onHold: (() -> Unit)? = null,
     /** One long press (when [onHold] isn't set): done once, named [longPressLabel] for TalkBack. */
     onLongPress: (() -> Unit)? = null,
@@ -1370,7 +1371,7 @@ private fun TransportGlyph(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val alpha by animateFloatAsState(if (enabled) 1f else 0.3f, label = "transportAlpha")
+    val alpha by animateFloatAsState(if (enabled) activeAlpha else 0.3f, label = "transportAlpha")
     val haptics = rememberHaptics()
     val tap by rememberUpdatedState(onClick)
     val tapEnabled by rememberUpdatedState(enabled)

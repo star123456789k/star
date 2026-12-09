@@ -541,6 +541,20 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
             backStack?.arguments?.getBoolean("onboarding") == true
         val showChrome = route != Routes.LOGIN && route != Routes.LOGIN_ADD && route != Routes.DISCORD_LOGIN &&
             route != Routes.SPOTIFY_BEFORE && route != Routes.SPOTIFY_LOGIN && route != Routes.WELCOME && !onboardingPicker
+        val inSettingsScreen = route != null && (
+            route == Routes.SETTINGS ||
+                route.startsWith("settings/") ||
+                route == Routes.BACKGROUNDS ||
+                route == Routes.EQ ||
+                route.startsWith(Routes.ACCOUNT) ||
+                route == Routes.EXCLUSIONS ||
+                route == Routes.BRING_HISTORY ||
+                route == Routes.IMPORT_REVIEW ||
+                route == Routes.GUIDE ||
+                route == Routes.SUPPORTERS ||
+                route == Routes.DESIGN_GALLERY
+            )
+        val hideBottomTabBar = inSettingsScreen && (route != Routes.SETTINGS || NavTab.SETTINGS !in settings.navTabs)
         val tabs = settings.navTabs.map { it.tab(settings.tabNames[it]) }
 
         val together by c.together.state.collectAsState()
@@ -555,7 +569,7 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
         // Room the pages leave at the bottom for the bar, the mini player and the system's own bar.
         val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val bottomPadding = navInset +
-            (if (useRail) 16.dp else navHeight(settings.navStyle, settings.navBarSize) + (if (settings.navStyle == NavBarStyle.DOCKED) 0.dp else 16.dp)) +
+            (if (useRail || hideBottomTabBar) 16.dp else navHeight(settings.navStyle, settings.navBarSize) + (if (settings.navStyle == NavBarStyle.DOCKED) 0.dp else 16.dp)) +
             (if (song != null) miniHeight(settings.miniPlayerStyle) + 8.dp else 0.dp) +
             (if (inSession) 42.dp else 0.dp)
 
@@ -904,34 +918,57 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
                     Modifier.align(Alignment.BottomCenter).then(underPlayer).padding(start = if (useRail) railInset else 0.dp)
                         .navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
                 )
-                // Floating chrome: mini player + tab bar
+                // Floating chrome: bottom readability scrim + mini player + tab bar
                 if (showChrome && !useRail && !picking) {
                     val docked = settings.navStyle == NavBarStyle.DOCKED
                     val keyboard = WindowInsets.ime
+                    val dark = com.prism.music.ui.theme.LocalIsDark.current
+                    val showAnyBottomBar = !hideBottomTabBar || (song != null && !playerOpen) || (inSession && !playerOpen && route != Routes.TOGETHER)
+                    if (showAnyBottomBar && !playerOpen) {
+                        val scrimColor = if (dark) Color(0xFF0B0B0F) else MaterialTheme.colorScheme.surface
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(navInset + if (hideBottomTabBar) 96.dp else 150.dp)
+                                .then(underPlayer)
+                                .graphicsLayer { alpha = if (com.prism.music.ui.theme.hiddenByKeyboard(keyboard.getBottom(this), size.height)) 0f else 1f }
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                                        0.0f to Color.Transparent,
+                                        0.34f to scrimColor.copy(alpha = if (dark) 0.42f else 0.46f),
+                                        0.72f to scrimColor.copy(alpha = if (dark) 0.76f else 0.78f),
+                                        1.0f to scrimColor.copy(alpha = if (dark) 0.82f else 0.86f),
+                                    ),
+                                ),
+                        )
+                    }
                     Column(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(underPlayer)
                             .graphicsLayer { alpha = if (com.prism.music.ui.theme.hiddenByKeyboard(keyboard.getBottom(this), size.height)) 0f else 1f }
-                            .then(if (docked) Modifier else Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)),
+                            .then(if (docked && !hideBottomTabBar) Modifier else Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)),
                     ) {
                         AnimatedVisibility(inSession && !playerOpen && route != Routes.TOGETHER, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
                             TogetherPill(together, Modifier.padding(bottom = 8.dp)) { navigator.go(Routes.TOGETHER) }
                         }
                         // "Joined to the tab bar" (1.7.6): one piece of glass, the mini player on top of the tabs.
-                        val joined = settings.miniPlayerJoined && settings.navStyle == NavBarStyle.FLOATING
+                        val joined = !hideBottomTabBar && settings.miniPlayerJoined && settings.navStyle == NavBarStyle.FLOATING
                         if (!joined) AnimatedVisibility(song != null && !playerOpen, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
                             // Spectrum's bar (the Card style over the docked tab bar) sits right on the tab bar, edge to edge.
-                            val flush = docked && settings.miniPlayerStyle == MiniPlayerStyle.CARD && !(settings.liquidGlass || settings.frostedGlass)
+                            val flush = !hideBottomTabBar && docked && settings.miniPlayerStyle == MiniPlayerStyle.CARD && !(settings.liquidGlass || settings.frostedGlass)
                             MiniPlayer(
-                                (if (flush) Modifier else Modifier.padding(bottom = 8.dp).then(if (docked) Modifier.padding(horizontal = 10.dp) else Modifier))
+                                (if (flush) Modifier else Modifier.padding(bottom = if (hideBottomTabBar) 0.dp else 8.dp).then(if (docked && !hideBottomTabBar) Modifier.padding(horizontal = 10.dp) else Modifier))
                                     .customizable(com.prism.music.ui.components.CustomizeTarget.MINI_PLAYER),
                             ) { playerOpen = true }
                         }
-                        val joinedMini: (@Composable () -> Unit)? = if (!joined) null else ({
-                            AnimatedVisibility(song != null && !playerOpen, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                                MiniPlayer(Modifier.customizable(com.prism.music.ui.components.CustomizeTarget.MINI_PLAYER), bare = true) { playerOpen = true }
-                            }
-                        })
-                        Box(Modifier.customizable(com.prism.music.ui.components.CustomizeTarget.TAB_BAR)) { TabBar(tabs, route, barT, settings, joinedMini, selectTab) }
+                        if (!hideBottomTabBar) {
+                            val joinedMini: (@Composable () -> Unit)? = if (!joined) null else ({
+                                AnimatedVisibility(song != null && !playerOpen, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                                    MiniPlayer(Modifier.customizable(com.prism.music.ui.components.CustomizeTarget.MINI_PLAYER), bare = true) { playerOpen = true }
+                                }
+                            })
+                            Box(Modifier.customizable(com.prism.music.ui.components.CustomizeTarget.TAB_BAR)) { TabBar(tabs, route, barT, settings, joinedMini, selectTab) }
+                        }
                     }
                 }
                 }
@@ -1337,8 +1374,9 @@ internal fun navFill(fill: com.prism.music.data.prefs.NavBarFill): Color {
     val scheme = MaterialTheme.colorScheme
     val dark = com.prism.music.ui.theme.LocalIsDark.current
     return when (fill) {
-        com.prism.music.data.prefs.NavBarFill.GLASS -> Color.Unspecified
-        com.prism.music.data.prefs.NavBarFill.LIGHT -> scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.28f else 0.34f)
+        com.prism.music.data.prefs.NavBarFill.GLASS ->
+            if (dark) Color(0xFF0E0F14).copy(alpha = 0.46f) else Color.Unspecified
+        com.prism.music.data.prefs.NavBarFill.LIGHT -> scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.48f else 0.40f)
         com.prism.music.data.prefs.NavBarFill.SOLID -> scheme.surfaceContainerHigh
     }
 }

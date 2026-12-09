@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -1886,11 +1887,13 @@ private fun DrawScope.drawMelodyCoverAura(
 
     val accRgb = accent.toArgb()
     val albRgb = albumTint.toArgb()
+    val brightDamp = if (accent.luminance() > 0.72f) 0.68f else 1f
+    val effVis = vis * brightDamp
 
     // 1. 풍성하고 영롱한 듀얼 톤 후광(Halo)
-    val haloRadius = halfMin + safeReach * (1.15f + rms * 0.70f)
+    val haloRadius = halfMin + safeReach * (1.08f + rms * 0.56f)
     val haloRgb = ColorUtils.blendARGB(accRgb, albRgb, 0.34f)
-    val haloAlpha = (0.22f + rms * 0.22f + bass * 0.08f) * vis
+    val haloAlpha = (0.20f + rms * 0.20f + bass * 0.08f) * effVis
     if (haloAlpha > 0.008f) {
         screenFill.shader = cache.radial3(0, cx, cy, haloRadius, withArgbAlpha(haloRgb, 1f), 0.65f, withArgbAlpha(accRgb, 0.46f), accRgb, cxBucket = 1, cyBucket = 1)
         screenFill.alpha = (haloAlpha * 255f).roundToInt().coerceIn(0, 255)
@@ -1904,7 +1907,7 @@ private fun DrawScope.drawMelodyCoverAura(
     val pearlRgb = ColorUtils.blendARGB(accRgb, android.graphics.Color.WHITE, 0.38f)
     val warmRgb = ColorUtils.blendARGB(albRgb, accRgb, 0.45f)
     val minTroughPx = -3.dp.toPx()
-    val softCap = safeReach * 1.22f
+    val softCap = safeReach * 1.06f
 
     for (layer in 3 downTo 0) {
         val layerFrac = layer / 3f
@@ -1944,7 +1947,7 @@ private fun DrawScope.drawMelodyCoverAura(
         buildClosedCatmullRomNativePath(silkPath, ptX, ptY, SILK_SAMPLES)
 
         if (layer == 3) {
-            val mistA = ((0.19f + rms * 0.13f) * vis).coerceIn(0f, 1f)
+            val mistA = ((0.17f + rms * 0.12f) * effVis).coerceIn(0f, 1f)
             if (mistA > 0.008f) {
                 screenFill.shader = cache.radial3(1, cx, cy, halfMin + softCap, withArgbAlpha(warmRgb, 1f), 0.72f, withArgbAlpha(accRgb, 0.52f), accRgb, cxBucket = 1, cyBucket = 1)
                 screenFill.alpha = (mistA * 255f).roundToInt().coerceIn(0, 255)
@@ -1954,7 +1957,7 @@ private fun DrawScope.drawMelodyCoverAura(
             }
             srcStroke.shader = null
             srcStroke.strokeWidth = 1.2.dp.toPx()
-            srcStroke.color = withArgbAlpha(warmRgb, (0.24f + midHigh * 0.12f) * vis)
+            srcStroke.color = withArgbAlpha(warmRgb, (0.22f + midHigh * 0.11f) * effVis)
             nc.drawPath(silkPath, srcStroke)
             continue
         }
@@ -1966,10 +1969,10 @@ private fun DrawScope.drawMelodyCoverAura(
             else -> warmRgb
         }
         val strokeAlpha = (when (layer) {
-            0 -> 0.64f
-            1 -> 0.44f
-            else -> 0.30f
-        } * shimmer * vis).coerceIn(0f, 0.78f)
+            0 -> 0.58f
+            1 -> 0.40f
+            else -> 0.27f
+        } * shimmer * effVis).coerceIn(0f, 0.72f)
 
         val widthPx = (when (layer) {
             0 -> 2.1f + midHigh * 0.8f
@@ -1979,8 +1982,8 @@ private fun DrawScope.drawMelodyCoverAura(
 
         if (layer <= 1) {
             screenStroke.shader = null
-            screenStroke.strokeWidth = widthPx * 3.4f
-            screenStroke.color = withArgbAlpha(strokeRgb, (if (layer == 0) 0.22f else 0.14f) * (0.75f + midHigh * 0.45f) * vis)
+            screenStroke.strokeWidth = widthPx * 3.2f
+            screenStroke.color = withArgbAlpha(strokeRgb, (if (layer == 0) 0.20f else 0.12f) * (0.75f + midHigh * 0.45f) * effVis)
             nc.drawPath(silkPath, screenStroke)
         }
         srcStroke.shader = null
@@ -1991,7 +1994,7 @@ private fun DrawScope.drawMelodyCoverAura(
         if (layer == 0 && glassOptics > 0.05f) {
             screenStroke.shader = null
             screenStroke.strokeWidth = 0.85.dp.toPx()
-            screenStroke.color = withArgbAlpha(android.graphics.Color.WHITE, ((0.28f + midHigh * 0.22f) * vis * glassOptics).coerceIn(0f, 0.56f))
+            screenStroke.color = withArgbAlpha(android.graphics.Color.WHITE, ((0.24f + midHigh * 0.20f) * effVis * glassOptics).coerceIn(0f, 0.48f))
             nc.drawPath(silkPath, screenStroke)
         }
     }
@@ -2129,6 +2132,8 @@ private fun DrawScope.drawBassSolidSpectrum(
     val w = size.width
     val h = size.height
     val accRgb = accent.toArgb()
+    val brightDamp = if (accent.luminance() > 0.72f) 0.72f else 1f
+    val effVis = vis * brightDamp
     val deepRgb = ColorUtils.blendARGB(accRgb, android.graphics.Color.BLACK, 0.24f)
     val brightRgb = ColorUtils.blendARGB(accRgb, android.graphics.Color.WHITE, 0.30f)
     val offsetPx = state.bassSpectrumOffsetDp.coerceIn(-16f, 16f).dp.toPx()
@@ -2143,8 +2148,8 @@ private fun DrawScope.drawBassSolidSpectrum(
     val crestPath = cache.nativeWavePath
     val echoPath = cache.nativeEchoPath
 
-    val coreR = min(w, h) * 0.58f + safeReach * 0.85f + offsetPx.coerceAtLeast(0f) * 0.35f
-    val coreAlpha = ((0.22f + state.bassBounce * 0.22f) * vis).coerceIn(0f, 1f)
+    val coreR = min(w, h) * 0.58f + safeReach * 0.80f + offsetPx.coerceAtLeast(0f) * 0.35f
+    val coreAlpha = ((0.20f + state.bassBounce * 0.20f) * effVis).coerceIn(0f, 1f)
     if (coreAlpha > 0.008f) {
         val c0 = withArgbAlpha(accRgb, 1f)
         val c1 = withArgbAlpha(accRgb, 0.42f)
@@ -2164,7 +2169,7 @@ private fun DrawScope.drawBassSolidSpectrum(
         glassOptics > 0.05f -> ColorUtils.blendARGB(brightRgb, android.graphics.Color.WHITE, (0.45f * glassOptics).coerceIn(0f, 0.55f))
         else -> brightRgb
     }
-    val adaptiveRimAlpha = ((0.52f + state.bassBounce * 0.26f + glassOptics * 0.14f + state.kickImpulse * 0.12f) * vis).coerceIn(0f, 0.92f)
+    val adaptiveRimAlpha = ((0.48f + state.bassBounce * 0.24f + glassOptics * 0.12f + state.kickImpulse * 0.12f) * effVis).coerceIn(0f, 0.86f)
     val adaptiveRimWidth = (1.35f + glassOptics * 0.25f + state.kickImpulse * 0.45f).dp.toPx()
 
     if (round) {
@@ -2222,7 +2227,7 @@ private fun DrawScope.drawBassSolidSpectrum(
         fillSideWaveCoords(side, echo, count, inset, span, w, h, reach * 1.05f, sideOffsetPx, minEndBurialPx, ptX, ptY)
         buildOpenSideSolidNativePaths(side, ptX, ptY, count, inset, w, h, tuck, echoPath, crestPath)
         screenFill.shader = null
-        screenFill.color = withArgbAlpha(accRgb, (0.22f + state.bassBounce * 0.16f) * vis)
+        screenFill.color = withArgbAlpha(accRgb, (0.20f + state.bassBounce * 0.14f) * effVis)
         nc.drawPath(echoPath, screenFill)
 
         // 2) 전면 주 통짜 웨이브 (캐시된 Shader + paint.alpha)
@@ -2231,7 +2236,7 @@ private fun DrawScope.drawBassSolidSpectrum(
 
         val gradReach = (reach + sideOffsetPx.coerceAtLeast(0f)).coerceAtLeast(6.dp.toPx())
         srcFill.shader = cache.bassSideGradient(side, w, h, gradReach, edgeInsetPx, deepRgb, accRgb, brightRgb)
-        srcFill.alpha = (vis * 255f).roundToInt().coerceIn(0, 255)
+        srcFill.alpha = (effVis * 255f).roundToInt().coerceIn(0, 255)
         nc.drawPath(fillPath, srcFill)
         srcFill.shader = null
         srcFill.alpha = 255
@@ -2239,7 +2244,7 @@ private fun DrawScope.drawBassSolidSpectrum(
         // 3) 외곽 네온 글로우 + 통합 크레스트 림 하이라이트 (4면 × 2스트로크)
         screenStroke.shader = null
         screenStroke.strokeWidth = glowStrokePx
-        screenStroke.color = withArgbAlpha(accRgb, (0.26f + state.bassBounce * 0.22f) * vis)
+        screenStroke.color = withArgbAlpha(accRgb, (0.24f + state.bassBounce * 0.20f) * effVis)
         nc.drawPath(crestPath, screenStroke)
 
         srcStroke.shader = null

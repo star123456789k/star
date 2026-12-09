@@ -107,11 +107,23 @@ fun ActionSheet(
             val sheetHaze = remember { HazeState() }
             val sheetGlassOn = frosted && com.prism.music.custom.CustomLiquidGlass.shouldSampleBackdrop()
             Box {
-                if (frosted) FrostedBackdrop(
-                    frost, palette, 200.dp, { 0f },
-                    Modifier.matchParentSize().then(if (sheetGlassOn) Modifier.hazeSource(sheetHaze) else Modifier),
-                    parallax = 0f,
-                )
+                if (frosted) {
+                    Box(Modifier.matchParentSize().then(if (sheetGlassOn) Modifier.hazeSource(sheetHaze) else Modifier)) {
+                        FrostedBackdrop(
+                            frost, palette, 200.dp, { 0f },
+                            Modifier.matchParentSize(),
+                            parallax = 0f,
+                        )
+                        Box(
+                            Modifier
+                                .matchParentSize()
+                                .background(
+                                    if (dark) Color(0xFF0E1015).copy(alpha = 0.62f)
+                                    else scheme.surface.copy(alpha = 0.46f),
+                                ),
+                        )
+                    }
+                }
                 CompositionLocalProvider(
                     LocalFrosted provides frosted,
                     LocalExtendedHazeState provides (if (sheetGlassOn) sheetHaze else null),

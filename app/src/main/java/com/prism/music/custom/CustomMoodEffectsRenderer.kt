@@ -1532,13 +1532,13 @@ internal fun DrawScope.drawMoodAmbientTheme(
                 0xF59E0B, (0.18f * capped).coerceAtMost(0.26f),
                 0.50f, 0xEA580C, (0.08f * capped).coerceAtMost(0.13f),
             )
-            strokeP.strokeWidth = 0.85f * d
+            strokeP.strokeWidth = 0.75f * d
             for (s in 0 until 4) {
                 val jitter = (sin(t * 9.0f + s * 3.1f) + 1f) * 0.5f
-                if (jitter > 0.62f) {
-                    val sx = (((s * 0.29f) + floor((t * 4f).toDouble()).toFloat() * 0.17f) % 0.92f + 0.04f) * w
-                    strokeP.color = argb(0xFDE68A, (0.16f * capped).coerceAtMost(0.22f))
-                    nc.drawLine(sx, 0f, sx, h, strokeP)
+                if (jitter > 0.66f) {
+                    val sx = (((s * 0.29f) + floor((t * 4f).toDouble()).toFloat() * 0.17f) % 0.84f + 0.08f) * w
+                    strokeP.color = argb(0xFDE68A, (0.10f * capped).coerceAtMost(0.15f))
+                    nc.drawLine(sx, h * 0.10f, sx, h * 0.88f, strokeP)
                 }
             }
             for (i in 0 until min(18, pCount)) {
@@ -2399,11 +2399,18 @@ internal fun DrawScope.drawMoodBassWarpTheme(
                 drawNativeFillShape(nc, MoodNativeShapeCache.fourPointStarPath, nx, ny, sc, sc, 0f, argb(0xFEF08A, alpha), fillP)
             }
 
+            MoodEffectTheme.NOSTALGIA -> {
+                // Warm vintage film bokeh orbs only — avoid harsh diagonal radial streaks near screen corners.
+                fillP.color = argb(rgb, alpha * 0.26f)
+                nc.drawCircle(nx, ny, headSize * 1.95f, fillP)
+                fillP.color = argb(lerpRgb(rgb, 0xFFFFFF, 0.35f), alpha * 0.78f)
+                nc.drawCircle(nx, ny, headSize * 0.70f, fillP)
+            }
+
             MoodEffectTheme.FIREFLY,
             MoodEffectTheme.DREAM,
             MoodEffectTheme.MOONLIGHT,
             MoodEffectTheme.DAWN,
-            MoodEffectTheme.NOSTALGIA,
             MoodEffectTheme.CLOUD_SKY,
             MoodEffectTheme.COFFEE_CAFE,
             MoodEffectTheme.CHERRY_WINE -> {

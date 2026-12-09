@@ -498,9 +498,10 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
     LaunchedEffect(coverDeck, isPlaying, volume.dragging, deckOnTap) {
         if (coverDeck && isPlaying && !volume.dragging && deckOnTap) { delay(5000); coverDeck = false }
     }
-    // #293: "Video buttons wait for a tap": shown by a tap on the video, gone again after a moment.
+    // Vertical MV controls: show briefly on entering video mode or tapping the video, then auto-hide after 3 seconds.
     var videoChips by remember { mutableStateOf(false) }
-    LaunchedEffect(videoChips) { if (videoChips) { delay(5000); videoChips = false } }
+    LaunchedEffect(videoMode) { if (videoMode) videoChips = true }
+    LaunchedEffect(videoChips) { if (videoChips) { delay(3000); videoChips = false } }
     // Lyrics layout: each song opens on its lyrics once they're in (a song without any stays on the cover).
     val hasLyrics = lyricsState.lyrics != null
     if (com.prism.music.ui.tour.TourAnchors.running) com.prism.music.ui.tour.TourSignals.Player(lyricsOpen, lyricsState.forTour) // the coach (1.8.8)
@@ -1247,7 +1248,8 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         ) else
         Column(Modifier.fillMaxSize().windowInsetsPadding(statusBarRoom()).navigationBarsPadding().then(skipGesture), horizontalAlignment = Alignment.CenterHorizontally) {
             // ------------------------------------------------ Handle + caption
-            Box(Modifier.fillMaxWidth().height(DISMISS_STRIP).then(dismissGesture).graphicsLayer { alpha = ctl() }.inked()) {
+            val handleCoverAlpha by animateFloatAsState(if (covered || showLyricsSize) 0f else 1f, tween(160), label = "handleCover")
+            Box(Modifier.fillMaxWidth().height(DISMISS_STRIP).then(dismissGesture).graphicsLayer { alpha = ctl() * handleCoverAlpha }.inked()) {
                 // Settings → Player → Show on the player → Handle at the top (Reddit, 1.7.9.1): off, the strip still
                 // takes the swipe down.
                 if (settings.player.handle) {
@@ -1333,19 +1335,26 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                 .height(fullArt + ART_TITLE_GAP / 2)
                                 .graphicsLayer { alpha = 1f - 2f * p() }
                                 .then(sleeveGesture)
-                                // Controls hidden over the video (#166): a tap on it brings them, another sends them away.
-                                // #293: the video's own buttons wait for a tap too; with the controls hiding as well, they go together.
-                                .then(
-                                    if (videoHidesDeck || settings.view.videoButtonsHide) Modifier.pointerInput(videoHidesDeck) {
-                                        detectTapGestures(onTap = { if (videoHidesDeck) coverDeck = !coverDeck else videoChips = !videoChips })
-                                    } else Modifier
-                                ),
+                                // Tap the vertical MV area to reveal or hide the 4 video control chips (auto-hides after 3s).
+                                .pointerInput(videoHidesDeck) {
+                                    detectTapGestures(onTap = {
+                                        if (videoHidesDeck) coverDeck = !coverDeck
+                                        videoChips = !videoChips
+                                    })
+                                },
                         ) {
                             // One video view at a time: full-bleed, it's drawn behind the player (see videoBehind).
                             if (!videoBehind) MusicVideoSurface(Modifier.fillMaxSize(), fill = videoFill)
-                            val chipsShown = !settings.view.videoButtonsHide || (if (videoHidesDeck) coverDeck else videoChips)
-                            val chipsAlpha by animateFloatAsState(if (chipsShown) 1f else 0f, tween(180), label = "videoChips")
-                            if (chipsShown || chipsAlpha > 0f) Row(Modifier.align(Alignment.BottomEnd).graphicsLayer { alpha = chipsAlpha }.padding(10.dp).testTag("videoChips"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val chipsShown = if (videoHidesDeck) coverDeck else videoChips
+                            val chipsAlpha by animateFloatAsState(if (chipsShown) 1f else 0f, tween(200), label = "videoChips")
+                            if (chipsShown || chipsAlpha > 0f) Row(
+                                Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .graphicsLayer { alpha = chipsAlpha }
+                                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 18.dp)
+                                    .testTag("videoChips"),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 if (!videoBehind) VideoChip(PrismIcons.AspectRatio, if (videoFill) tr(R.string.fit_video) else tr(R.string.fill)) { videoFill = !videoFill }
                                 if (!wide) VideoChip(PrismIcons.FillIn, if (videoBehind) tr(R.string.video_in_a_box) else tr(R.string.full_bleed_video)) {
                                     c.settings.setVideoFullBleed(!settings.videoFullBleed)
@@ -1403,14 +1412,14 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                             val sideRoomDp = (PLAYER_GUTTER + (sleeveMaxWidth - artWidth) / 2f - 2.dp).coerceAtLeast(10.dp)
                             val melodyMaxOutwardPx = with(density) {
                                 if (melodyClassicBuild42) {
-                                    // 간결한 클래식 멜로디 모드: 단정한 22dp 도달 폭
-                                    minOf(22.dp, sideRoomDp).toPx()
+                                    // 간결한 클래식 멜로디 모드: 단정한 20dp 도달 폭
+                                    minOf(20.dp, sideRoomDp).toPx()
                                 } else {
-                                    // 와이드 오로라 멜로디 모드: 사각형 한계선에 갇히지 않는 넉넉한 도달 폭
-                                    maxOf(54.dp, sideRoomDp * 2.1f).coerceAtMost(72.dp).toPx()
+                                    // 와이드 오로라 멜로디 모드: 상단 끝과 곡 제목에 닿지 않는 균형 잡힌 도달 폭
+                                    maxOf(34.dp, sideRoomDp * 1.45f).coerceAtMost(48.dp).toPx()
                                 }
                             }
-                            val bassMaxOutwardPx = with(density) { minOf(28.dp, sideRoomDp).toPx() }
+                            val bassMaxOutwardPx = with(density) { minOf(24.dp, sideRoomDp).toPx() }
                             ReactiveCoverAura(
                                 state = reactiveState,
                                 style = vizStyle,

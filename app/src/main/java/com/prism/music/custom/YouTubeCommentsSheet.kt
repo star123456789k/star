@@ -202,6 +202,7 @@ fun YouTubeCommentsSheet(
         sheetState = sheetState,
         containerColor = CustomLiquidGlass.glassSheetContainerColor(MaterialTheme.colorScheme.surface),
         contentColor = MaterialTheme.colorScheme.onSurface,
+        scrimColor = Color.Black.copy(alpha = 0.58f),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = { CustomLiquidGlass.GlassDragHandle() },
     ) {

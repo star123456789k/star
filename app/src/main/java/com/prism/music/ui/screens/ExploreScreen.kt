@@ -339,22 +339,22 @@ private fun AppleChartSongRow(
             }
         }
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                track.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyLarge,
-                color = scheme.onSurface,
-            )
-            Row(
-                Modifier.fillMaxWidth().padding(top = 1.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (track.explicit) {
-                    Icon(PrismIcons.Explicit, tr(R.string.explicit), Modifier.size(13.dp).padding(end = 3.dp), tint = scheme.onSurfaceVariant)
-                }
-                if (!translatedTitle.isNullOrBlank()) {
+        if (!translatedTitle.isNullOrBlank()) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    track.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = scheme.onSurface,
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 1.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (track.explicit) {
+                        Icon(PrismIcons.Explicit, tr(R.string.explicit), Modifier.size(13.dp).padding(end = 3.dp), tint = scheme.onSurfaceVariant)
+                    }
                     val listTransSize = (12.5f * titleTransScale.coerceIn(0.75f, 1.35f)).sp
                     Text(
                         translatedTitle,
@@ -368,11 +368,42 @@ private fun AppleChartSongRow(
                         color = scheme.onSurface.copy(alpha = 0.78f),
                         modifier = Modifier.weight(1f),
                     )
-                    Spacer(Modifier.width(8.dp))
-                } else {
-                    Spacer(Modifier.weight(1f))
+                    if (track.artist.isNotBlank()) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            track.artist,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.widthIn(max = 128.dp),
+                        )
+                    }
+                }
+            }
+        } else {
+            Row(
+                Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (track.explicit) {
+                        Icon(PrismIcons.Explicit, tr(R.string.explicit), Modifier.size(13.dp).padding(end = 3.dp), tint = scheme.onSurfaceVariant)
+                    }
+                    Text(
+                        track.title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = scheme.onSurface,
+                    )
                 }
                 if (track.artist.isNotBlank()) {
+                    Spacer(Modifier.width(10.dp))
                     Text(
                         track.artist,
                         maxLines = 1,
@@ -380,7 +411,7 @@ private fun AppleChartSongRow(
                         textAlign = TextAlign.End,
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
-                        modifier = Modifier.widthIn(max = if (!translatedTitle.isNullOrBlank()) 128.dp else 210.dp),
+                        modifier = Modifier.widthIn(max = 148.dp),
                     )
                 }
             }

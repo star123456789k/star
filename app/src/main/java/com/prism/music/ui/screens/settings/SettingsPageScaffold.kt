@@ -320,7 +320,13 @@ fun SettingsPageScaffold(
         val barColor = scheme.surface
         Box(
             Modifier.fillMaxWidth()
-                .drawBehind { if (pinned) drawRect(barColor) else if (!melts) drawRect(barColor.copy(alpha = 0.92f * bar)) }
+                .drawBehind {
+                    if (pinned) {
+                        drawRect(barColor)
+                    } else if (bar > 0.005f) {
+                        drawRect(barColor.copy(alpha = (if (melts) 0.92f else 0.95f) * bar))
+                    }
+                }
                 .statusBarsPadding().height(BAR),
         ) {
             if (showBack) RoundAction(PrismIcons.ArrowBack, tr(R.string.back), Modifier.align(Alignment.CenterStart).padding(start = 12.dp), glass = true) {

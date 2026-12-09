@@ -141,10 +141,12 @@ fun LyricsButtonsRow(
     Row(
         modifier.fillMaxWidth().padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = if (source) Arrangement.spacedBy(6.dp) else Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (source) LyricsSourceButton(state, onChangeSource)
+        if (source) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                LyricsSourceButton(state, onChangeSource)
+            }
         }
         if (canRetranslateAi) LyricsRefineButton(refining = refining) {
             val targetLang = settings.lyrics.translateTo.ifBlank { defaultTranslateTarget() }

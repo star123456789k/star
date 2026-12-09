@@ -22,8 +22,7 @@ object AppLanguage {
      * Translated by Claude; corrections are welcome as pull requests on that language's strings.xml.
      */
     val available: List<String> = listOf(
-        "en", "es", "pt-BR", "pt-PT", "fr", "de", "it", "nl", "sv", "pl", "cs", "ro", "hu", "el", "ru", "uk", "tr",
-        "ar", "fa", "he", "hi", "bn", "ur", "id", "ms", "vi", "th", "fil", "ja", "ko", "zh-CN", "zh-TW",
+        "en", "ko",
     )
 
     private fun prefs(c: Context) = c.getSharedPreferences("language", Context.MODE_PRIVATE)

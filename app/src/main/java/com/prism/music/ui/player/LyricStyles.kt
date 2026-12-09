@@ -262,6 +262,7 @@ fun SungLine(
     onCard: Boolean = false,
     strip: Boolean = false,
     dimAlpha: Float = 0.38f,
+    fillWidth: Boolean = true,
 ) {
     val st = style.copy(shadow = look.shadow ?: style.shadow)
     val timed = if (look.timesWords) remember(line) { line.withWords() } else line
@@ -271,7 +272,7 @@ fun SungLine(
         when (plan.kind) {
             SungKind.PLAIN -> PlainSung(line, set, look, m, maxLines)
             SungKind.GROW -> WeightSweptLine(timed, clock, st, axis!!, m, look.weight, look.sungWeight, look.sung)
-            SungKind.SWEEP -> SweptLine(timed, clock, set, m, maxLines, litBrush = look.sung, dimColor = plan.dim)
+            SungKind.SWEEP -> SweptLine(timed, clock, set, m, maxLines, litBrush = look.sung, dimColor = plan.dim, fillWidth = fillWidth)
             SungKind.TYPEWRITER -> TypewriterLine(timed, clock, set, look, m, maxLines)
         }
     }
@@ -294,7 +295,7 @@ fun SungLine(
     Box(modifier, propagateMinConstraints = true) {
         val soft = Modifier.matchParentSize().blur(GLOW_BLUR, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
         if (!timed.isWordSynced || plan.kind == SungKind.PLAIN) Text(timed.text, soft, style = glowStyle, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
-        else SweptLine(timed, clock, glowStyle, soft, maxLines, litBrush = glowFill, dimColor = Color.Transparent)
+        else SweptLine(timed, clock, glowStyle, soft, maxLines, litBrush = glowFill, dimColor = Color.Transparent, fillWidth = fillWidth)
         drawn(Modifier)
     }
 }

@@ -796,10 +796,10 @@ object CustomLiquidGlass {
         val tintMix = if (crystal) (if (dark) 0.16f else 0.14f) else (if (dark) 0.12f else 0.18f)
         val mixed = lerp(base, MaterialTheme.colorScheme.surfaceContainerHigh, tintMix)
         val alpha = if (dark) {
-            (if (crystal) 0.80f else 0.85f) - (scale - 1f) * 0.04f
+            (if (crystal) 0.90f else 0.92f) - (scale - 1f) * 0.02f
         } else {
-            (if (crystal) 0.86f else 0.90f) - (scale - 1f) * 0.04f
-        }.coerceIn(0.74f, 0.93f)
+            (if (crystal) 0.93f else 0.95f) - (scale - 1f) * 0.02f
+        }.coerceIn(0.88f, 0.96f)
         return mixed.copy(alpha = alpha)
     }
 

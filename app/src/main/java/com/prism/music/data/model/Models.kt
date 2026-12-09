@@ -410,6 +410,26 @@ fun parseDuration(text: String?): Int {
     return parts.fold(0) { acc, p -> acc * 60 + p }
 }
 
+private val TRACK_COUNT_KO = Regex("트랙\\s*([0-9,]+)\\s*개")
+private val TRACK_COUNT_EN = Regex("\\b([0-9,]+)\\s+tracks?\\b", RegexOption.IGNORE_CASE)
+private val SONG_COUNT_ANY = Regex("([0-9,]+)\\s*(곡|songs?|트랙)", RegexOption.IGNORE_CASE)
+
+/**
+ * Cleans up playlist subtitles in the library:
+ * - Normalizes Korean "트랙 N개" to "N곡" so Liked Songs ("3곡") and playlists share one unit.
+ * - For own playlists, omits truncated redundant author prefixes (e.g. "~..l • 트랙 321개" -> "321곡").
+ */
+fun cleanLibraryPlaylistSubtitle(subtitle: String, omitOwner: Boolean = true): String {
+    if (subtitle.isBlank()) return ""
+    val normalized = TRACK_COUNT_KO.replace(subtitle) { "${it.groupValues[1]}곡" }
+    if (!omitOwner) return normalized
+    val parts = normalized.split("•", "·").map { it.trim() }.filter { it.isNotEmpty() }
+    if (parts.size <= 1) return normalized
+    val countPart = parts.lastOrNull { SONG_COUNT_ANY.containsMatchIn(it) || TRACK_COUNT_EN.containsMatchIn(it) }
+    if (countPart != null) return countPart
+    return parts.filterNot { it.equals("Playlist", ignoreCase = true) || it == "재생목록" }.lastOrNull().orEmpty()
+}
+
 /**
  * YouTube's word for what an item is, first in its subtitle ("Album • Artist • 2024"): kept in English so code can read
  * it ([com.prism.music.data.innertube.Parser] turns the listener's language back into it), shown in their language.

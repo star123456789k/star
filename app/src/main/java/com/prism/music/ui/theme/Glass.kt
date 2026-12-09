@@ -270,6 +270,11 @@ fun GlassSurface(
                 )
                 .clip(shape)
                 .then(
+                    if (dark && !onMedia) {
+                        Modifier.background(Color(0xFF0C0D12).copy(alpha = if (clear) 0.30f else 0.22f))
+                    } else Modifier,
+                )
+                .then(
                     when {
                         chromeOverlay != null -> chromeOverlay
                         enhancedOverlay && extended && refract -> with(com.prism.music.custom.CustomLiquidGlass) {

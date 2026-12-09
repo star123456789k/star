@@ -326,31 +326,43 @@ fun SongRowLayout(
         // The cover picked for it or its album (#305), else its own.
         Artwork(com.prism.music.data.PlaylistCovers.artOf(song), Modifier.size(48.dp), art, size = 226)
         Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            // The playing song's title is written in split light (deeper on light backgrounds), beside the spectrum bars;
-            // or, asked for (Reddit, 1.7.9.2), in the album's / playlist's / artist's own color on its page.
-            val dark = com.prism.music.ui.theme.LocalIsDark.current
-            Text(
-                song.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = when {
-                    !playing -> MaterialTheme.typography.bodyLarge
-                    pageMark != null -> MaterialTheme.typography.bodyLarge.copy(color = pageMark, fontWeight = FontWeight.Medium)
-                    else -> MaterialTheme.typography.bodyLarge.copy(brush = com.prism.music.ui.theme.PrismTokens.spectrum(dark), fontWeight = FontWeight.Medium)
-                },
-                color = if (playing && pageMark != null) pageMark else scheme.onSurface,
-            )
-            Row(
-                Modifier.fillMaxWidth().padding(top = 1.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val mark = Modifier.size(13.dp).padding(end = 3.dp)
-                if (song.explicit) Icon(PrismIcons.Explicit, tr(R.string.explicit), mark, tint = scheme.ink3)
-                if (liked) Icon(PrismIcons.HeartFilled, tr(R.string.liked), mark, tint = scheme.ink3)
-                if (videoSaved) Icon(PrismIcons.Video, tr(R.string.video_saved), mark, tint = scheme.ink3)
-                if (!translatedTitle.isNullOrBlank()) {
+        val dark = com.prism.music.ui.theme.LocalIsDark.current
+        val hasTranslation = !translatedTitle.isNullOrBlank()
+        val rightLabel = when {
+            !rightOverride.isNullOrBlank() -> rightOverride
+            hasTranslation -> listOfNotNull(
+                song.artistText.takeIf { it.isNotBlank() },
+                trailingInfo,
+            ).joinToString(" · ")
+            else -> listOfNotNull(
+                song.artistText.takeIf { it.isNotBlank() },
+                trailingInfo ?: song.album?.title?.takeIf { showAlbum },
+            ).joinToString(" · ")
+        }
+        val titleStyle = when {
+            !playing -> MaterialTheme.typography.bodyLarge
+            pageMark != null -> MaterialTheme.typography.bodyLarge.copy(color = pageMark, fontWeight = FontWeight.Medium)
+            else -> MaterialTheme.typography.bodyLarge.copy(brush = com.prism.music.ui.theme.PrismTokens.spectrum(dark), fontWeight = FontWeight.Medium)
+        }
+        val titleColor = if (playing && pageMark != null) pageMark else scheme.onSurface
+        if (hasTranslation) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    song.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = titleStyle,
+                    color = titleColor,
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 1.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val mark = Modifier.size(13.dp).padding(end = 3.dp)
+                    if (song.explicit) Icon(PrismIcons.Explicit, tr(R.string.explicit), mark, tint = scheme.ink3)
+                    if (liked) Icon(PrismIcons.HeartFilled, tr(R.string.liked), mark, tint = scheme.ink3)
+                    if (videoSaved) Icon(PrismIcons.Video, tr(R.string.video_saved), mark, tint = scheme.ink3)
                     val listTransSize = (12.5f * titleTransScale.coerceIn(0.75f, 1.35f)).sp
                     Text(
-                        translatedTitle,
+                        translatedTitle!!,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall.copy(
@@ -361,22 +373,41 @@ fun SongRowLayout(
                         color = scheme.onSurface.copy(alpha = 0.78f),
                         modifier = Modifier.weight(1f),
                     )
-                } else {
-                    Spacer(Modifier.weight(1f))
+                    if (rightLabel.isNotBlank()) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            rightLabel,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.widthIn(max = 128.dp),
+                        )
+                    }
                 }
-                val rightLabel = when {
-                    !rightOverride.isNullOrBlank() -> rightOverride
-                    !translatedTitle.isNullOrBlank() -> listOfNotNull(
-                        song.artistText.takeIf { it.isNotBlank() },
-                        trailingInfo,
-                    ).joinToString(" · ")
-                    else -> listOfNotNull(
-                        song.artistText.takeIf { it.isNotBlank() },
-                        trailingInfo ?: song.album?.title?.takeIf { showAlbum },
-                    ).joinToString(" · ")
+            }
+        } else {
+            Row(
+                Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val mark = Modifier.size(13.dp).padding(end = 3.dp)
+                    if (song.explicit) Icon(PrismIcons.Explicit, tr(R.string.explicit), mark, tint = scheme.ink3)
+                    if (liked) Icon(PrismIcons.HeartFilled, tr(R.string.liked), mark, tint = scheme.ink3)
+                    if (videoSaved) Icon(PrismIcons.Video, tr(R.string.video_saved), mark, tint = scheme.ink3)
+                    Text(
+                        song.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = titleStyle,
+                        color = titleColor,
+                    )
                 }
                 if (rightLabel.isNotBlank()) {
-                    if (!translatedTitle.isNullOrBlank()) Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(10.dp))
                     Text(
                         rightLabel,
                         maxLines = 1,
@@ -384,7 +415,7 @@ fun SongRowLayout(
                         textAlign = TextAlign.End,
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
-                        modifier = Modifier.widthIn(max = if (!translatedTitle.isNullOrBlank()) 128.dp else 220.dp),
+                        modifier = Modifier.widthIn(max = 148.dp),
                     )
                 }
             }
@@ -755,6 +786,7 @@ fun PrismSheet(
         shape = sheetShape,
         containerColor = resolvedContainer,
         contentColor = contentColor,
+        scrimColor = Color.Black.copy(alpha = 0.56f),
         dragHandle = dragHandle,
     ) {
         val keep = remember { KeepFlingsOffSheet() }
@@ -1050,7 +1082,7 @@ fun PlaylistPicker(songs: List<Song>, what: String, onDismiss: () -> Unit) {
                     val has = holds[p.id] ?: 0
                     // #246: says when it's in there already (or how many of several are).
                     val line = when {
-                        has == 0 -> p.subtitle.removePrefix("Playlist • ").takeIf { it.isNotBlank() }
+                        has == 0 -> com.prism.music.data.model.cleanLibraryPlaylistSubtitle(p.subtitle, omitOwner = true).takeIf { it.isNotBlank() }
                         !many -> "${tr(R.string.already_has_this_song)} · 누르면 삭제"
                         has >= ids.distinct().size -> "${tr(R.string.already_has_all_of_these)} · 누르면 삭제"
                         else -> tr(R.string.already_has_n_of_these, has, ids.distinct().size)
@@ -1204,7 +1236,7 @@ internal fun PickerRow(
 ) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("pick:$id")
-            .padding(start = 20.dp, end = if (ticked != null) 8.dp else 20.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 20.dp, end = if (ticked != null || mark != null) 8.dp else 20.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Artwork(art, Modifier.size(46.dp), com.prism.music.ui.theme.LocalUi.current.smallArt, size = 120, placeholderIcon = PrismIcons.QueueMusic)
@@ -1220,10 +1252,18 @@ internal fun PickerRow(
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        if (mark != null) Icon(
-            PrismIcons.Check, mark,
-            Modifier.padding(start = 8.dp).size(20.dp).testTag("inPlaylist:$id"), tint = MaterialTheme.colorScheme.onSurface,
-        )
+        if (mark != null) Box(
+            Modifier.size(48.dp).testTag("inPlaylist:$id")
+                .semantics { contentDescription = mark },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier.size(24.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(PrismIcons.Check, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.surface)
+            }
+        }
         // L5 (#430): ticked to be added to with others, by the sheet's button.
         if (ticked != null) Box(
             Modifier.size(48.dp).testTag("tick:$id")

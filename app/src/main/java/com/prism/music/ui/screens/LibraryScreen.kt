@@ -58,8 +58,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -239,11 +241,17 @@ fun LibraryScreen(bottomPadding: Dp) {
     val pinned by c.library.pinned.collectAsState()
     val folders by c.prismLibrary.folders.collectAsState()
     // Without the details (1.7.6): titles only under Library's covers and rows.
+    // For own playlists, strip noisy truncated owner names and unify "트랙 N개" to "N곡".
     fun shown(item: com.prism.music.data.model.BrowseItem): com.prism.music.data.model.BrowseItem =
-        if (settings.library.subtitles) item else when (item) {
+        if (!settings.library.subtitles) when (item) {
             is com.prism.music.data.model.PlaylistItem -> item.copy(subtitle = "")
             is com.prism.music.data.model.AlbumItem -> item.copy(subtitle = "")
             is ArtistItem -> item.copy(subtitle = "")
+            else -> item
+        } else when (item) {
+            is com.prism.music.data.model.PlaylistItem -> item.copy(
+                subtitle = com.prism.music.data.model.cleanLibraryPlaylistSubtitle(item.subtitle, omitOwner = true),
+            )
             else -> item
         }
     /** Pinned ones first (newest pin on top), then the rest as sorted. */
@@ -536,8 +544,6 @@ fun LibraryScreen(bottomPadding: Dp) {
 
     Column(Modifier.fillMaxSize()) {
         com.prism.music.ui.components.ScreenHeader(tr(R.string.library)) {
-            // All of the library at once, with filters (1.8.3).
-            com.prism.music.ui.components.RoundAction(PrismIcons.Search, tr(R.string.search_your_library), Modifier.testTag("librarySearch")) { nav.go(Routes.librarySearch()) }
             if (settings.isLoggedIn) {
                 if (sync == SyncState.SYNCING) Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { com.prism.music.ui.components.PrismSpinner(Modifier.size(22.dp), stroke = 2.dp) }
                 else com.prism.music.ui.components.RoundAction(PrismIcons.Sync, tr(R.string.sync_with_youtube_music)) { scope.launch { c.library.sync() } }
@@ -553,7 +559,27 @@ fun LibraryScreen(bottomPadding: Dp) {
         }
         PagerChips(tabs.map { it.label }, pager)
 
-        HorizontalPager(pager, Modifier.weight(1f), beyondViewportPageCount = 1) { page ->
+        HorizontalPager(
+            pager,
+            Modifier
+                .weight(1f)
+                .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    if (size.height > 1f) {
+                        val fadeFrac = (18.dp.toPx() / size.height).coerceIn(0.01f, 0.08f)
+                        drawRect(
+                            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                fadeFrac to Color.Black,
+                                1f to Color.Black,
+                            ),
+                            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                        )
+                    }
+                },
+            beyondViewportPageCount = 1,
+        ) { page ->
             val tab = LibTab.entries[page]
             @Suppress("NAME_SHADOWING") val asList = listFor(tab)
             val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
