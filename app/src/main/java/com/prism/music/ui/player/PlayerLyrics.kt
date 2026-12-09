@@ -717,7 +717,7 @@ fun CurrentLyricStrip(
                 val a by animateFloatAsState(if (visible) 1f else 0f, tween(900), label = "na")
                 com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
                     modifier = Modifier.fillMaxWidth().fillMaxHeight().graphicsLayer { alpha = a },
-                    shape = RoundedCornerShape(18.dp),
+                    shape = com.prism.music.ui.theme.AppCorners.LargeShape,
                     elevation = 6.dp,
                     fallbackBg = Color.White.copy(alpha = 0.11f),
                     fallbackBorder = Color.White.copy(alpha = 0.16f),
@@ -735,7 +735,7 @@ fun CurrentLyricStrip(
             }
             else -> com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
                 modifier = Modifier.fillMaxWidth().fillMaxHeight(),
-                shape = RoundedCornerShape(18.dp),
+                shape = com.prism.music.ui.theme.AppCorners.LargeShape,
                 elevation = 6.dp,
                 fallbackBg = Color.White.copy(alpha = 0.11f),
                 fallbackBorder = Color.White.copy(alpha = 0.16f),
@@ -1112,42 +1112,6 @@ fun FullscreenVideoLyricsOverlay(
 }
 
 @Composable
-private fun TranslationSourceBadge(
-    source: com.prism.music.custom.LyricsTranslationSource,
-    compact: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val label = if (compact) source.shortLabel else source.fullLabel
-    Row(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = if (compact) 0.11f else 0.13f))
-            .border(0.75.dp, Color.White.copy(alpha = if (compact) 0.20f else 0.24f), CircleShape)
-            .padding(
-                horizontal = if (compact) 8.dp else 11.dp,
-                vertical = if (compact) 2.5.dp else 4.5.dp,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .size(if (compact) 4.5.dp else 5.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.72f)),
-        )
-        Spacer(Modifier.width(if (compact) 4.dp else 5.dp))
-        Text(
-            text = label,
-            color = Color.White.copy(alpha = 0.88f),
-            fontSize = if (compact) 10.sp else 11.5.sp,
-            lineHeight = if (compact) 13.sp else 15.sp,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
 private fun StripRow(
     onClick: () -> Unit,
     note: Boolean,
@@ -1158,7 +1122,7 @@ private fun StripRow(
     val haptics = rememberHaptics()
     val interaction = remember { MutableInteractionSource() }
     val isPressed by interaction.collectIsPressedAsState()
-    val shape = RoundedCornerShape(18.dp)
+    val shape = com.prism.music.ui.theme.AppCorners.LargeShape
     com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
         modifier = Modifier
             .fillMaxWidth()
@@ -2069,13 +2033,6 @@ fun LyricsPanel(
                 )
             }
         }
-    }
-    if (activeTransSource != null) {
-        TranslationSourceBadge(
-            source = activeTransSource,
-            compact = false,
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 2.dp),
-        )
     }
     // Full-screen lyrics: the bottom of the screen brings the controls back (tap or swipe up).
     if (!controlsOpen) ControlsReveal(Modifier.align(Alignment.BottomCenter), onRevealControls)

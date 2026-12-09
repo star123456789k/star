@@ -1,22 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- YouTube Music monochrome small icon for Notification and Status Bar -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Outer concentric ring (exact closed 360-degree path) -->
+    <!-- 공식 YouTube Music 상태바 알림 아이콘: 꽉 찬 외곽 원 + 얇은 투명 링 + 내부 원 + 중앙 투명 재생 삼각형 -->
     <path
-        android:pathData="M 12,3 A 9,9 0 1,0 12,21 A 9,9 0 1,0 12,3 Z"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.8" />
-    <!-- Inner concentric ring (exact closed 360-degree path) -->
-    <path
-        android:pathData="M 12,6.5 A 5.5,5.5 0 1,0 12,17.5 A 5.5,5.5 0 1,0 12,6.5 Z"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.5" />
-    <!-- Center play triangle -->
-    <path
-        android:pathData="M 10.35,9.45 L 15.1,12 L 10.35,14.55 Z"
-        android:fillColor="#FFFFFFFF" />
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M12,2 A10,10 0 1,0 12,22 A10,10 0 1,0 12,2 Z M12,6 A6,6 0 1,0 12,18 A6,6 0 1,0 12,6 Z M12,7.1 A4.9,4.9 0 1,0 12,16.9 A4.9,4.9 0 1,0 12,7.1 Z M10.2,9.2 L15.0,12.0 L10.2,14.8 Z" />
 </vector>

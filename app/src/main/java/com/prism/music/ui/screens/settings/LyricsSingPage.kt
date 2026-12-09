@@ -141,7 +141,14 @@ val lyricsSingIndex: List<SettingEntry> by lazy {
             SettingEntry(page, g.color, tr(R.string.background_vocals), tr(R.string.backing_vocals_size_ad_libs)),
             // Language and translations
             SettingEntry(page, g.language, tr(R.string.translate_into), tr(R.string.translation_language) + " " + tr(R.string.translate_lyrics)),
-            SettingEntry(page, g.language, "재생바 위 가사 번역 표시", "재생바 위 가사 번역 표시 player lyric strip translation"),
+            SettingEntry(page, g.language, "번역 엔진 (Google / AI 번역)", "AI 번역 Google 번역 Gemini OpenAI API 키 모델 커스텀 프롬프트 곡 해석 ai translation engine"),
+            SettingEntry(page, g.language, "곡명 번역 표시", "곡명 번역 제목 번역 노래 제목 한국어 타이틀 번역 title translation"),
+            SettingEntry(page, g.language, "곡명 번역 글자 크기", "곡명 번역 크기 제목 번역 폰트 사이즈 title translation size scale"),
+            SettingEntry(page, g.language, "재생바 위 가사 번역 표시", "재생바 위 스트립 가사 번역 표시 플레이어 가사 strip lyrics translation"),
+            SettingEntry(page, g.language, "재생바 원문 · 번역 가사 크기 및 간격", "재생바 스트립 원문 가사 크기 번역 가사 크기 앨범 표지 가사 간격 strip lyrics size gap"),
+            SettingEntry(page, g.language, "전체화면 영상 원문 · 번역 가사 크기", "전체화면 뮤직비디오 영상 가사 크기 원문 번역 fullscreen video lyrics size"),
+            SettingEntry(page, g.language, "다이나믹 아일랜드 플로팅 가사", "플로팅 가사 다이나믹 아일랜드 오버레이 다른 앱 위에 표시 미니 가사 파형 투명도 크기 가로 너비 위치 잠금 터치 통과 자동 숨김 알림창 버튼 floating lyrics dynamic island overlay"),
+            SettingEntry(page, g.language, "전역 화면 가장자리 분위기 링", "엣지 비주얼라이저 화면 가장자리 테두리 분위기 링 밝기 두께 edge visualizer ring"),
             SettingEntry(
                 page, g.language, tr(R.string.romanize_lyrics),
                 listOf(R.string.romanization_romaji_pinyin_latin_letters_transli, R.string.romanize_my_own_language_too, R.string.romanization_native_script).joinToString(" ") { tr(it) },

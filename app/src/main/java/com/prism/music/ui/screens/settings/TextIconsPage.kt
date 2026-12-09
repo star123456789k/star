@@ -351,7 +351,9 @@ val textIconsIndex: List<SettingEntry> by lazy {
         // The old Rounded switch is part of Icon weight.
         SettingEntry(page, icons, tr(R.string.rounded), tr(R.string.icon_corners), shown = tr(R.string.search_shown_as, tr(R.string.icon_weight), tr(R.string.rounded))),
         SettingEntry(page, icons, tr(R.string.likes_as_stars), tr(R.string.heart_star_like_favourite_favorite_icon)),
-        SettingEntry(page, icons, tr(R.string.app_icon), tr(R.string.launcher_home_screen_icon_logo)),
+        SettingEntry(page, icons, "앱 이름", "앱 이름 변경 Prism YT Music 브랜드 문구 app name brand"),
+        SettingEntry(page, icons, tr(R.string.app_icon), tr(R.string.launcher_home_screen_icon_logo) + " 앱 아이콘 변경 Prism YT Music 런처 아이콘"),
+        SettingEntry(page, icons, "알림 아이콘 스타일", "상태바 알림 아이콘 상단바 노티피케이션 YouTube Music 기본 숨김 투명 notification icon status bar"),
         SettingEntry(page, icons, tr(R.string.restart_prism_to_see_them)),
         SettingEntry(page, shapes, tr(R.string.card_and_cover_corners), tr(R.string.rounded_square_shape_radius_slider) + " " + tr(R.string.corners)),
         SettingEntry(page, shapes, tr(R.string.songs_covers), covers),

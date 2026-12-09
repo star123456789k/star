@@ -254,7 +254,7 @@ fun ActionGroup(title: String?, items: List<ActionItem>, onPick: (ActionItem) ->
         if (title != null) Eyebrow(title, Modifier.padding(start = 8.dp, bottom = 8.dp))
         if (com.prism.music.custom.CustomLiquidGlass.isHazeReady()) {
             val cardShape = ui.card as? androidx.compose.foundation.shape.RoundedCornerShape
-                ?: androidx.compose.foundation.shape.RoundedCornerShape(22.dp)
+                ?: com.prism.music.ui.theme.AppCorners.LargeShape
             com.prism.music.custom.CustomLiquidGlass.SurfaceGlassBox(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape,

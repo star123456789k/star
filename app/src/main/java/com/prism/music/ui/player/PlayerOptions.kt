@@ -490,8 +490,9 @@ private fun VisualizerModeQuickCard(
     val scheme = MaterialTheme.colorScheme
     val accent = onDark(scheme.primary)
     val haptics = com.prism.music.ui.theme.rememberHaptics()
-    val pillShape = RoundedCornerShape(14.dp)
-    val speedPillShape = RoundedCornerShape(10.dp)
+    val innerButtonShape = ui.shape(com.prism.music.ui.theme.AppCorners.concentric(com.prism.music.ui.theme.AppCorners.Large, 10.dp))
+    val pillShape = innerButtonShape
+    val speedPillShape = innerButtonShape
 
     val options = remember {
         listOf(
@@ -501,7 +502,7 @@ private fun VisualizerModeQuickCard(
     }
     val hapticLabels = com.prism.music.custom.CustomSettings.BASS_HAPTIC_LABELS
 
-    val cardShape = ui.card as? RoundedCornerShape ?: RoundedCornerShape(22.dp)
+    val cardShape = ui.card as? RoundedCornerShape ?: com.prism.music.ui.theme.AppCorners.LargeShape
     val useGlassCard = com.prism.music.custom.CustomLiquidGlass.isHazeReady()
     val dividerColor = scheme.onSurface.copy(alpha = 0.08f)
 
@@ -516,11 +517,11 @@ private fun VisualizerModeQuickCard(
                     elevation = 4.dp,
                     contentAlignment = Alignment.TopStart,
                 ) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp), content = body)
+                    Column(Modifier.fillMaxWidth().padding(10.dp), content = body)
                 }
             } else {
                 Box(Modifier.fillMaxWidth().pane(ui.card).extendedGlassRim(ui.card)) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp), content = body)
+                    Column(Modifier.fillMaxWidth().padding(10.dp), content = body)
                 }
             }
         }
@@ -766,9 +767,10 @@ private fun VisualizerModeQuickCard(
             ) {
                 item(key = "mood_auto") {
                     val isAuto = moodEffectOverride.isBlank()
+                    val chipShape = com.prism.music.ui.theme.AppCorners.Pill
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(chipShape)
                             .background(
                                 if (isAuto) accent.copy(alpha = 0.24f)
                                 else scheme.onSurface.copy(alpha = 0.05f),
@@ -777,7 +779,7 @@ private fun VisualizerModeQuickCard(
                                 width = if (isAuto) 1.dp else 0.75.dp,
                                 color = if (isAuto) accent.copy(alpha = 0.78f)
                                 else scheme.onSurface.copy(alpha = 0.10f),
-                                shape = RoundedCornerShape(999.dp),
+                                shape = chipShape,
                             )
                             .clickable {
                                 if (!isAuto) {
@@ -797,9 +799,10 @@ private fun VisualizerModeQuickCard(
                 }
                 items(com.prism.music.custom.MoodEffectTheme.entries, key = { it.name }) { theme ->
                     val active = moodEffectOverride == theme.name
+                    val chipShape = com.prism.music.ui.theme.AppCorners.Pill
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(chipShape)
                             .background(
                                 if (active) accent.copy(alpha = 0.24f)
                                 else scheme.onSurface.copy(alpha = 0.05f),
@@ -808,7 +811,7 @@ private fun VisualizerModeQuickCard(
                                 width = if (active) 1.dp else 0.75.dp,
                                 color = if (active) accent.copy(alpha = 0.78f)
                                 else scheme.onSurface.copy(alpha = 0.10f),
-                                shape = RoundedCornerShape(999.dp),
+                                shape = chipShape,
                             )
                             .clickable {
                                 haptics.click()

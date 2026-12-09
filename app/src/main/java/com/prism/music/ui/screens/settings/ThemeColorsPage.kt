@@ -690,6 +690,8 @@ val themeColorsIndex: List<SettingEntry> by lazy {
         listOf(
             SettingEntry(page, motion, tr(R.string.theme), tr(R.string.dark_light_system_mode_night) + " " + tr(R.string.pure_black) + " " + tr(R.string.black) + " " + tr(R.string.amoled_oled)),
             SettingEntry(page, motion, tr(R.string.changing_screens), listOf(R.string.motion, R.string.fades_between_screens_keywords, R.string.slide_between_screens_keywords, R.string.fades_between_screens, R.string.slide_between_screens).joinToString(" ") { tr(it) }),
+            SettingEntry(page, motion, "앱 이름", "앱 이름 변경 Prism YT Music 브랜드 문구 app name brand"),
+            SettingEntry(page, motion, "앱 아이콘", "앱 아이콘 변경 런처 아이콘 홈 화면 Prism YT Music app icon launcher"),
             SettingEntry(page, light, tr(R.string.tl_preset), listOf(R.string.spectrum, R.string.split_light_gradient_rainbow_preset_sunset, R.string.white, R.string.white_light_black_monochrome_neutral_grey).joinToString(" ") { tr(it) }),
             SettingEntry(page, light, tr(R.string.tl_your_own_colors), tr(R.string.spectrum) + " " + tr(R.string.your_own),
                 needs = Needs(tr(R.string.tl_pick_your_own_light)) { it.lightStyle != LightStyle.WHITE && it.spectrumPreset == OWN_LIGHT }),
@@ -717,7 +719,10 @@ val themeColorsIndex: List<SettingEntry> by lazy {
             SettingEntry(page, glass, tr(R.string.glass), tr(R.string.blur_transparent) + " " + tr(R.string.liquid_glass) + " " + tr(R.string.frosted_glass) + " " + tr(R.string.glass_style)),
             SettingEntry(page, glass, tr(R.string.glass_blur), tr(R.string.glass_blur_info), needs = turnOn(tr(R.string.frosted_glass)) { (it.frostedGlass || it.liquidGlass) && !(it.liquidGlass && it.glassKind == GlassKind.CLEAR) }),
             SettingEntry(page, glass, tr(R.string.glass_frost), tr(R.string.glass_frost_info), needs = turnOn(tr(R.string.frosted_glass)) { it.frostedGlass || it.liquidGlass }),
-            SettingEntry(page, glass, tr(R.string.tl_glass_also_on), listOf(R.string.glass_on_more_of_the_screen, R.string.glass_on_more_of_the_screen_detail, R.string.frosted_pages, R.string.blur_artist_album_playlist).joinToString(" ") { tr(it) } + " 리퀴드 글래스 확장 크리스탈 톤 앰비언트 배경"),
+            SettingEntry(page, glass, tr(R.string.tl_glass_also_on), listOf(R.string.glass_on_more_of_the_screen, R.string.glass_on_more_of_the_screen_detail, R.string.frosted_pages, R.string.blur_artist_album_playlist).joinToString(" ") { tr(it) }),
+            SettingEntry(page, glass, "리퀴드 글래스 확장", "리퀴드 글래스 확장 유리 효과 블러 liquid glass extended"),
+            SettingEntry(page, glass, "리퀴드 글래스 톤 · 크리스탈 톤", "리퀴드 글래스 톤 크리스탈 반사 유리 질감 liquid glass tone crystal"),
+            SettingEntry(page, glass, "커버 광택 · 비주얼라이저 광학 · 아일랜드 블러 · 앰비언트 배경", "앨범 커버 광택 비주얼라이저 광학 아일랜드 블러 앰비언트 배경 cover sheen optics island blur ambient backdrop"),
             SettingEntry(page, tr(R.string.home_screen_widgets), tr(R.string.home_screen_widgets), tr(R.string.widget_background_transparent_see_through_color)),
         )
     }

@@ -122,12 +122,12 @@ fun MiniPlayer(
     val bar = style == MiniPlayerStyle.CARD
     val height = when (style) { MiniPlayerStyle.CARD -> 64.dp; MiniPlayerStyle.SLIM -> 54.dp; MiniPlayerStyle.PILL -> 56.dp }
     val shape = when (style) {
-        MiniPlayerStyle.CARD -> ui.card
-        MiniPlayerStyle.SLIM -> ui.shape(16.dp)
-        MiniPlayerStyle.PILL -> RoundedCornerShape(50)
+        MiniPlayerStyle.CARD -> ui.shape(com.prism.music.ui.theme.AppCorners.Large)
+        MiniPlayerStyle.SLIM -> ui.shape(com.prism.music.ui.theme.AppCorners.Large)
+        MiniPlayerStyle.PILL -> com.prism.music.ui.theme.AppCorners.Pill
     }
     val artSize = when (style) { MiniPlayerStyle.CARD -> 44.dp; MiniPlayerStyle.SLIM -> 40.dp; MiniPlayerStyle.PILL -> 44.dp }
-    val artShape = if (style == MiniPlayerStyle.PILL) CircleShape else if (bar) ui.smallArt else ui.shape(9.dp)
+    val artShape = if (style == MiniPlayerStyle.PILL) com.prism.music.ui.theme.AppCorners.Pill else ui.shape(com.prism.music.ui.theme.AppCorners.Small)
     // The shown song's length with its shown place (the chosen song's during a skip-blend, Q0), not the one fading out's.
     fun fraction() = (position.value.toFloat() / pc.shownDuration.coerceAtLeast(1)).coerceIn(0f, 1f)
     val dark = com.prism.music.ui.theme.LocalIsDark.current
@@ -248,7 +248,7 @@ fun MiniPlayer(
         Row(
             // Holding it brings up the song's actions (like, add to playlist, share…) without opening the player.
             Modifier.fillMaxSize().combinedClickable(onClick = onOpen, onLongClick = { haptics.click(); menu = true })
-                .padding(start = if (style == MiniPlayerStyle.PILL) 6.dp else if (bar) 16.dp else 8.dp, end = if (style == MiniPlayerStyle.PILL) 8.dp else if (bar) 8.dp else 4.dp),
+                .padding(start = if (style == MiniPlayerStyle.PILL) 6.dp else if (bar) 12.dp else 10.dp, end = if (style == MiniPlayerStyle.PILL) 8.dp else if (bar) 8.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val glassOn = CustomLiquidGlass.isEnabled()

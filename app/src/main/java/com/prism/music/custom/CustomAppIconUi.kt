@@ -187,7 +187,7 @@ object CustomAppIconUi {
 
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(com.prism.music.ui.theme.AppCorners.Pill)
                     .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             ) {
@@ -221,9 +221,9 @@ object CustomAppIconUi {
 
         Column(
             modifier = modifier
-                .clip(RoundedCornerShape(16.dp))
+                .clip(com.prism.music.ui.theme.AppCorners.MediumShape)
                 .background(cardBg)
-                .border(if (isSelected) 2.dp else 1.dp, borderColor, RoundedCornerShape(16.dp))
+                .border(if (isSelected) 2.dp else 1.dp, borderColor, com.prism.music.ui.theme.AppCorners.MediumShape)
                 .clickable(onClick = onClick)
                 .padding(vertical = 12.dp, horizontal = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -290,9 +290,9 @@ object CustomAppIconUi {
 
         Column(
             modifier = modifier
-                .clip(RoundedCornerShape(16.dp))
+                .clip(com.prism.music.ui.theme.AppCorners.MediumShape)
                 .background(cardBg)
-                .border(if (isSelected) 2.dp else 1.dp, borderColor, RoundedCornerShape(16.dp))
+                .border(if (isSelected) 2.dp else 1.dp, borderColor, com.prism.music.ui.theme.AppCorners.MediumShape)
                 .clickable(onClick = onClick)
                 .padding(vertical = 12.dp, horizontal = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

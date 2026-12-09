@@ -753,7 +753,7 @@ fun PrismSheet(
     } else {
         containerColor
     }
-    val sheetShape = if (glassOn) RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) else androidx.compose.material3.BottomSheetDefaults.ExpandedShape
+    val sheetShape = com.prism.music.ui.theme.LocalUi.current.sheetTop
     ModalBottomSheet(
         onDismissRequest = finish,
         sheetState = state,

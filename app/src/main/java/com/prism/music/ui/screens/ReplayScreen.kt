@@ -580,7 +580,7 @@ private fun HeroCard(d: ReplayData, period: Period, notYet: Boolean, loading: Bo
     val themed = LocalAppSettings.current.replayThemeColors
     val scheme = MaterialTheme.colorScheme
     Box(
-        Modifier.padding(16.dp).fillMaxWidth().clip(com.prism.music.ui.theme.LocalUi.current.shape(30.dp))
+        Modifier.padding(16.dp).fillMaxWidth().clip(com.prism.music.ui.theme.LocalUi.current.shape(com.prism.music.ui.theme.AppCorners.ExtraLarge))
             .background(
                 Brush.linearGradient(
                     if (themed) listOf(scheme.primaryContainer.copy(alpha = 1f).compositeDark(), scheme.primary.compositeDark(0.55f), scheme.tertiary.compositeDark(0.55f))
@@ -612,10 +612,10 @@ private fun HeroCard(d: ReplayData, period: Period, notYet: Boolean, loading: Bo
             if (top != null) {
                 Spacer(Modifier.height(18.dp))
                 Row(
-                    Modifier.clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.14f)).padding(10.dp),
+                    Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.14f)).padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Artwork(top.thumbnail, Modifier.size(52.dp), RoundedCornerShape(10.dp), size = 226)
+                    Artwork(top.thumbnail, Modifier.size(52.dp), com.prism.music.ui.theme.AppCorners.SmallShape, size = 226)
                     Spacer(Modifier.width(12.dp))
                     Column {
                         Text(tr(R.string.your_1_song), color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.labelMedium)

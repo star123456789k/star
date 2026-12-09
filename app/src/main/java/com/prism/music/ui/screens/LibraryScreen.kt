@@ -1506,7 +1506,7 @@ private fun MoodCollectionsStrip(
                 val (theme, entries) = summaries[idx]
                 val pCol = Color(theme.primaryColorInt)
                 val sCol = Color(theme.secondaryColorInt)
-                val shape = RoundedCornerShape(16.dp)
+                val shape = com.prism.music.ui.theme.AppCorners.LargeShape
                 val art = entries.firstOrNull()?.thumbnail
                 val cardInteraction = remember { MutableInteractionSource() }
                 val cardPressed by cardInteraction.collectIsPressedAsState()
@@ -1551,19 +1551,19 @@ private fun MoodCollectionsStrip(
                         }
                         .border(if (glassOn) 0.95.dp else 1.dp, glassBorder, shape)
                         .clickable(interactionSource = cardInteraction, indication = androidx.compose.foundation.LocalIndication.current) { onOpenMood(theme) }
-                        .padding(10.dp),
+                        .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Box(
                         modifier = Modifier
                             .size(44.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(com.prism.music.ui.theme.AppCorners.SmallShape)
                             .background(Brush.linearGradient(listOf(pCol.copy(alpha = 0.65f), sCol.copy(alpha = 0.65f)))),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (!art.isNullOrBlank()) {
-                            com.prism.music.ui.components.Artwork(art, Modifier.fillMaxSize(), RoundedCornerShape(10.dp), size = 160)
+                            com.prism.music.ui.components.Artwork(art, Modifier.fillMaxSize(), com.prism.music.ui.theme.AppCorners.SmallShape, size = 160)
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)

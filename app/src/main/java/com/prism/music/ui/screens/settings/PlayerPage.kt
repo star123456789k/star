@@ -838,9 +838,12 @@ val playerIndex: List<SettingEntry> by lazy {
             ),
             SettingEntry(page, g.onIt, tr(R.string.the_volume_slider_changes), tr(R.string.volume_independent_app_volume_prism_s), needs = volumeShown),
             // Modes
-            SettingEntry(page, g.modes, tr(R.string.visualizer), "비주얼라이저 오디오 반응형 스펙트럼"),
-            SettingEntry(page, g.modes, "곡 분위기 자동 이펙트 (AI · 가사)", "분위기 이펙트 자동 매칭 전역 표시"),
-            SettingEntry(page, g.modes, "앱 전역에 분위기 이펙트 표시", "곡 분위기 자동 이펙트 전역 표시 홈 플레이리스트"),
+            SettingEntry(page, g.modes, tr(R.string.visualizer), "비주얼라이저 클래식 Auto 오디오 반응형 스펙트럼 강조 색상 visualizer spectrum"),
+            SettingEntry(page, g.modes, "서브우퍼 저음 햅틱 (전역)", "서브우퍼 저음 베이스 진동 햅틱 타격 킥 드럼 전역 bass subwoofer haptic vibration"),
+            SettingEntry(page, g.modes, "햅틱 싱크 미세 조절", "햅틱 싱크 진동 지연 오디오 동기화 블루투스 이어폰 ms haptic sync latency bluetooth"),
+            SettingEntry(page, g.modes, "보컬 성량 연동 가사 타이포", "보컬 반응 가사 성량 광채 호흡 타이포 vocal reactive lyrics glow"),
+            SettingEntry(page, g.modes, "곡 분위기 자동 이펙트 (AI · 가사)", "곡 분위기 자동 이펙트 42종 비 눈 벚꽃 불꽃 사랑 밤하늘 파티클 자동 매칭 AI 가사 mood effect particles"),
+            SettingEntry(page, g.modes, "앱 전역에 분위기 이펙트 표시", "곡 분위기 전역 표시 앱 전체 화면 홈 보관함 플레이리스트 배경 분위기 이펙트 global mood effect"),
             SettingEntry(
                 page, g.modes, tr(R.string.settings_player_cover_animation),
                 tr(R.string.cover_flies_into_place) + " " + tr(R.string.cover_flies_back_too) + " " + tr(R.string.animation_transition_open_player_cover_mini),
