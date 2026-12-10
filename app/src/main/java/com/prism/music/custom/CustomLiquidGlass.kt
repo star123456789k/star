@@ -780,13 +780,17 @@ object CustomLiquidGlass {
             }
     }
 
-    /** 바텀 시트용 iOS 26 반투명 유리 배경색 (크리스탈 톤 시 더 맑은 투명도) */
+    /** 시트 등 Z축 상위 레이어 뒤쪽 배경에 적용하는 광학 가우시안 블러 반경(dp) */
+    internal const val MODAL_BACKDROP_BLUR_DP = 34f
+
+    /** 바텀 시트용 iOS 26 반투명 유리 배경색 (Android 12+ 34dp 배경 블러와 결합해 맑은 유리감 유지) */
     @Composable
     fun glassSheetContainerColor(fallback: Color = MaterialTheme.colorScheme.surfaceContainerLow): Color {
         if (!isEnabled()) return fallback
         val dark = LocalIsDark.current
         val crystal = isCrystalTone()
         val scale = intensityScale().coerceIn(0.6f, 1.35f)
+        val hasHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         val base = when {
             crystal && dark -> Color(0xFF0E1522)
             crystal -> Color(0xFFF3F8FF)
@@ -795,36 +799,60 @@ object CustomLiquidGlass {
         }
         val tintMix = if (crystal) (if (dark) 0.16f else 0.14f) else (if (dark) 0.12f else 0.18f)
         val mixed = lerp(base, MaterialTheme.colorScheme.surfaceContainerHigh, tintMix)
-        val alpha = if (dark) {
-            (if (crystal) 0.90f else 0.92f) - (scale - 1f) * 0.02f
+        val alpha = if (hasHardwareBlur) {
+            if (dark) {
+                (if (crystal) 0.66f else 0.72f) - (scale - 1f) * 0.03f
+            } else {
+                (if (crystal) 0.76f else 0.82f) - (scale - 1f) * 0.03f
+            }.coerceIn(0.60f, 0.86f)
         } else {
-            (if (crystal) 0.93f else 0.95f) - (scale - 1f) * 0.02f
-        }.coerceIn(0.88f, 0.96f)
+            if (dark) {
+                (if (crystal) 0.90f else 0.92f) - (scale - 1f) * 0.02f
+            } else {
+                (if (crystal) 0.93f else 0.95f) - (scale - 1f) * 0.02f
+            }.coerceIn(0.88f, 0.96f)
+        }
         return mixed.copy(alpha = alpha)
     }
 
-    /** AI 가사 해석·댓글 등 텍스트 가독성이 핵심인 읽기 전용 시트용 고불투명 유리 배경색 */
+    /**
+     * AI 가사 해석·댓글 등 읽기 중심 시트용 광학 리퀴드 글래스 배경색.
+     * - Android 12+: 뒤쪽 레이어에 34dp 가우시안 블러가 적용되므로 탁한 불투명 회색 대신
+     *   맑은 반투명 유리(0.64~0.72)로 앨범 아트 색감과 네온 빛을 은은하게 투과시키면서 가독성을 확보합니다.
+     * - Android 11 이하: 블러 미지원 기기용 안전 고불투명 폴백 유지.
+     */
     @Composable
     fun glassReadingSheetContainerColor(fallback: Color = MaterialTheme.colorScheme.surfaceContainerLow): Color {
         val dark = LocalIsDark.current
         if (!isEnabled()) return fallback
         val crystal = isCrystalTone()
+        val hasHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         val base = when {
-            crystal && dark -> Color(0xFF0B111C)
-            crystal -> Color(0xFFF6FAFF)
-            dark -> Color(0xFF11141B)
-            else -> Color(0xFFF8FAFD)
+            crystal && dark -> Color(0xFF0B1220)
+            crystal -> Color(0xFFF5FAFF)
+            dark -> Color(0xFF10141D)
+            else -> Color(0xFFF7FAFE)
         }
-        val tintMix = if (dark) 0.10f else 0.12f
+        val tintMix = if (dark) 0.12f else 0.14f
         val mixed = lerp(base, MaterialTheme.colorScheme.surfaceContainerHigh, tintMix)
-        return mixed.copy(alpha = if (dark) 0.965f else 0.975f)
+        val alpha = if (hasHardwareBlur) {
+            if (dark) (if (crystal) 0.64f else 0.70f) else (if (crystal) 0.74f else 0.80f)
+        } else {
+            if (dark) 0.93f else 0.95f
+        }
+        return mixed.copy(alpha = alpha)
     }
 
-    /** 읽기 전용 모달 시트 뒤쪽 가사·비주얼라이저 비침을 차단하는 강화된 스크림 색상 */
+    /** 읽기 시트 뒤쪽 스크림: Android 12+에서는 34dp 블러가 글자를 녹여주므로 맑은 틴트만 적용 */
     @Composable
     fun readingSheetScrimColor(): Color {
         val dark = LocalIsDark.current
-        return Color.Black.copy(alpha = if (dark) 0.74f else 0.56f)
+        val hasHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isEnabled()
+        return if (hasHardwareBlur) {
+            Color.Black.copy(alpha = if (dark) 0.26f else 0.18f)
+        } else {
+            Color.Black.copy(alpha = if (dark) 0.64f else 0.48f)
+        }
     }
 
     /** 바텀 시트 상단 iOS 26 유리 드래그 핸들 */

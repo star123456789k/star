@@ -252,4 +252,78 @@ class SecondReviewUpgradesTest {
         )
         assertTrue("Normal word 'Alive' should keep high score, was $aliveSong", aliveSong >= 160)
     }
+
+    @Test
+    fun commentsSort_unpinsTopCommentInNewestModeAndSortsLocalFallbackAccurately() {
+        assertEquals(0L, com.prism.music.custom.parseCommentAgeMinutes("방금 전"))
+        assertEquals(5L, com.prism.music.custom.parseCommentAgeMinutes("5분 전"))
+        assertEquals(120L, com.prism.music.custom.parseCommentAgeMinutes("2 hours ago"))
+        assertEquals(1_440L, com.prism.music.custom.parseCommentAgeMinutes("1日前"))
+        assertEquals(525_600L, com.prism.music.custom.parseCommentAgeMinutes("1년 전"))
+
+        val pinnedOld = com.prism.music.custom.YouTubeComment(
+            id = "c0",
+            authorName = "Creator",
+            authorAvatarUrl = null,
+            text = "고정 공지",
+            publishedTime = "1년 전",
+            likeCount = "500",
+            replyCountText = null,
+            isPinned = true,
+        )
+        val newest = com.prism.music.custom.YouTubeComment(
+            id = "c1",
+            authorName = "ListenerA",
+            authorAvatarUrl = null,
+            text = "방금 들었어요",
+            publishedTime = "3분 전",
+            likeCount = "2",
+            replyCountText = null,
+        )
+        val popular = com.prism.music.custom.YouTubeComment(
+            id = "c2",
+            authorName = "ListenerB",
+            authorAvatarUrl = null,
+            text = "명곡입니다",
+            publishedTime = "2주 전",
+            likeCount = "1.2만",
+            replyCountText = null,
+        )
+
+        // Server Newest response with YouTube's sticky pinned comment at index 0 -> unpinned to chronological slot
+        val serverNewest = com.prism.music.custom.reorderCommentsForSort(
+            comments = listOf(pinnedOld, newest, popular),
+            isNewestMode = true,
+            fromServerSort = true,
+        )
+        assertEquals("c1", serverNewest.first().id)
+        assertEquals("c0", serverNewest.last().id)
+
+        // Even when isPinned flag wasn't detected by YouTube schema, old comment before 3-min-old comment gets unpinned
+        val undetectedPinned = pinnedOld.copy(isPinned = false)
+        val serverNewestFallback = com.prism.music.custom.reorderCommentsForSort(
+            comments = listOf(undetectedPinned, newest, popular),
+            isNewestMode = true,
+            fromServerSort = true,
+        )
+        assertEquals("c1", serverNewestFallback.first().id)
+
+        // Local fallback: Top sorts strictly by likes, Newest sorts strictly by recency
+        val localTop = com.prism.music.custom.reorderCommentsForSort(
+            comments = listOf(pinnedOld, newest, popular),
+            isNewestMode = false,
+            fromServerSort = false,
+        )
+        assertEquals("c2", localTop.first().id)
+
+        val localNewest = com.prism.music.custom.reorderCommentsForSort(
+            comments = listOf(pinnedOld, newest, popular),
+            isNewestMode = true,
+            fromServerSort = false,
+        )
+        assertEquals("c1", localNewest.first().id)
+
+        // Optical backdrop blur radius stays in the 28..40dp sweet spot
+        assertTrue(com.prism.music.custom.CustomLiquidGlass.MODAL_BACKDROP_BLUR_DP in 28f..40f)
+    }
 }

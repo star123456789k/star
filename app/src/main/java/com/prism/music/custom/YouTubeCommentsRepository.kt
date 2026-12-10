@@ -249,7 +249,8 @@ object YouTubeCommentsRepository {
             val toolbarStateKey = entity?.str("properties", "toolbarStateKey") ?: cvm?.str("toolbarStateKey")
             val isHearted = (toolbarStateKey != null && heartStates[toolbarStateKey] == true)
                 || cr?.obj("actionButtons", "commentActionButtonsRenderer", "creatorHeart", "creatorHeartRenderer")?.str("isHearted") == "true"
-            val isPinned = cvm?.str("pinnedText") != null
+            val isPinned = cvm?.get("pinnedText") != null
+                || entity?.obj("properties")?.get("pinnedText") != null
                 || cr?.obj("pinnedCommentBadge") != null
 
             // 대댓글 정보 추출

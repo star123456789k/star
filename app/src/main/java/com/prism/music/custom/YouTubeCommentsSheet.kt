@@ -299,6 +299,7 @@ fun YouTubeCommentsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(with(CustomLiquidGlass) { Modifier.glassSheetSurface() })
                 .navigationBarsPadding()
                 .padding(bottom = 12.dp)
         ) {
@@ -501,16 +502,19 @@ fun YouTubeCommentsSheet(
                         }
                     }
 
-                    val displayedComments = remember(comments.toList(), sortOptions, localSortByLikes) {
-                        if (sortOptions.isNotEmpty()) {
-                            comments.toList()
-                        } else if (localSortByLikes) {
-                            comments.sortedWith(
-                                compareByDescending<YouTubeComment> { it.isPinned }
-                                    .thenByDescending { parseCommentLikesCount(it.likeCount) }
-                            )
-                        } else {
-                            comments.toList()
+                    val isNewestMode = remember(sortOptions, localSortByLikes) {
+                        isNewestSortSelected(sortOptions, localSortByLikes)
+                    }
+                    val displayedComments = remember(comments.toList(), sortOptions, localSortByLikes, isNewestMode) {
+                        reorderCommentsForSort(
+                            comments = comments.toList(),
+                            isNewestMode = isNewestMode,
+                            fromServerSort = sortOptions.isNotEmpty(),
+                        )
+                    }
+                    LaunchedEffect(isNewestMode, sessionVersion) {
+                        if (displayedComments.isNotEmpty()) {
+                            listState.scrollToItem(0)
                         }
                     }
 
@@ -765,6 +769,78 @@ internal fun parseCommentLikesCount(raw: String?): Long {
         suffix == 'M' && numPart != null -> (numPart * 1_000_000.0).toLong()
         else -> cleaned.filter { it.isDigit() }.toLongOrNull() ?: 0L
     }
+}
+
+/**
+ * 유튜브 댓글 상대 시간 문자열("3분 전", "2 hours ago", "5日前", "1년 전" 등)을 분 단위 경과 시간으로 환산합니다.
+ * 최신 댓글일수록 작은 값을 반환합니다.
+ */
+internal fun parseCommentAgeMinutes(publishedTime: String?): Long {
+    if (publishedTime.isNullOrBlank()) return Long.MAX_VALUE / 2
+    val raw = publishedTime.trim().lowercase(java.util.Locale.US)
+    if ("방금" in raw || "just now" in raw || "now" == raw || "たった今" in raw) return 0L
+    val num = Regex("""(\d+)""").find(raw)?.groupValues?.get(1)?.toLongOrNull() ?: return Long.MAX_VALUE / 2
+    return when {
+        "초" in raw || "second" in raw || "sec" in raw || "秒" in raw -> (num / 60L).coerceAtLeast(0L)
+        "분" in raw || "minute" in raw || "min" in raw || "分" in raw -> num
+        "시간" in raw || "hour" in raw || "hr" in raw || "時間" in raw -> num * 60L
+        "일" in raw || "day" in raw || "日" in raw -> num * 1_440L
+        "주" in raw || "week" in raw || "週" in raw -> num * 10_080L
+        "개월" in raw || "달" in raw || "month" in raw || "か月" in raw || "ヶ月" in raw || "カ月" in raw -> num * 43_200L
+        "년" in raw || "year" in raw || "年" in raw -> num * 525_600L
+        else -> Long.MAX_VALUE / 2
+    }
+}
+
+internal fun isNewestSortSelected(
+    sortOptions: List<CommentsSortOption>,
+    localSortByLikes: Boolean,
+): Boolean {
+    if (sortOptions.isEmpty()) return !localSortByLikes
+    val selectedIdx = sortOptions.indexOfFirst { it.isSelected }
+    if (selectedIdx < 0) return false
+    val title = sortOptions[selectedIdx].title.lowercase(java.util.Locale.US)
+    if ("최신" in title || "newest" in title || "recent" in title || "新しい" in title) return true
+    if ("인기" in title || "top" in title || "人気" in title) return false
+    return selectedIdx > 0
+}
+
+/**
+ * 댓글 정렬 모드(인기순 / 최신순)에 맞게 목록을 정리합니다.
+ * - 최신순 전환 시 YouTube가 최상단에 계속 고정해 내려주는 고정(Pinned) 댓글을 시간순 위치로 이동시켜
+ *   실제 가장 최신 댓글이 최상단에 표시되도록 합니다.
+ * - 서버 정렬 토큰이 없는 로컬 폴백 모드에서는 인기순(좋아요 내림차순)과 최신순(경과 시간 오름차순)을 정확히 구분 정렬합니다.
+ */
+internal fun reorderCommentsForSort(
+    comments: List<YouTubeComment>,
+    isNewestMode: Boolean,
+    fromServerSort: Boolean,
+): List<YouTubeComment> {
+    if (comments.size <= 1) return comments
+    if (!fromServerSort) {
+        return if (isNewestMode) {
+            comments.sortedBy { parseCommentAgeMinutes(it.publishedTime) }
+        } else {
+            comments.sortedByDescending { parseCommentLikesCount(it.likeCount) }
+        }
+    }
+    if (!isNewestMode) return comments
+
+    val first = comments[0]
+    val firstAge = parseCommentAgeMinutes(first.publishedTime)
+    val secondAge = parseCommentAgeMinutes(comments[1].publishedTime)
+    val looksPinnedAtTop = first.isPinned || (
+        firstAge < Long.MAX_VALUE / 4 &&
+            secondAge < Long.MAX_VALUE / 4 &&
+            firstAge >= 60L &&
+            firstAge > secondAge * 2L
+        )
+    if (!looksPinnedAtTop) return comments
+
+    val rest = comments.drop(1).toMutableList()
+    val insertIdx = rest.indexOfFirst { parseCommentAgeMinutes(it.publishedTime) >= firstAge }
+    if (insertIdx == -1) rest.add(first) else rest.add(insertIdx, first)
+    return rest
 }
 
 @Composable

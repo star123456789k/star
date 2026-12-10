@@ -281,6 +281,7 @@ fun AiSongAnalysisSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 340.dp)
+                .then(with(CustomLiquidGlass) { Modifier.glassSheetSurface() })
                 .padding(bottom = 16.dp),
         ) {
             // 간결한 상단 헤더: 썸네일 · 제목 + Follow 토글 + ⋯ 메뉴(복사·다시 분석) + 닫기

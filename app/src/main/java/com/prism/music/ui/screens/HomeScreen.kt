@@ -490,16 +490,11 @@ fun HomeScreen(bottomPadding: androidx.compose.ui.unit.Dp) {
                             if (com.prism.music.ui.tour.TourAnchors.running) com.prism.music.ui.tour.FirstSteps.QuickPick(
                                 com.prism.music.ui.tour.FirstSteps.firstShown(settings.behavior.explicitContent, if (online) pickSongs else offlinePicks),
                             )
-                            val pickPlays = remember(picks) {
-                                picks?.items?.filterIsInstance<SongItem>()?.also {
-                                    com.prism.music.custom.CustomSongStats.seedPlayCounts(it)
-                                }?.mapNotNull { item -> item.plays?.let { item.song.id to it } }?.toMap().orEmpty()
-                            }
-                            if (!online) { if (offlinePicks.isNotEmpty()) SongSection(cfg, cfg.titled(tr(R.string.quick_picks)), tr(R.string.ready_offline), offlinePicks, snap = true, firstAnchor = firstPick, showPlayCount = true, playsBySongId = pickPlays) }
+                            if (!online) { if (offlinePicks.isNotEmpty()) SongSection(cfg, cfg.titled(tr(R.string.quick_picks)), tr(R.string.ready_offline), offlinePicks, snap = true, firstAnchor = firstPick, showPlayCount = false) }
                             else if (pickSongs.isNotEmpty()) SongSection(
                                 cfg, cfg.titled(tr(R.string.quick_picks)), picks?.strapline, pickSongs, snap = true, firstAnchor = firstPick,
                                 play = if (settings.quickPicksRadio) { list, i -> c.player.playRadio(list[i]) } else null,
-                                showPlayCount = true, playsBySongId = pickPlays,
+                                showPlayCount = false,
                             )
                         }
                         HomeSections.RECENT -> {
@@ -1035,11 +1030,7 @@ private fun ShelfSection(cfg: HomeSectionConfig, shelf: Shelf, open: (BrowseItem
     val songs = songItems.map { it.song }
     // A shelf of song rows (YouTube's own Quick picks in another language, #131) stops on each column as Prism's does.
     if (cfg.style == SectionStyle.LIST && songs.size == shelf.items.size) {
-        val shelfPlays = remember(songItems) {
-            com.prism.music.custom.CustomSongStats.seedPlayCounts(songItems)
-            songItems.mapNotNull { item -> item.plays?.let { item.song.id to it } }.toMap()
-        }
-        SongSection(cfg, cfg.titled(shelf.title), shelf.strapline, songs, snap = shelf.rows, showPlayCount = shelf.startsRadios, playsBySongId = shelfPlays, onMore = more)
+        SongSection(cfg, cfg.titled(shelf.title), shelf.strapline, songs, snap = shelf.rows, showPlayCount = false, onMore = more)
         return
     }
     SectionHeader(cfg.titled(shelf.title), strapline = shelf.strapline, onMore = more)

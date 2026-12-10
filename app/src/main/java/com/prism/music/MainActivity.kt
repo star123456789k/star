@@ -82,6 +82,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -679,7 +680,23 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
                 bars.playerUp = covered
                 if (settings.hideStatusBarPlayer) bars.apply(rootView, bars.hidden(c.settings.current))
             }
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            val modalOverlayOpen by com.prism.music.custom.CustomMoodEffects.overlayPausedFlow.collectAsState()
+            val modalBackdropBlurEnabled = modalOverlayOpen && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && com.prism.music.custom.CustomLiquidGlass.isEnabled()
+            val modalBackdropBlur by androidx.compose.animation.core.animateDpAsState(
+                targetValue = if (modalBackdropBlurEnabled) com.prism.music.custom.CustomLiquidGlass.MODAL_BACKDROP_BLUR_DP.dp else 0.dp,
+                animationSpec = tween(220),
+                label = "modalBackdropBlur",
+            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .then(
+                        if (modalBackdropBlur > 0.5.dp) {
+                            Modifier.blur(modalBackdropBlur, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle)
+                        } else Modifier,
+                    ),
+            ) {
                 Box(
                     Modifier.fillMaxSize().then(underPlayer).nestedScroll(barScroll)
                         // The page is copied only when glass will sample it (#343), on the background behind it (1.8.7).

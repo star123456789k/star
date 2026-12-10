@@ -2063,23 +2063,16 @@ fun LyricsPanel(
         }
     }
     // Full-screen lyrics: the bottom of the screen brings the controls back (tap or swipe up).
-    if (!controlsOpen) ControlsReveal(Modifier.align(Alignment.BottomCenter), onRevealControls, onAnalyze = onAnalyze)
+    if (!controlsOpen) ControlsReveal(Modifier.align(Alignment.BottomCenter), onRevealControls)
     }
 }
 
 @Composable
-private fun ControlsReveal(modifier: Modifier, onReveal: () -> Unit, onAnalyze: (() -> Unit)? = null) {
+private fun ControlsReveal(modifier: Modifier, onReveal: () -> Unit) {
     Box(
         modifier
             .fillMaxWidth()
-            .height(92.dp)
-            .background(
-                Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    0.55f to Color.Black.copy(alpha = 0.24f),
-                    1f to Color.Black.copy(alpha = 0.44f),
-                ),
-            )
+            .height(80.dp)
             .pointerInput(Unit) { detectTapGestures { onReveal() } }
             .pointerInput(Unit) {
                 var pulled = 0f
@@ -2089,36 +2082,15 @@ private fun ControlsReveal(modifier: Modifier, onReveal: () -> Unit, onAnalyze: 
                     if (pulled < -24f) { onReveal(); pulled = 0f }
                 }
             },
+        contentAlignment = Alignment.BottomCenter,
     ) {
         Box(
             Modifier
-                .align(Alignment.BottomCenter)
                 .padding(bottom = 14.dp)
-                .size(40.dp, 4.5.dp)
+                .size(36.dp, 4.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.42f)),
+                .background(Color.White.copy(alpha = 0.28f)),
         )
-        if (onAnalyze != null) {
-            com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 18.dp, bottom = 10.dp)
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable(onClickLabel = "AI 가사 해석") { onAnalyze() },
-                shape = CircleShape,
-                elevation = 6.dp,
-                fallbackBg = Color.White.copy(alpha = 0.14f),
-                fallbackBorder = Color.White.copy(alpha = 0.24f),
-            ) {
-                Icon(
-                    imageVector = com.prism.music.custom.CustomCommentIcons.Sparkle,
-                    contentDescription = "AI 가사 해석",
-                    tint = Color.White.copy(alpha = 0.92f),
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
     }
 }
 

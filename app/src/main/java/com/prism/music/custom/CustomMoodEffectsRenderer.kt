@@ -616,6 +616,23 @@ internal fun drawNativeTaperedStreak(
     nc.drawLine(mx, my, x1, y1, paint)
 }
 
+private val SOFT_ORB_GRADIENT by lazy {
+    android.graphics.RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(
+            0xFFFFFFFF.toInt(),
+            0xD6FFFFFF.toInt(),
+            0x6EFFFFFF.toInt(),
+            0x1EFFFFFF.toInt(),
+            0x00FFFFFF,
+        ),
+        floatArrayOf(0f, 0.24f, 0.52f, 0.78f, 1f),
+        android.graphics.Shader.TileMode.CLAMP,
+    )
+}
+private val SOFT_ORB_MATRIX = android.graphics.Matrix()
+private val SOFT_ORB_FILTERS = HashMap<Int, android.graphics.ColorFilter>(32)
+
 internal fun drawNativeSoftOrb(
     nc: AndroidCanvas,
     cx: Float,
@@ -625,14 +642,26 @@ internal fun drawNativeSoftOrb(
     alpha: Float,
     paint: AndroidPaint,
 ) {
-    val a = (alpha * 0.85f).coerceIn(0f, 1f)
+    val a = (alpha * 0.92f).coerceIn(0f, 1f)
     if (a <= 0.006f || radius <= 0.5f) return
-    paint.color = argb(rgb, a * 0.16f)
+    SOFT_ORB_MATRIX.setScale(radius, radius)
+    SOFT_ORB_MATRIX.postTranslate(cx, cy)
+    SOFT_ORB_GRADIENT.setLocalMatrix(SOFT_ORB_MATRIX)
+    val filter = SOFT_ORB_FILTERS.getOrPut(rgb and 0xFFFFFF) {
+        android.graphics.PorterDuffColorFilter(argb(rgb, 1f), android.graphics.PorterDuff.Mode.SRC_IN)
+    }
+    val prevShader = paint.shader
+    val prevFilter = paint.colorFilter
+    val prevAlpha = paint.alpha
+    val prevColor = paint.color
+    paint.shader = SOFT_ORB_GRADIENT
+    paint.colorFilter = filter
+    paint.alpha = (a * 255f).toInt().coerceIn(1, 255)
     nc.drawCircle(cx, cy, radius, paint)
-    paint.color = argb(rgb, a * 0.36f)
-    nc.drawCircle(cx, cy, radius * 0.60f, paint)
-    paint.color = argb(rgb, a * 0.72f)
-    nc.drawCircle(cx, cy, radius * 0.28f, paint)
+    paint.shader = prevShader
+    paint.colorFilter = prevFilter
+    paint.color = prevColor
+    paint.alpha = prevAlpha
 }
 
 private var organicWindClock = 0f

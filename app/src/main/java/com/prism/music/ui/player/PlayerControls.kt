@@ -397,31 +397,69 @@ fun ThinSlider(
                         }
                     }
                 }
-            } else if (liquidGlassOn && dragMorph > 0.02f && wave == null) {
-                // 썸 없는 슬라이더에서도 드래그 시 손끝을 따라 투명 유리 렌즈 물방울 표시
-                val capW = 24.dp.toPx() * (0.78f + 0.22f * dragMorph)
-                val capH = maxOf(size.height + 7.dp.toPx(), 13.dp.toPx())
+            } else if (liquidGlassOn && wave == null && (filled > 1.dp.toPx() || dragMorph > 0.02f)) {
+                // 정지 시에도 진행 끝점에 은은한 리퀴드 글래스 물방울 광택을 유지하고, 드래그 시 굴절 알약 렌즈로 자연스럽게 확장
+                val idleBead = maxOf(size.height + 2.5.dp.toPx(), 9.5.dp.toPx())
+                val capW = idleBead + (24.dp.toPx() - idleBead) * dragMorph
+                val capH = idleBead + (maxOf(size.height + 7.dp.toPx(), 13.dp.toPx()) - idleBead) * dragMorph
                 val left = (filled - capW * 0.5f).coerceIn(0f, (size.width - capW).coerceAtLeast(0f))
                 val top = size.height * 0.5f - capH * 0.5f
                 val corner = CornerRadius(capH * 0.5f)
+                val tipX = filled.coerceIn(capH * 0.5f, (size.width - capH * 0.5f).coerceAtLeast(capH * 0.5f))
+                val tipY = size.height * 0.5f
+                // 끝점 은은한 스펙큘러 경계광
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0.0f to (if (crystalGlassOn) Color(0xFFE0F2FE) else Color.White).copy(alpha = 0.42f + 0.16f * dragMorph),
+                        0.55f to Color.White.copy(alpha = 0.14f + 0.08f * dragMorph),
+                        1.0f to Color.Transparent,
+                        center = Offset(tipX, tipY),
+                        radius = capH * 1.15f,
+                    ),
+                    radius = capH * 1.15f,
+                    center = Offset(tipX, tipY),
+                )
+                // 유리 물방울 바디 (정지 시 맑은 밝은 유리, 드래그 시 속이 비치는 투명 렌즈)
                 drawRoundRect(
-                    Color.White.copy(alpha = 0.20f * dragMorph),
-                    Offset(left, top),
+                    Color.Black.copy(alpha = 0.18f + 0.06f * dragMorph),
+                    Offset(left, top + 0.9.dp.toPx()),
                     Size(capW, capH),
                     corner,
                 )
                 drawRoundRect(
                     Brush.verticalGradient(
-                        0.0f to Color.White.copy(alpha = 0.72f * dragMorph),
-                        0.5f to Color.White.copy(alpha = 0.22f * dragMorph),
-                        1.0f to Color.White.copy(alpha = 0.45f * dragMorph),
+                        0.0f to Color.White.copy(alpha = 0.88f - 0.50f * dragMorph),
+                        0.52f to (if (crystalGlassOn) Color(0xFFE0F2FE) else Color.White).copy(alpha = 0.58f - 0.38f * dragMorph),
+                        1.0f to Color.White.copy(alpha = 0.72f - 0.42f * dragMorph),
                         startY = top,
                         endY = top + capH,
                     ),
                     Offset(left, top),
                     Size(capW, capH),
                     corner,
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.05.dp.toPx()),
+                )
+                drawRoundRect(
+                    if (crystalGlassOn) {
+                        Brush.verticalGradient(
+                            0.0f to Color.White.copy(alpha = 0.92f),
+                            0.45f to Color(0xFF99F6FF).copy(alpha = 0.48f + 0.24f * dragMorph),
+                            1.0f to Color(0xFFE0F2FE).copy(alpha = 0.62f + 0.20f * dragMorph),
+                            startY = top,
+                            endY = top + capH,
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            0.0f to Color.White.copy(alpha = 0.86f),
+                            0.5f to Color.White.copy(alpha = 0.26f + 0.16f * dragMorph),
+                            1.0f to Color.White.copy(alpha = 0.52f + 0.18f * dragMorph),
+                            startY = top,
+                            endY = top + capH,
+                        )
+                    },
+                    Offset(left, top),
+                    Size(capW, capH),
+                    corner,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke((0.85f + 0.25f * dragMorph).dp.toPx()),
                 )
             }
         }
@@ -430,11 +468,34 @@ fun ThinSlider(
             Canvas(barMod) {
                 val r = CornerRadius(size.height / 2f)
                 val filled = size.width * value.coerceIn(0f, 1f)
-                // 남은 구간(미재생 트랙)은 어둡고 은은하게 유지하여 재생 구간과의 명도 대비를 직관적으로 확보
-                drawRoundRect(Color.White.copy(alpha = 0.16f), cornerRadius = r)
+                val s = glassScale.coerceIn(0.6f, 1.35f)
+                // 1. 남은 구간: 어둡고 오목하게 파인 리퀴드 글래스 홈 (미니플레이어와 동일한 명도 방향)
+                drawRoundRect(Color.Black.copy(alpha = 0.34f), cornerRadius = r)
+                drawRoundRect(
+                    Brush.verticalGradient(
+                        0.0f to Color.Black.copy(alpha = 0.22f),
+                        0.42f to Color.White.copy(alpha = 0.08f),
+                        1.0f to Color.White.copy(alpha = 0.15f),
+                        startY = 0f,
+                        endY = size.height,
+                    ),
+                    cornerRadius = r,
+                )
+                // 오목한 유리 홈 외곽 미세 테두리
+                drawRoundRect(
+                    Brush.verticalGradient(
+                        0.0f to Color.Black.copy(alpha = 0.26f),
+                        0.55f to Color.White.copy(alpha = 0.06f),
+                        1.0f to Color.White.copy(alpha = 0.18f),
+                        startY = 0f,
+                        endY = size.height,
+                    ),
+                    cornerRadius = r,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(0.75.dp.toPx()),
+                )
                 if (secondary > 0f) {
                     drawRoundRect(
-                        Color.White.copy(alpha = 0.08f),
+                        Color.White.copy(alpha = 0.09f),
                         size = Size(size.width * secondary.coerceIn(0f, 1f), size.height),
                         cornerRadius = r,
                     )
@@ -442,42 +503,67 @@ fun ThinSlider(
                 if (filled > 0f) {
                     val playedW = filled.coerceAtLeast(size.height).coerceAtMost(size.width)
                     val beat = pulse?.invoke()?.coerceIn(0f, 1f) ?: 0f
-                    if (beat > 0.02f) {
-                        val grow = size.height * 1.5f * beat
-                        val glowColor = if (crystalGlassOn) Color(0xFFE0F2FE) else Color.White
-                        drawRoundRect(
-                            androidx.compose.ui.graphics.SolidColor(glowColor),
-                            Offset(0f, -grow),
-                            Size(playedW, size.height + 2 * grow),
-                            CornerRadius(size.height / 2 + grow),
-                            alpha = 0.24f * beat,
-                        )
-                    }
-                    // 재생 완료 구간은 항상 밝은 유리광 채움(명암 반전 방지)
-                    val playedBrush = if (crystalGlassOn) {
+                    val glowTint = if (crystalGlassOn) Color(0xFFCCFBF1) else Color(0xFFE8F4FF)
+                    // 2. 진행된 구간 뒤쪽 은은한 유리 발광 블룸 (미니플레이어 리퀴드 글로우 감성 통일)
+                    val ambientGrow = (1.6.dp.toPx() + size.height * 1.15f * beat)
+                    drawRoundRect(
+                        androidx.compose.ui.graphics.SolidColor(glowTint),
+                        Offset(0f, -ambientGrow * 0.55f),
+                        Size(playedW, size.height + ambientGrow * 1.1f),
+                        CornerRadius(size.height / 2f + ambientGrow * 0.55f),
+                        alpha = (0.16f * s + 0.18f * beat).coerceAtMost(0.38f),
+                    )
+                    // 3. 진행된 구간: 빛을 머금은 밝은 반투명 리퀴드 글래스 액체 바디
+                    val liquidBodyBrush = if (crystalGlassOn) {
                         Brush.horizontalGradient(
-                            0.0f to Color(0xFFE0F2FE).copy(alpha = 0.86f),
-                            0.72f to Color.White.copy(alpha = 0.94f),
-                            1.0f to Color.White.copy(alpha = 0.98f),
+                            0.0f to Color(0xFFCFFAFE).copy(alpha = 0.64f),
+                            0.55f to Color(0xFFE0F2FE).copy(alpha = 0.78f),
+                            1.0f to Color.White.copy(alpha = 0.92f),
                             startX = 0f,
                             endX = playedW.coerceAtLeast(1f),
                         )
                     } else {
                         Brush.horizontalGradient(
-                            0.0f to Color.White.copy(alpha = 0.82f),
-                            1.0f to Color.White.copy(alpha = 0.96f),
+                            0.0f to Color.White.copy(alpha = 0.58f),
+                            0.65f to Color.White.copy(alpha = 0.78f),
+                            1.0f to Color.White.copy(alpha = 0.92f),
                             startX = 0f,
                             endX = playedW.coerceAtLeast(1f),
                         )
                     }
-                    drawRoundRect(playedBrush, size = Size(playedW, size.height), cornerRadius = r)
-                    // 상단 곡면 스페큘러 하이라이트
+                    drawRoundRect(liquidBodyBrush, size = Size(playedW, size.height), cornerRadius = r)
+                    // 4. 유리 내부 상단 메니스커스 광택 + 하단 커스틱 반사
+                    drawRoundRect(
+                        Brush.verticalGradient(
+                            0.0f to Color.White.copy(alpha = (0.58f * s).coerceAtMost(0.75f)),
+                            0.38f to Color.Transparent,
+                            0.74f to Color.Transparent,
+                            1.0f to glowTint.copy(alpha = (0.28f * s).coerceAtMost(0.40f)),
+                            startY = 0f,
+                            endY = size.height,
+                        ),
+                        size = Size(playedW, size.height),
+                        cornerRadius = r,
+                    )
+                    // 5. 진행된 리퀴드 캡슐 스펙큘러 림 테두리 + 상단 하이라이트
+                    drawRoundRect(
+                        Brush.verticalGradient(
+                            0.0f to Color.White.copy(alpha = (0.86f * s).coerceAtMost(0.96f)),
+                            0.55f to Color.White.copy(alpha = 0.24f),
+                            1.0f to glowTint.copy(alpha = (0.48f * s).coerceAtMost(0.65f)),
+                            startY = 0f,
+                            endY = size.height,
+                        ),
+                        size = Size(playedW, size.height),
+                        cornerRadius = r,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(0.85.dp.toPx()),
+                    )
                     if (playedW > size.height * 1.2f) {
                         drawLine(
-                            Color.White.copy(alpha = (0.48f * glassScale).coerceIn(0.28f, 0.65f)),
-                            Offset(r.x * 0.6f, 0.5.dp.toPx()),
-                            Offset((playedW - r.x * 0.6f).coerceAtLeast(r.x), 0.5.dp.toPx()),
-                            strokeWidth = 0.8.dp.toPx(),
+                            Color.White.copy(alpha = (0.72f * s).coerceIn(0.45f, 0.90f)),
+                            Offset(r.x * 0.65f, 0.75.dp.toPx()),
+                            Offset((playedW - r.x * 0.65f).coerceAtLeast(r.x), 0.75.dp.toPx()),
+                            strokeWidth = 0.9.dp.toPx(),
                             cap = StrokeCap.Round,
                         )
                     }
