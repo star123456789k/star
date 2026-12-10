@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.prism.music.AppContainer
+import com.prism.music.data.friendlyMessage
 import com.prism.music.data.model.AlbumItem
 import com.prism.music.data.model.ArtistItem
 import com.prism.music.data.model.BrowseItem
@@ -145,10 +146,17 @@ fun PlayActionsSheet(target: Playable, extra: List<SheetItem> = emptyList(), ext
     val c = LocalContainer.current
     val context = LocalContext.current
     val liked by c.library.likedShown.collectAsState()
+    val settings by c.settings.flow.collectAsState()
+    val excludedLists by c.exclusions.playlists.collectAsState()
     var sharing by remember { mutableStateOf<ShareTarget?>(null) }
     sharing?.let { t -> ShareSheet(t) { sharing = null; onDismiss() }; return }
     // Its songs, on their way into a playlist (Reddit R8).
     var adding by remember { mutableStateOf<List<Song>?>(null) }
+    var playlistCover by remember { mutableStateOf<Pair<String, List<Song>>?>(null) }
+    var preprocessSongs by remember { mutableStateOf<List<Song>?>(null) }
+    var showRefineSheet by remember { mutableStateOf(false) }
+    var editingPrism by remember { mutableStateOf<com.prism.music.data.PrismList?>(null) }
+    var deletingPlaylist by remember { mutableStateOf<PlaylistItem?>(null) }
     val ui = com.prism.music.ui.theme.LocalUi.current
     val (title, subtitle) = when (target) {
         Playable.Liked -> tr(R.string.liked_songs) to com.prism.music.data.model.songCount(liked.size)
@@ -165,6 +173,59 @@ fun PlayActionsSheet(target: Playable, extra: List<SheetItem> = emptyList(), ext
         is Playable.Of -> c.covers.art(target.item)
     }
     adding?.let { songs -> PlaylistPicker(songs, title) { adding = null; onDismiss() }; return }
+    playlistCover?.let { (key, songs) ->
+        com.prism.music.ui.screens.CoverSheet(key, title, songs) { playlistCover = null; onDismiss() }
+        return
+    }
+    preprocessSongs?.let { songs ->
+        com.prism.music.custom.PlaylistPreprocessSheet(title, songs) { preprocessSongs = null; onDismiss() }
+        return
+    }
+    if (showRefineSheet) {
+        com.prism.music.custom.PlaylistLyricsRefineSheet { showRefineSheet = false; onDismiss() }
+        return
+    }
+    editingPrism?.let { pl ->
+        com.prism.music.ui.screens.EditPlaylistDialog(pl.title, pl.description, null, onDismiss = { editingPrism = null; onDismiss() }) { t, d, _ ->
+            c.prismLibrary.rename(pl.id, t, d)
+            editingPrism = null
+            onDismiss()
+        }
+        return
+    }
+    deletingPlaylist?.let { pl ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { deletingPlaylist = null; onDismiss() },
+            title = { Text(tr(R.string.delete_playlist)) },
+            text = {
+                Text(
+                    if (com.prism.music.data.PrismLibrary.isPrismList(pl.id)) tr(R.string.will_be_deleted_from_this_phone, pl.title)
+                    else tr(R.string.will_be_deleted_from_your_youtube, pl.title),
+                )
+            },
+            confirmButton = {
+                PrismTextButton(onClick = {
+                    deletingPlaylist = null
+                    if (com.prism.music.download.PlaylistDownloads.keepKey(pl.id) in settings.behavior.keptPlaylists) {
+                        c.keptPlaylists.set(pl.id, false)
+                    }
+                    if (com.prism.music.data.PrismLibrary.isPrismList(pl.id)) {
+                        c.prismLibrary.delete(pl.id)
+                        onDismiss()
+                        return@PrismTextButton
+                    }
+                    c.scope.launch(Dispatchers.Main) {
+                        c.library.deletePlaylist(pl).onFailure {
+                            Toast.makeText(context, tr(R.string.couldn_t_delete, pl.title, it.friendlyMessage()), Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    onDismiss()
+                }) { Text(tr(R.string.delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { PrismTextButton(onClick = { deletingPlaylist = null; onDismiss() }) { Text(tr(R.string.cancel)) } },
+        )
+        return
+    }
     // #305: an album's own cover, in its place.
     var coverFor by remember { mutableStateOf<CoverFor?>(null) }
     coverFor?.let { t -> CoverPickSheet(t) { coverFor = null; onDismiss() }; return }
@@ -212,9 +273,9 @@ fun PlayActionsSheet(target: Playable, extra: List<SheetItem> = emptyList(), ext
         QuickActions(quick) { runAction(it, close) }
         // An album in the library can be taken out from here, by the library's own entry (a remaster or other edition
         // opens as another album page, whose bookmark didn't reach this one).
-        val inLibrary = item is AlbumItem && c.settings.current.isLoggedIn && c.library.albums.value.any { it.id == item.id }
+        val inLibrary = item is AlbumItem && settings.isLoggedIn && c.library.albums.value.any { it.id == item.id }
         // Saved on the phone (no account): taken out of the phone's library.
-        val savedHere = !c.settings.current.isLoggedIn && when (item) {
+        val savedHere = !settings.isLoggedIn && when (item) {
             is AlbumItem -> c.prismLibrary.isSaved(item.id)
             is PlaylistItem -> c.prismLibrary.isPlaylistSaved(item.id)
             else -> false
@@ -259,9 +320,130 @@ fun PlayActionsSheet(target: Playable, extra: List<SheetItem> = emptyList(), ext
         val copy = copyable?.let { (id, name) ->
             listOf(ActionItem(PrismIcons.PlaylistAdd, tr(R.string.save_a_copy_as_a_prism)) { copyToPrism(c, context, id, name) })
         }.orEmpty()
-        // A section of its own on Home (1.7.6): its songs, under its name.
+
+        // Unified inside-playlist actions when long-pressing a Playlist or Liked Songs
+        val isLongPressPlaylist = item is PlaylistItem || target == Playable.Liked
+        if (isLongPressPlaylist) {
+            val playlistItem = item as? PlaylistItem
+            val isPrismList = playlistItem != null && com.prism.music.data.PrismLibrary.isPrismList(playlistItem.id)
+            val isMixList = playlistItem != null && (playlistItem.isMix || com.prism.music.data.PrismLibrary.isMix(playlistItem.id))
+            val isYtPlaylist = playlistItem != null && !isPrismList && !isMixList
+            val prismEntry = playlistItem?.takeIf { isPrismList }?.let { c.prismLibrary.list(it.id) }
+            val coverKey = when {
+                target == Playable.Liked -> "liked"
+                playlistItem != null && !isMixList -> playlistItem.id
+                else -> null
+            }
+            val keepable = playlistItem != null && (isPrismList || (isYtPlaylist && com.prism.music.download.PlaylistDownloads.canKeep(playlistItem.id)))
+            val keptNow = keepable && playlistItem != null && com.prism.music.download.PlaylistDownloads.keepKey(playlistItem.id) in settings.behavior.keptPlaylists
+            val myLibraryPlaylists by c.library.playlists.collectAsState()
+            val inMyYtLibrary = isYtPlaylist && playlistItem != null && settings.isLoggedIn &&
+                myLibraryPlaylists.any { it.id.removePrefix("VL") == playlistItem.id.removePrefix("VL") }
+
+            fun withPlaylistSongs(onEmptyMsg: String = tr(R.string.nothing_to_play_in, title), block: (List<Song>) -> Unit) {
+                c.scope.launch(Dispatchers.Main) {
+                    val loaded = runCatching { whileLoading(context, title) { songsFor(c, target, shuffle = false, mix = false) } }.getOrNull()
+                    if (loaded == null || loaded.first.isEmpty()) {
+                        Toast.makeText(context, if (loaded == null) tr(R.string.couldn_t_load, title) else onEmptyMsg, Toast.LENGTH_SHORT).show()
+                        return@launch
+                    }
+                    block(loaded.first)
+                }
+            }
+
+            val unifiedPlaylistActions = buildList {
+                if (isYtPlaylist && playlistItem != null) {
+                    val rid = "RDAMPL${playlistItem.id}"
+                    add(ActionItem(PrismIcons.Radio, tr(R.string.start_radio)) {
+                        c.scope.launch(Dispatchers.Main) {
+                            runCatching { c.radio(null, rid) }.onSuccess { r ->
+                                c.player.playQueue(r.songs, 0, QueueSource(QueueKind.RADIO, tr(R.string.radio, title)))
+                            }.onFailure { Toast.makeText(context, tr(R.string.couldn_t_start_the_radio), Toast.LENGTH_SHORT).show() }
+                        }
+                    })
+                }
+                add(ActionItem(PrismIcons.Download, tr(R.string.download_all)) {
+                    withPlaylistSongs { songs ->
+                        val skipped = c.downloadSkips.ids.value
+                        val standIns = c.downloadStandIns.value
+                        val downloads = c.downloads.downloads.value
+                        val wanted = com.prism.music.download.PlaylistDownloads.wanted(songs, skipped, standIns)
+                        if (wanted.isEmpty()) {
+                            Toast.makeText(context, tr(R.string.every_song_here_is_skipped), Toast.LENGTH_SHORT).show()
+                        } else {
+                            c.downloads.downloadAll(songs)
+                            val left = wanted.count { s ->
+                                val d = downloads[s.id] ?: standIns[s.id]?.let { downloads[it] }
+                                d?.state != androidx.media3.exoplayer.offline.Download.STATE_COMPLETED
+                            }
+                            Toast.makeText(context, tr(R.string.downloading, com.prism.music.data.model.songCount(left)), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                })
+                if (keepable && playlistItem != null) {
+                    add(ActionItem(if (keptNow) PrismIcons.SyncOff else PrismIcons.Sync, if (keptNow) tr(R.string.stop_keeping_downloaded) else tr(R.string.keep_downloaded)) {
+                        c.keptPlaylists.set(playlistItem.id, !keptNow)
+                        Toast.makeText(context, if (keptNow) tr(R.string.new_songs_here_won_t_download) else tr(R.string.new_songs_here_will_download), Toast.LENGTH_SHORT).show()
+                    })
+                }
+                if (coverKey != null) {
+                    add(ActionItem(PrismIcons.Photo, tr(R.string.change_picture), keepOpen = true) {
+                        withPlaylistSongs { songs -> playlistCover = coverKey to songs }
+                    })
+                }
+                if (prismEntry != null && prismEntry.smart == null) {
+                    add(ActionItem(PrismIcons.Edit, tr(R.string.edit_details), keepOpen = true) {
+                        editingPrism = prismEntry
+                    })
+                }
+                if (isYtPlaylist && playlistItem != null) {
+                    val listId = playlistItem.id.removePrefix("VL")
+                    val out = excludedLists.any { it.id == listId }
+                    add(ActionItem(PrismIcons.Block, if (out) tr(R.string.back_in_my_taste) else tr(R.string.leave_out_of_my_taste)) {
+                        c.exclusions.setPlaylist(com.prism.music.data.foryou.Excluded(listId, title, art), !out)
+                        Toast.makeText(context, if (out) tr(R.string.its_plays_count_towards_your_recommendations) else tr(R.string.its_plays_won_t_shape_your), Toast.LENGTH_SHORT).show()
+                    })
+                }
+                if (playlistItem != null && com.prism.music.AppShortcuts.canPin(context)) {
+                    add(ActionItem(PrismIcons.Play, tr(R.string.add_to_home_screen)) {
+                        com.prism.music.AppShortcuts.pin(context, playlistItem)
+                    })
+                }
+                add(ActionItem(com.prism.music.custom.CustomCommentIcons.Sparkle, "전체 곡 AI 사전 처리 (가사·분위기·인기도·해석)", keepOpen = true) {
+                    withPlaylistSongs { songs -> preprocessSongs = songs }
+                })
+                add(ActionItem(com.prism.music.custom.CustomCommentIcons.Sparkle, "전체 곡 가사 번역 개선 (AI 감성·문학)", keepOpen = true) {
+                    withPlaylistSongs { songs ->
+                        val started = if (com.prism.music.custom.PlaylistLyricsRefineManager.isRunning()) {
+                            true
+                        } else {
+                            com.prism.music.custom.PlaylistLyricsRefineManager.start(context, c, title, songs)
+                        }
+                        if (started) showRefineSheet = true
+                    }
+                })
+                add(ActionItem(PrismIcons.Translate, "전체 곡 제목 다시 번역") {
+                    withPlaylistSongs { songs ->
+                        val targetLang = c.settings.current.lyrics.translateTo.ifBlank { com.prism.music.ui.player.defaultTranslateTarget() }
+                        com.prism.music.custom.CustomTitleTranslator.launchPlaylistRetranslate(context, c.http, c.translator, songs, targetLang)
+                    }
+                })
+                addAll(extra.map { it.toAction() })
+                if (remove.isNotEmpty()) addAll(remove)
+                if (playlistItem != null && (isPrismList || inMyYtLibrary)) {
+                    add(ActionItem(PrismIcons.Delete, tr(R.string.delete_playlist_2), danger = true, keepOpen = true) {
+                        deletingPlaylist = playlistItem
+                    })
+                }
+            }
+            ActionGroup(null, addTo + djSet + copy) { runAction(it, close) }
+            ActionGroup(extraTitle ?: tr(R.string.this_playlist), unifiedPlaylistActions) { runAction(it, close) }
+            return@ActionSheet
+        }
+
+        // A section of its own on Home (1.7.6): its songs, under its name (albums/artists).
         val pin = item?.let { com.prism.music.ui.screens.OwnSections.pinOf(it) }?.let { cfg ->
-            val layout = c.settings.current.home.layout
+            val layout = settings.home.layout
             val on = layout.any { it.key == cfg.key }
             listOf(ActionItem(if (on) PrismIcons.PinFilled else PrismIcons.Pin, if (on) tr(R.string.unpin_from_home) else tr(R.string.pin_to_home)) {
                 c.settings.setHomeLayout(if (on) layout.filterNot { it.key == cfg.key } else listOf(cfg) + layout)
@@ -274,17 +456,13 @@ fun PlayActionsSheet(target: Playable, extra: List<SheetItem> = emptyList(), ext
                 }) else emptyList()
             )
         }.orEmpty()
-        // #407: an icon on the Home screen that starts it playing (Samsung Routines can run it too).
-        val home = if (item is PlaylistItem && com.prism.music.AppShortcuts.canPin(context)) listOf(ActionItem(PrismIcons.Play, tr(R.string.add_to_home_screen)) {
-            com.prism.music.AppShortcuts.pin(context, item)
-        }) else emptyList()
         val cover = if (item is AlbumItem) listOf(ActionItem(PrismIcons.Photo, tr(R.string.change_cover), active = c.covers.custom(c.covers.albumKey(item.id)) != null, keepOpen = true) {
             coverFor = CoverFor.OfAlbum(item.id, item.title, item.thumbnail, c.covers.albumKey(item.id))
         }) else emptyList()
         if (extraTitle != null) {
-            ActionGroup(null, addTo + djSet + copy + pin + home + cover + remove) { runAction(it, close) }
+            ActionGroup(null, addTo + djSet + copy + pin + cover + remove) { runAction(it, close) }
             ActionGroup(extraTitle, extra.map { it.toAction() }) { runAction(it, close) }
-        } else ActionGroup(null, addTo + djSet + copy + pin + home + cover + extra.map { it.toAction() } + remove) { runAction(it, close) }
+        } else ActionGroup(null, addTo + djSet + copy + pin + cover + extra.map { it.toAction() } + remove) { runAction(it, close) }
     }
 }
 

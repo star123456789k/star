@@ -181,6 +181,8 @@ fun ThinSlider(
     markLabel: String? = null,
     /** 유튜브 영상 챕터 경계 위치 목록(0..1): 재생바 위 구간 구분 노치. */
     chapterMarks: List<Float> = emptyList(),
+    /** SponsorBlock 구간 색상 오버레이 목록(0..1). */
+    sponsorSegments: List<com.prism.music.custom.SponsorSegmentBar> = emptyList(),
     /** 재생된 구간을 색상 대신 실시간 굴절 리퀴드 글래스 캡슐로 표시. */
     liquidPlayed: Boolean = false,
 ) {
@@ -286,6 +288,23 @@ fun ThinSlider(
                         gapW,
                         StrokeCap.Butt,
                     )
+                }
+            }
+            // SponsorBlock 세그먼트 구간 오버레이 표시
+            if (sponsorSegments.isNotEmpty() && wave == null) {
+                val segCorner = CornerRadius(size.height / 2f)
+                sponsorSegments.forEach { seg ->
+                    val startX = (size.width * seg.startFraction.coerceIn(0f, 1f))
+                    val endX = (size.width * seg.endFraction.coerceIn(0f, 1f))
+                    val segW = (endX - startX).coerceAtLeast(2.dp.toPx())
+                    if (segW > 0f) {
+                        drawRoundRect(
+                            color = Color(seg.colorArgb).copy(alpha = 0.72f),
+                            topLeft = Offset(startX, 0f),
+                            size = Size(segW.coerceAtMost(size.width - startX), size.height),
+                            cornerRadius = segCorner,
+                        )
+                    }
                 }
             }
             // Ticks: a faint hairline that stands just past the line, there if you look, never in the way.
@@ -666,6 +685,10 @@ fun PlayerScrubber(positionMs: Long, durationMs: Long, centerLabel: @Composable 
             (ch.startMs.toFloat() / duration.toFloat()).takeIf { it in 0.01f..0.99f }
         }
     }
+    val sponsorSegments = com.prism.music.custom.SponsorBlockManager.rememberScrubberBars(
+        videoId = streamedId,
+        durationMs = duration,
+    )
     var chaptersSheetOpen by remember(streamedId) { mutableStateOf(false) }
     if (chaptersSheetOpen && chapters.size >= 2) {
         com.prism.music.custom.VideoChaptersSheet(
@@ -790,6 +813,7 @@ fun PlayerScrubber(positionMs: Long, durationMs: Long, centerLabel: @Composable 
             markTag = com.prism.music.ui.screens.TRANSITION_PLAYER_MARK_TAG,
             markLabel = tr(R.string.transition_edit),
             chapterMarks = chapterMarks,
+            sponsorSegments = sponsorSegments,
             liquidPlayed = true,
         )
         Box(Modifier.fillMaxWidth().offset(y = (-9).dp).heightIn(min = 16.dp)) {

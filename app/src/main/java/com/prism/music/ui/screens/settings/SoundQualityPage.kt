@@ -20,9 +20,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.prism.music.R
+import com.prism.music.custom.CustomSettings
 import com.prism.music.data.local.LocalLossless
 import com.prism.music.data.prefs.AppSettings
 import com.prism.music.data.prefs.AudioQuality
@@ -97,7 +99,13 @@ fun SoundQualityPage(bottomPadding: Dp, find: String? = null, showBack: Boolean 
         prefs.setNormalizeTarget(d.sound.normalizeTarget)
         prefs.setNormalize(d.normalize)
     }
+    val ctx = LocalContext.current
+    val disableDrc = CustomSettings.rememberDisableDrc()
     val albumsChanged = reset.add(tr(R.string.albums_as_they_are), s.sound.normalizeAlbums, d.sound.normalizeAlbums, onOff) { prefs.setNormalizeAlbums(it) }
+    val disableDrcChanged = reset.add("DRC 해제", disableDrc, false, onOff) {
+        CustomSettings.setDisableDrcEnabled(ctx, it)
+        c.streams.clearCache()
+    }
     val silenceChanged = reset.add(tr(R.string.skip_silence), silence, SoundChoices.trimSilence(d), { it.label }) { SoundChoices.setTrimSilence(prefs, it) }
 
     SettingsPageScaffold(page.title, bottomPadding, showBack = showBack, onSearch = onSearch, find = find, reset = reset.pageReset()) {
@@ -163,6 +171,16 @@ fun SoundQualityPage(bottomPadding: Dp, find: String? = null, showBack: Boolean 
                 },
             ) { LoudnessSample(it) }
             if (s.normalize) SwitchRow(tr(R.string.albums_as_they_are), s.sound.normalizeAlbums, info = tr(R.string.while_an_album_plays_through_every), changed = albumsChanged) { prefs.setNormalizeAlbums(it) }
+            SwitchRow(
+                "DRC 해제",
+                disableDrc,
+                value = if (disableDrc) "drc=1 트랙 후순위 · 일반 음원 우선" else null,
+                info = "YouTube가 음량을 압축해 제공하는 drc=1 트랙을 후순위로 두고, 일반 원음 트랙을 우선 재생해요. 일반 트랙이 없는 곡만 예외적으로 drc=1 트랙을 사용해요.",
+                changed = disableDrcChanged,
+            ) { on ->
+                CustomSettings.setDisableDrcEnabled(ctx, on)
+                c.streams.clearCache()
+            }
             // #325: plainer names, and "Songs only".
             ChoiceRow(
                 tr(R.string.skip_silence), TrimSilence.entries, silence, { it.label },
@@ -295,6 +313,7 @@ val soundQualityIndex: List<SettingEntry> by lazy {
             SettingEntry(page, quality, tr(R.string.music_video_quality), tr(R.string.resolution_1080p_720p)),
             SettingEntry(page, sound, tr(R.string.same_loudness_for_every_song), tr(R.string.loudness_lufs_level) + " " + tr(R.string.normalize_volume) + " " + tr(R.string.normalize_loudness_lufs_loud_quiet_broadcast)),
             SettingEntry(page, sound, tr(R.string.albums_as_they_are), tr(R.string.album_mode_normalize_album_gain), needs = turnOn(tr(R.string.normalize_volume)) { it.normalize }),
+            SettingEntry(page, sound, "DRC 해제", "drc drc=1 다이내믹 레인지 압축 해제 원음 트랙 후순위 dynamic range compression"),
             SettingEntry(page, sound, tr(R.string.skip_silence), tr(R.string.trim_silence_songs_gaps) + " " + tr(R.string.trim_silence) + " " + tr(R.string.skip_silence_in_podcasts) + " " + tr(R.string.trim_silence_episodes_pauses_talk)),
         )
     }

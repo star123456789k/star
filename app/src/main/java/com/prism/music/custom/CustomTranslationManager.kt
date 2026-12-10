@@ -458,6 +458,64 @@ object CustomTranslationManager {
         }
     }
 
+    /**
+     * Parses YouTube localized count strings like "1.2만", "3.4천", "15K", "2.1M", "1,234", "답글 42개".
+     */
+    internal fun parseCommentMetricCount(raw: String?): Long {
+        if (raw.isNullOrBlank()) return 0L
+        val cleaned = raw.trim().replace(",", "").replace(" ", "")
+        val match = Regex("""(\d+(?:\.\d+)?)\s*([kKmMbB]|천|만|억|万|億)?""").find(cleaned) ?: return 0L
+        val num = match.groupValues[1].toDoubleOrNull() ?: return 0L
+        val mult = when (match.groupValues[2].lowercase()) {
+            "k", "천" -> 1_000.0
+            "만", "万" -> 10_000.0
+            "m" -> 1_000_000.0
+            "억", "億" -> 100_000_000.0
+            "b" -> 1_000_000_000.0
+            else -> 1.0
+        }
+        return (num * mult).toLong().coerceAtLeast(0L)
+    }
+
+    internal fun rankCommentsForSummary(comments: List<YouTubeComment>, maxCount: Int = 100): List<YouTubeComment> {
+        val timestampRegex = Regex("""\b\d{1,2}:\d{2}\b""")
+        val seenText = HashSet<String>()
+        val candidates = comments.filter { c ->
+            val trimmed = c.text.trim()
+            if (trimmed.length < 2) return@filter false
+            // Deduplicate identical spam/copy-paste lines
+            val norm = trimmed.lowercase().replace(Regex("\\s+"), " ").take(120)
+            seenText.add(norm)
+        }
+        if (candidates.size <= maxCount) {
+            return candidates.sortedByDescending { commentPriorityScore(it, timestampRegex) }
+        }
+        // Top 75% by engagement (likes, creator/pinned/hearted, replies), plus 25% diverse remaining comments
+        val topQuota = (maxCount * 3) / 4
+        val ranked = candidates.sortedByDescending { commentPriorityScore(it, timestampRegex) }
+        val topTier = ranked.take(topQuota)
+        val topIds = topTier.mapTo(HashSet()) { it.id }
+        val diverseTail = candidates
+            .filter { it.id !in topIds && it.text.trim().length >= 12 }
+            .take(maxCount - topTier.size)
+        return topTier + diverseTail
+    }
+
+    private fun commentPriorityScore(c: YouTubeComment, timestampRegex: Regex): Double {
+        val likes = parseCommentMetricCount(c.likeCount)
+        val replies = parseCommentMetricCount(c.replyCountText)
+        var score = kotlin.math.ln((likes + 1).toDouble()) * 32.0 +
+            (likes.coerceAtMost(500_000L) / 500.0) +
+            kotlin.math.ln((replies + 1).toDouble()) * 14.0
+        if (c.isPinned) score += 220.0
+        if (c.isCreator || c.isArtist) score += 200.0
+        if (c.isHearted) score += 75.0
+        if (timestampRegex.containsMatchIn(c.text)) score += 18.0
+        val len = c.text.trim().length
+        if (len in 20..260) score += 10.0 else if (len < 6 && likes < 5) score -= 25.0
+        return score
+    }
+
     suspend fun summarizeComments(
         context: Context,
         http: OkHttpClient,
@@ -478,49 +536,67 @@ object CustomTranslationManager {
             )
         }
 
-        val sample = comments.filter { it.text.isNotBlank() }.take(40)
+        val sample = rankCommentsForSummary(comments, maxCount = 100)
         if (sample.isEmpty()) {
             return@withContext Result.failure(IllegalStateException("요약할 댓글이 없습니다."))
         }
 
+        val highLikeCut = (sample.size * 3 / 5).coerceAtLeast(1)
         val commentsPayload = buildString {
             if (songTitle.isNotBlank()) {
                 appendLine("곡/영상 제목: $songTitle")
-                appendLine()
             }
+            appendLine("분석 대상 댓글 수: ${sample.size}개 (좋아요·공감·작성자/고정 댓글 우선 정렬)")
+            appendLine()
+            appendLine("=== 핵심 인기·고공감 댓글 (가중치 최우선) ===")
             sample.forEachIndexed { idx, c ->
+                if (idx == highLikeCut && sample.size > highLikeCut) {
+                    appendLine()
+                    appendLine("=== 추가 청취자 반응 ===")
+                }
                 val badges = buildList {
                     if (c.isPinned) add("고정")
-                    if (c.isCreator || c.isArtist) add("작성자")
-                    if (!c.likeCount.isNullOrBlank()) add("좋아요 ${c.likeCount}")
+                    if (c.isCreator || c.isArtist) add("아티스트/작성자")
+                    if (c.isHearted) add("하트")
+                    val likes = parseCommentMetricCount(c.likeCount)
+                    if (!c.likeCount.isNullOrBlank() && likes > 0L) add("좋아요 ${c.likeCount}")
+                    val replies = parseCommentMetricCount(c.replyCountText)
+                    if (replies > 0L) add("답글 ${replies}개")
                 }.joinToString(", ")
                 val badgeTag = if (badges.isNotEmpty()) " [$badges]" else ""
-                val body = c.text.replace(Regex("\\s+"), " ").trim().take(280)
+                val body = c.text.replace(Regex("\\s+"), " ").trim().take(240)
                 appendLine("${idx + 1}. ${c.authorName}$badgeTag: $body")
             }
         }
 
-        val systemPrompt = """당신은 유튜브 음악 영상의 댓글 반응 요약 전문가입니다.
-주어진 댓글들을 분석해 한국어로 간결하고 읽기 쉽게 요약하세요.
+        val systemPrompt = """당신은 유튜브 음악 영상의 댓글 여론을 깊이 있게 분석하는 음악 커뮤니티 애널리스트입니다.
+주어진 댓글들(좋아요가 많은 인기 댓글과 고정·아티스트 댓글이 상단에 우선 배치됨)을 종합 분석해 한국어로 풍성하고 읽기 쉽게 요약하세요.
 
-출력 형식 (마크다운 특수기호 #, ** 등은 쓰지 말고 깔끔한 텍스트와 • 불릿만 사용):
-한 줄 분위기: (이 곡에 대한 전반적 반응과 감상 분위기를 1~2문장으로 요약)
+출력 형식 (마크다운 특수기호 #, **, ``` 등은 쓰지 말고 깔끔한 텍스트와 • 불릿만 사용):
+한 줄 핵심 분위기: (이 곡에 대한 청취자들의 지배적인 감정과 반응을 1~2문장으로 선명하게 정리)
 
-주요 포인트:
-• (사람들이 가장 많이 공감하거나 언급하는 내용 1)
-• (노래/음원 감상평, 추억, OST/출연작 정보 등 핵심 내용 2)
-• (유용한 타임스탬프, TMI, 밈이나 인상적인 반응 3 — 없으면 생략)
+가장 많은 공감을 얻은 반응:
+• (좋아요가 많은 상위 댓글들에서 가장 크게 공감받는 핵심 포인트 1)
+• (반복적으로 언급되는 감상평·추억·스토리·공감대 2)
+• (보컬·멜로디·가사·편곡·라이브 등 음악적 평가 포인트 3)
 
-분위기 키워드: #키워드1 #키워드2 #키워드3
+하이라이트 & TMI:
+• (자주 언급되는 킬링파트 타임스탬프, OST/드라마/애니/게임 출전, 비하인드, 아티스트·고정 댓글 내용 등 — 실제로 댓글에 있는 내용만 1~2개 작성, 없으면 항목 생략)
+
+대표 명댓글 한마디:
+• "(공감이 특히 높거나 여운이 남는 인기 댓글의 핵심 표현을 자연스러운 한국어로 의역 1~2개)"
+
+분위기 키워드: #키워드1 #키워드2 #키워드3 #키워드4
 
 규칙:
-- 댓글에 없는 사실은 추측하거나 지어내지 마세요.
-- 외국어 댓글도 자연스럽게 한국어로 녹여서 요약하세요.
-- 모바일 화면에서 한눈에 읽히도록 전체 길이는 350~500자 내외로 유지하세요."""
+- 좋아요 수와 답글 수가 높은 댓글, 고정/아티스트/하트 댓글의 의견에 가장 높은 비중을 두고 요약하세요.
+- 댓글에 없는 정보는 절대 지어내거나 추측하지 마세요.
+- 영어·일본어 등 외국어 댓글도 모두 자연스러운 한국어로 녹여서 반영하세요.
+- 모바일에서 가독성이 좋도록 전체 길이는 550~850자 내외로 알차게 작성하세요."""
 
         try {
             // Gemini 2.5 / 3.5 thinking 모델은 maxOutputTokens에 사고 토큰이 포함되므로 충분한 상한을 부여
-            val tokenLimit = if (config.provider == AiProvider.GEMINI) 4096 else 1536
+            val tokenLimit = if (config.provider == AiProvider.GEMINI) 4096 else 2048
             val summary = AiLyricsTranslator.generateText(
                 http = http,
                 config = config,

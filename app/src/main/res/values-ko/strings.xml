@@ -1935,7 +1935,7 @@
     <string name="automatic_follow_the_phone">자동(휴대전화 설정 따르기)</string>
     <string name="united_states">미국</string>
     <string name="a_log_for_tracking_down_stutters">끊김 원인을 찾기 위한 로그</string>
-    <string name="keeps_a_log_on_this_phone">오디오 동작 로그를 이 휴대전화에 저장해요. 직접 공유하지 않으면 어디에도 전송되지 않아요. 끊김이 들리면 플레이어의 ⋯ 메뉴에서 \"끊김 표시\"를 탭한 다음, 여기서 로그를 공유하세요.</string>
+    <string name="keeps_a_log_on_this_phone">오디오 동작 로그를 이 휴대전화에 저장해요. 직접 공유하지 않으면 어디에도 전송되지 않아요.</string>
     <string name="tap_to_share_its_details">%1$s · 탭하여 세부정보 공유</string>
     <string name="prism_closed_unexpectedly_what_went_wrong">YT Music이 예기치 않게 종료됐어요. 문제 내용은 이 휴대전화에 저장돼요(최근 몇 건만). GitHub 등으로 공유하면 문제 해결에 도움이 돼요. 직접 공유하지 않으면 어디에도 전송되지 않아요.</string>
     <string name="the_log_and_audio_settings_as">로그와 오디오 설정을 텍스트로</string>

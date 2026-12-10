@@ -43,6 +43,7 @@ object CustomSettings {
     private const val KEY_LIQUID_GLASS_CRYSTAL = "liquid_glass_crystal"
     private const val KEY_LIQUID_AMBIENT_BACKDROP = "liquid_ambient_backdrop"
     private const val KEY_LYRICS_TRANS_BRIGHTNESS = "lyrics_trans_brightness"
+    private const val KEY_DISABLE_DRC = "disable_drc"
 
     const val MIN_LYRICS_TRANS_BRIGHTNESS = 0.45f
     const val MAX_LYRICS_TRANS_BRIGHTNESS = 1.00f
@@ -120,6 +121,29 @@ object CustomSettings {
     private var _liquidGlassCrystalFlow: MutableStateFlow<Boolean>? = null
     private var _liquidAmbientBackdropFlow: MutableStateFlow<Boolean>? = null
     private var _lyricsTransBrightnessFlow: MutableStateFlow<Float>? = null
+    private var _disableDrcFlow: MutableStateFlow<Boolean>? = null
+
+    private fun getDisableDrcFlow(context: Context): MutableStateFlow<Boolean> {
+        return _disableDrcFlow ?: synchronized(this) {
+            _disableDrcFlow ?: MutableStateFlow(isDisableDrcEnabled(context)).also {
+                _disableDrcFlow = it
+            }
+        }
+    }
+
+    fun observeDisableDrc(context: Context): kotlinx.coroutines.flow.StateFlow<Boolean> =
+        getDisableDrcFlow(context.applicationContext)
+
+    fun isDisableDrcEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_DISABLE_DRC, false)
+    }
+
+    fun setDisableDrcEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_DISABLE_DRC, enabled).commit()
+        getDisableDrcFlow(context).value = enabled
+    }
 
     private fun getLyricsTransBrightnessFlow(context: Context): MutableStateFlow<Float> {
         return _lyricsTransBrightnessFlow ?: synchronized(this) {
@@ -742,6 +766,7 @@ object CustomSettings {
         _liquidGlassCrystalFlow?.value = isLiquidGlassCrystalEnabled(context)
         _liquidAmbientBackdropFlow?.value = isLiquidAmbientBackdropEnabled(context)
         _lyricsTransBrightnessFlow?.value = getLyricsTransBrightness(context)
+        _disableDrcFlow?.value = isDisableDrcEnabled(context)
     }
 
     @Composable
@@ -972,6 +997,14 @@ object CustomSettings {
     fun rememberLyricsTransBrightness(): Float {
         val context = LocalContext.current
         val flow = remember(context) { getLyricsTransBrightnessFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberDisableDrc(): Boolean {
+        val context = LocalContext.current
+        val flow = remember(context) { getDisableDrcFlow(context) }
         val state by flow.collectAsState()
         return state
     }

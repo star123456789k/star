@@ -12,17 +12,55 @@ import kotlin.math.abs
  * in it first. Low: the smallest, Opus if it's about as small.
  */
 object AudioPick {
-    data class Choice(val mime: String, val codec: String?, val kbps: Int, val original: Boolean = true) {
+    data class Choice(
+        val mime: String,
+        val codec: String?,
+        val kbps: Int,
+        val original: Boolean = true,
+        val drc: Boolean = false,
+    ) {
         val opus: Boolean get() = codec?.contains("opus", true) == true || (codec == null && mime.contains("webm"))
         /** YouTube's nominal figure (0 when it gave none: taken as 128). */
         val nominal: Int get() = kbps.takeIf { it > 0 } ?: 128
         val worth: Double get() = nominal * if (opus) OPUS_WORTH else 1.0
     }
 
-    /** The index in [streams] to play, or null when there's none. A dubbed track is only used when there's nothing else. */
-    fun pick(streams: List<Choice>, quality: AudioQuality): Int? {
-        val usable = streams.indices.filter { streams[it].original }.ifEmpty { streams.indices.toList() }
-        if (usable.isEmpty()) return null
+    private val DRC_XTAG_REGEX = Regex("(^|[:&;?])drc=1($|[:&;])", RegexOption.IGNORE_CASE)
+    private val DRC_TRACK_ID_REGEX = Regex("(^|[._:-])drc([._:-]|$)", RegexOption.IGNORE_CASE)
+
+    /** Detects whether a YouTube audio stream carries the `drc=1` (Dynamic Range Compression) tag. */
+    fun isDrcTrack(
+        isDrcField: Boolean = false,
+        xtags: String? = null,
+        audioTrackId: String? = null,
+        urlOrCipher: String? = null,
+    ): Boolean {
+        if (isDrcField) return true
+        if (!xtags.isNullOrBlank()) {
+            val lower = xtags.lowercase()
+            if (DRC_XTAG_REGEX.containsMatchIn(lower) || lower.contains("drc%3d1")) return true
+        }
+        if (!audioTrackId.isNullOrBlank() && DRC_TRACK_ID_REGEX.containsMatchIn(audioTrackId)) return true
+        if (!urlOrCipher.isNullOrBlank()) {
+            val lower = urlOrCipher.lowercase()
+            if (lower.contains("drc=1") || lower.contains("drc%3d1") || lower.contains("drc%253d1")) return true
+        }
+        return false
+    }
+
+    /**
+     * The index in [streams] to play, or null when there's none.
+     * A dubbed track is only used when there's nothing else.
+     * When [preferNonDrc] is true, `drc=1` tracks are deprioritized and only used if no standard track exists.
+     */
+    fun pick(streams: List<Choice>, quality: AudioQuality, preferNonDrc: Boolean = false): Int? {
+        val originalPool = streams.indices.filter { streams[it].original }.ifEmpty { streams.indices.toList() }
+        if (originalPool.isEmpty()) return null
+        val usable = if (preferNonDrc) {
+            originalPool.filter { !streams[it].drc }.ifEmpty { originalPool }
+        } else {
+            originalPool
+        }
         fun c(i: Int) = streams[i]
         return when (quality) {
             AudioQuality.HIGH -> usable.maxWith(compareBy<Int> { c(it).worth }.thenBy { if (c(it).opus) 1 else 0 })

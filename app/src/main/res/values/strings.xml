@@ -2197,7 +2197,7 @@
     <string name="automatic_follow_the_phone">Automatic (follow the phone)</string>
     <string name="united_states">United States</string>
     <string name="a_log_for_tracking_down_stutters">A log for tracking down stutters</string>
-    <string name="keeps_a_log_on_this_phone">Keeps a log on this phone of what the audio does. Nothing is sent anywhere unless you share it. When you hear a stutter, tap \"Mark a stutter\" in the player\'s ⋯ menu, then share the log here.</string>
+    <string name="keeps_a_log_on_this_phone">Keeps a log on this phone of what the audio does. Nothing is sent anywhere unless you share it.</string>
     <string name="tap_to_share_its_details">%1$s · tap to share its details</string>
     <string name="prism_closed_unexpectedly_what_went_wrong">YT Music closed unexpectedly. What went wrong is kept on this phone (only the last few crashes). Sharing it, through GitHub for example, helps fix it. Nothing is sent anywhere unless you share it.</string>
     <string name="the_log_and_audio_settings_as">The log and audio settings, as text</string>

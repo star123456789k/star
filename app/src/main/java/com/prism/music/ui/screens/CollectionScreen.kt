@@ -1659,7 +1659,7 @@ private fun MoreBy(name: String, artistId: String, albumId: String) {
 
 /** Rename an owned playlist, rewrite its description, or change who can open it. */
 @Composable
-private fun EditPlaylistDialog(title: String, description: String, privacy: String?, onDismiss: () -> Unit, onSave: (String, String, String) -> Unit) {
+internal fun EditPlaylistDialog(title: String, description: String, privacy: String?, onDismiss: () -> Unit, onSave: (String, String, String) -> Unit) {
     var t by remember { mutableStateOf(title) }
     var d by remember { mutableStateOf(description) }
     var p by remember { mutableStateOf(privacy ?: "PRIVATE") }
@@ -1692,7 +1692,7 @@ private fun EditPlaylistDialog(title: String, description: String, privacy: Stri
 /** Choose a playlist's picture: a photo, or one of its songs' covers. Kept in Prism on this phone. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun CoverSheet(key: String, title: String, songs: List<Song>, onDismiss: () -> Unit) {
+internal fun CoverSheet(key: String, title: String, songs: List<Song>, onDismiss: () -> Unit) {
     val c = LocalContainer.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

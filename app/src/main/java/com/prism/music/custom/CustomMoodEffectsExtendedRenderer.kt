@@ -424,9 +424,9 @@ internal fun DrawScope.drawExtendedMoodAmbientTheme(
         MoodEffectTheme.GOLDEN_HOUR -> {
             cache.drawRadial3(
                 nc, 410L, w, h,
-                w * 0.88f, h * 0.14f, h * 0.96f,
-                0xFBBF24, (0.22f * capped).coerceAtMost(0.30f),
-                0.55f, 0xFB923C, (0.09f * capped).coerceAtMost(0.15f),
+                w * 0.88f, h * 0.61f, h * 0.86f,
+                0xFBBF24, (0.24f * capped).coerceAtMost(0.32f),
+                0.55f, 0xFB923C, (0.10f * capped).coerceAtMost(0.16f),
             )
             // 창가로 스미는 따스한 사선 햇살(God Rays)
             for (r in 0 until 4) {
@@ -489,18 +489,18 @@ internal fun DrawScope.drawExtendedMoodAmbientTheme(
         MoodEffectTheme.VINYL_LOUNGE -> {
             cache.drawRadial3(
                 nc, 412L, w, h,
-                w * 0.5f, h * 0.50f, h * 0.76f,
-                0xB45309, (0.16f * capped).coerceAtMost(0.24f),
+                w * 0.90f, h * 0.67f, h * 0.72f,
+                0xB45309, (0.18f * capped).coerceAtMost(0.26f),
                 0.62f, 0x451A03, (0.08f * capped).coerceAtMost(0.14f),
             )
-            // LP 동심원 그루브 + 회전 스페큘러 광택
-            val cx = w * 0.5f
-            val cy = h * 0.50f
-            val maxR = min(w, h) * 0.48f
-            strokeP.strokeWidth = 1.0f * d
+            // LP 동심원 그루브 + 회전 스페큘러 광택 (우측 가장자리에서 드러나도록 배치)
+            val cx = w * 0.90f
+            val cy = h * 0.67f
+            val maxR = min(w, h) * 0.42f
+            strokeP.strokeWidth = 1.1f * d
             for (ring in 1..6) {
-                val r = maxR * (0.34f + ring * 0.11f)
-                val ra = ((0.06f + 0.04f * sin(t * 1.4f + ring)) * capped).coerceIn(0f, 0.12f)
+                val r = maxR * (0.26f + ring * 0.12f)
+                val ra = ((0.08f + 0.04f * sin(t * 1.4f + ring)) * capped).coerceIn(0f, 0.14f)
                 strokeP.color = argb(0xFCD34D, ra)
                 nc.drawCircle(cx, cy, r, strokeP)
             }
@@ -689,15 +689,17 @@ internal fun DrawScope.drawExtendedMoodAmbientTheme(
                 0.48f, 0x0F172A, (0.06f * capped).coerceAtMost(0.11f),
                 0x1D4ED8, (0.18f * capped).coerceAtMost(0.25f),
             )
-            // 상단 은빛 보름달 후광 + 수면 위 달빛 반사 기둥
-            val moonX = w * 0.50f
-            val moonY = h * 0.18f
-            drawNativeSoftOrb(nc, moonX, moonY, 54f * d, 0xE2E8F0, (0.20f * capped).coerceAtMost(0.28f), fillP)
+            // 앨범 커버 아래 우측 오픈 공간에 은빛 보름달 + 수면 위 달빛 반사 기둥 배치
+            val moonX = w * 0.85f
+            val moonY = h * 0.61f + sin(t * 0.55f) * 2.5f * d
+            drawNativeSoftOrb(nc, moonX, moonY, 54f * d, 0xE2E8F0, (0.24f * capped).coerceAtMost(0.32f), fillP)
+            fillP.color = argb(0xF8FAFC, (0.58f * capped).coerceAtMost(0.66f))
+            nc.drawCircle(moonX, moonY, 19f * d, fillP)
             strokeP.strokeWidth = 1.5f * d
-            for (s in 0 until 9) {
-                val ry = h * (0.42f + s * 0.062f)
-                val halfW = (14f + s * 8.5f + sin(t * 2.2f + s * 1.1f) * 6f) * d
-                val sa = ((0.22f - s * 0.015f) * (0.65f + 0.35f * sin(t * 2.8f + s)) * capped).coerceIn(0f, 0.30f)
+            for (s in 0 until 8) {
+                val ry = h * (0.69f + s * 0.036f)
+                val halfW = (10f + s * 6.5f + sin(t * 2.2f + s * 1.1f) * 5f) * d
+                val sa = ((0.24f - s * 0.018f) * (0.65f + 0.35f * sin(t * 2.8f + s)) * capped).coerceIn(0f, 0.32f)
                 drawNativeTaperedStreak(nc, moonX - halfW, ry, moonX + halfW, ry, 0xE2E8F0, sa, 1.8f * d, strokeP)
             }
             // 3겹 고요한 밤바다 파도

@@ -369,14 +369,6 @@ fun PlayerOptionsSheet(
     }
     // Help
     put(MenuAction.STATS, statsItem)
-    // Playback diagnostics are on (Settings → About): the listener marks the moment they heard a stutter.
-    if (settings.audioDiagnostics) put(MenuAction.MARK_STUTTER, ActionItem(PrismIcons.Info, tr(R.string.mark_a_stutter)) {
-        val at = c.player.position
-        com.prism.music.playback.AudioDiagnostics.log(
-            "mark", tr(R.string.the_listener_heard_a_stutter_in, song.title, song.artistText, song.id).format(at / 60_000, at / 1000 % 60),
-        )
-        toast(tr(R.string.marked_at_d_02d).format(at / 60_000, at / 1000 % 60))
-    })
 
     val layout = settings.view.parts.menuLayout(items.keys, settings.menuFolds())
     var moreOpen by remember { mutableStateOf(false) }
@@ -885,7 +877,6 @@ internal fun menuIcon(a: MenuAction): ImageVector = when (a) {
     MenuAction.CANVAS_NOT_THIS_VIDEO -> PrismIcons.Block
     MenuAction.SAVE_ANIMATED_COVER -> PrismIcons.Download
     MenuAction.STATS -> PrismIcons.Stats
-    MenuAction.MARK_STUTTER -> PrismIcons.Info
 }
 
 internal fun menuLabel(a: MenuAction): String = when (a) {
@@ -929,7 +920,6 @@ internal fun menuLabel(a: MenuAction): String = when (a) {
     MenuAction.CANVAS_NOT_THIS_VIDEO -> tr(R.string.canvas_not_this_video)
     MenuAction.SAVE_ANIMATED_COVER -> tr(R.string.save_animated_cover)
     MenuAction.STATS -> tr(R.string.stats_for_nerds)
-    MenuAction.MARK_STUTTER -> tr(R.string.mark_a_stutter)
 }
 
 /**

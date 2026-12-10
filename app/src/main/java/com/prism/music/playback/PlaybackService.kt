@@ -185,6 +185,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
     private lateinit var lockScreen: com.prism.music.ui.lockscreen.LockScreenGate
     private lateinit var floatingLyrics: com.prism.music.custom.FloatingLyricsController
     private lateinit var globalBassHaptics: com.prism.music.custom.GlobalBassHapticController
+    private lateinit var sponsorBlock: com.prism.music.custom.SponsorBlockController
 
     /**
      * #569: another of the per-icon services ([PlaybackServices]) was already running in this process when this one was
@@ -320,6 +321,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
         lockScreen = com.prism.music.ui.lockscreen.LockScreenGate(this, c.settings.flow, player, scope).also { it.start() }
         floatingLyrics = com.prism.music.custom.FloatingLyricsController(this, c, player, scope, onStateChanged = { updateButtons() }).also { it.start() }
         globalBassHaptics = com.prism.music.custom.GlobalBassHapticController(this, player, scope).also { it.start() }
+        sponsorBlock = com.prism.music.custom.SponsorBlockController(this, c, player, scope).also { it.start() }
 
         sessionPlayer = LyricsOverlayPlayer(player)
         carLyrics = CarLyrics(this, c, player, sessionPlayer, scope)
@@ -864,6 +866,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
         lockScreen.stop()
         if (::floatingLyrics.isInitialized) floatingLyrics.stop()
         if (::globalBassHaptics.isInitialized) globalBassHaptics.stop()
+        if (::sponsorBlock.isInitialized) sponsorBlock.stop()
         PlaybackServices.failForTest = null
         PlaybackServices.taskRemovedForTest = null
         if (PlaybackServices.playerForTest === player) PlaybackServices.playerForTest = null
@@ -907,6 +910,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
             mediaItem.mediaId == swappingInPlace && mediaItem.mediaId == trackedSong?.id
         ) {
             applyLiveVideo()
+            if (::sponsorBlock.isInitialized) sponsorBlock.onSongChanged()
             updateButtons()
             scheduleSave()
             return
@@ -1020,6 +1024,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
         carLyrics.refresh()
         if (::floatingLyrics.isInitialized) floatingLyrics.onSongChanged()
         if (::globalBassHaptics.isInitialized) globalBassHaptics.onSongChanged()
+        if (::sponsorBlock.isInitialized) sponsorBlock.onSongChanged()
         scheduleSave()
     }
 
@@ -1174,6 +1179,7 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         if (::floatingLyrics.isInitialized) floatingLyrics.onPlaybackChanged()
         if (::globalBassHaptics.isInitialized) globalBassHaptics.onPlaybackChanged()
+        if (::sponsorBlock.isInitialized) sponsorBlock.onPlaybackChanged()
         if (isPlaying) setNotificationClosed(false)
         PlayTileService.update(this)
         val now = SystemClock.elapsedRealtime()

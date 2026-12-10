@@ -1137,25 +1137,27 @@ internal fun DrawScope.drawMoodAmbientTheme(
         }
 
         MoodEffectTheme.SUMMER -> {
-            val sunX = w * 0.86f
-            val sunY = h * 0.12f
+            val sunX = w * 0.88f
+            val sunY = h * 0.61f
             val sunScale = 1f + sin(t * 0.8f) * 0.055f + rms * 0.07f
             nc.save()
             nc.scale(sunScale, sunScale, sunX, sunY)
             cache.drawRadial3(
                 nc, 107L, w, h,
-                sunX, sunY, w * 0.72f,
-                0xFDE047, (0.24f * capped).coerceAtMost(0.32f),
-                0.42f, 0xFB923C, (0.12f * capped).coerceAtMost(0.19f),
+                sunX, sunY, w * 0.64f,
+                0xFDE047, (0.26f * capped).coerceAtMost(0.34f),
+                0.42f, 0xFB923C, (0.13f * capped).coerceAtMost(0.20f),
             )
             nc.restore()
+            fillP.color = argb(0xFEF9C3, (0.44f * capped).coerceAtMost(0.52f))
+            nc.drawCircle(sunX, sunY, 16f * d, fillP)
             for (g in 1..3) {
-                val gf = g * 0.26f
-                val gx = sunX + (w * 0.22f - sunX) * gf
-                val gy = sunY + (h * 0.76f - sunY) * gf
-                val sc = ((12f + g * 8f) * d) / 100f
+                val gf = g * 0.27f
+                val gx = sunX + (w * 0.18f - sunX) * gf
+                val gy = sunY + (h * 0.86f - sunY) * gf
+                val sc = ((11f + g * 7f) * d) / 100f
                 val col = if (g == 2) 0x38BDF8 else 0xFDE68A
-                drawNativeFillShape(nc, MoodNativeShapeCache.hexagonPath, gx, gy, sc, sc, t * 8f + g * 20f, argb(col, (0.11f * capped).coerceAtMost(0.17f)), fillP)
+                drawNativeFillShape(nc, MoodNativeShapeCache.hexagonPath, gx, gy, sc, sc, t * 8f + g * 20f, argb(col, (0.12f * capped).coerceAtMost(0.18f)), fillP)
             }
             for (i in 0 until min(18, pCount)) {
                 val p = particles[i]
@@ -1290,9 +1292,9 @@ internal fun DrawScope.drawMoodAmbientTheme(
             )
             cache.drawRadial3(
                 nc, 114L, w, h,
-                w * 0.50f, h * 0.62f, w * 0.56f,
-                0xFDE047, (0.20f * capped).coerceAtMost(0.26f),
-                0.50f, 0xF97316, (0.10f * capped).coerceAtMost(0.16f),
+                w * 0.85f, h * 0.64f, w * 0.54f,
+                0xFDE047, (0.22f * capped).coerceAtMost(0.28f),
+                0.50f, 0xF97316, (0.11f * capped).coerceAtMost(0.17f),
                 slot = 1,
             )
             for (i in 0 until min(16, pCount)) {
@@ -1395,8 +1397,16 @@ internal fun DrawScope.drawMoodAmbientTheme(
                 val phase = t * 0.54f + b * 0.33f
                 val cycle = phase % 1f
                 val seed = floor(phase.toDouble()).toFloat()
-                val cx = w * (0.16f + ((b * 0.27f + seed * 0.37f) % 0.68f))
-                val cy = h * (0.14f + ((b * 0.19f + seed * 0.13f) % 0.28f))
+                val cx = when (b) {
+                    0 -> w * (0.74f + ((seed * 0.13f) % 0.18f))
+                    1 -> w * (0.14f + ((seed * 0.29f) % 0.72f))
+                    else -> w * (0.68f + ((seed * 0.19f) % 0.24f))
+                }
+                val cy = when (b) {
+                    0 -> h * (0.60f + ((seed * 0.09f) % 0.14f))
+                    1 -> h * (0.66f + ((seed * 0.11f) % 0.14f))
+                    else -> h * (0.08f + ((seed * 0.05f) % 0.05f))
+                }
                 val col = when ((b + seed.toInt()) % 4) {
                     0 -> 0xFDE047
                     1 -> 0xFB7185
@@ -1405,7 +1415,8 @@ internal fun DrawScope.drawMoodAmbientTheme(
                 }
                 if (cycle < 0.20f) {
                     val lt = cycle / 0.20f
-                    val ry = h * 0.68f + (cy - h * 0.68f) * lt
+                    val startY = (cy + h * 0.26f).coerceAtMost(h * 0.96f)
+                    val ry = startY + (cy - startY) * lt
                     drawNativeTaperedStreak(nc, cx, ry + 26f * d, cx, ry, col, 0.62f * capped, launchStrokeW, strokeP)
                 } else {
                     val bt = (cycle - 0.20f) / 0.80f
@@ -1454,8 +1465,8 @@ internal fun DrawScope.drawMoodAmbientTheme(
                 val pulse = exp((-flashPhase * 32.0)).toFloat()
                 fillP.color = argb(0xE0F2FE, (pulse * 0.20f * capped).coerceIn(0f, 0.24f))
                 nc.drawRect(0f, 0f, w, h, fillP)
-                drawNativeLightning(nc, d, w * 0.72f, 0f, h * 0.40f, w * 0.05f, argb(0x38BDF8, (pulse * 0.50f * capped).coerceIn(0f, 0.56f)), path, strokeP, wide = true)
-                drawNativeLightning(nc, d, w * 0.72f, 0f, h * 0.40f, w * 0.05f, argb(0xFFFFFF, (pulse * 0.70f * capped).coerceIn(0f, 0.74f)), path, strokeP, wide = false)
+                drawNativeLightning(nc, d, w * 0.89f, h * 0.04f, h * 0.74f, w * 0.055f, argb(0x38BDF8, (pulse * 0.52f * capped).coerceIn(0f, 0.58f)), path, strokeP, wide = true)
+                drawNativeLightning(nc, d, w * 0.89f, h * 0.04f, h * 0.74f, w * 0.055f, argb(0xFFFFFF, (pulse * 0.72f * capped).coerceIn(0f, 0.76f)), path, strokeP, wide = false)
             }
         }
 
@@ -1529,20 +1540,25 @@ internal fun DrawScope.drawMoodAmbientTheme(
         }
 
         MoodEffectTheme.SPACE -> {
-            cache.drawRadial2(nc, 119L, w, h, w * 0.28f, h * 0.30f, w * 0.66f, 0x9333EA, (0.18f * capped).coerceAtMost(0.26f), slot = 0)
-            cache.drawRadial2(nc, 120L, w, h, w * 0.78f, h * 0.52f, w * 0.58f, 0x06B6D4, (0.14f * capped).coerceAtMost(0.22f), slot = 1)
-            val px = w * 0.80f
-            val py = h * 0.16f
-            val pr = 15f * d
-            fillP.color = argb(0xC084FC, 0.30f * capped)
+            cache.drawRadial2(nc, 119L, w, h, w * 0.24f, h * 0.70f, w * 0.66f, 0x9333EA, (0.18f * capped).coerceAtMost(0.26f), slot = 0)
+            cache.drawRadial2(nc, 120L, w, h, w * 0.85f, h * 0.63f, w * 0.56f, 0x06B6D4, (0.16f * capped).coerceAtMost(0.24f), slot = 1)
+            // 앨범 커버 아래 우측 오픈 공간에 배치해 토성과 고리가 가려지지 않고 선명하게 보이도록 구성
+            val px = w * 0.84f
+            val py = h * 0.63f + sin(t * 0.65f) * 3.5f * d
+            val pr = 19f * d
+            drawNativeSoftOrb(nc, px, py, pr * 2.8f, 0xA855F7, (0.24f * capped).coerceAtMost(0.32f), fillP)
+            fillP.color = argb(0xC084FC, (0.42f * capped).coerceAtMost(0.50f))
             nc.drawCircle(px, py, pr, fillP)
-            fillP.color = argb(0x38BDF8, 0.16f * capped)
-            nc.drawCircle(px + pr * 0.22f, py + pr * 0.22f, pr * 0.82f, fillP)
-            strokeP.strokeWidth = 1.6f * d
-            strokeP.color = argb(0xE9D5FF, (0.34f * capped).coerceAtMost(0.40f))
+            fillP.color = argb(0x38BDF8, (0.24f * capped).coerceAtMost(0.32f))
+            nc.drawCircle(px + pr * 0.20f, py + pr * 0.18f, pr * 0.80f, fillP)
+            strokeP.strokeWidth = 2.0f * d
+            strokeP.color = argb(0xE9D5FF, (0.46f * capped).coerceAtMost(0.54f))
             nc.save()
-            nc.rotate(-24f, px, py)
-            nc.drawOval(px - pr * 1.9f, py - pr * 0.42f, px + pr * 1.9f, py + pr * 0.42f, strokeP)
+            nc.rotate(-22f, px, py)
+            nc.drawOval(px - pr * 2.05f, py - pr * 0.44f, px + pr * 2.05f, py + pr * 0.44f, strokeP)
+            strokeP.strokeWidth = 1.0f * d
+            strokeP.color = argb(0x7DD3FC, (0.30f * capped).coerceAtMost(0.38f))
+            nc.drawOval(px - pr * 2.35f, py - pr * 0.54f, px + pr * 2.35f, py + pr * 0.54f, strokeP)
             nc.restore()
             for (i in 0 until min(24, pCount)) {
                 val p = particles[i]
@@ -1560,21 +1576,26 @@ internal fun DrawScope.drawMoodAmbientTheme(
         }
 
         MoodEffectTheme.MOONLIGHT -> {
-            val mx = w * 0.78f
-            val my = h * 0.16f
-            val mr = 24f * d
+            // 앨범 커버 아래 우측 여백에 보름달 배치 (가려지지 않고 은은한 달빛 후광 노출)
+            val mx = w * 0.85f
+            val my = h * 0.63f + sin(t * 0.55f) * 3.0f * d
+            val mr = 25f * d
             cache.drawRadial3(
-                nc, 121L, w, h, mx, my, mr * 5.2f,
-                0xE0E7FF, (0.28f * capped).coerceAtMost(0.34f),
-                0.45f, 0x6366F1, (0.10f * capped).coerceAtMost(0.16f),
+                nc, 121L, w, h, mx, my, mr * 5.0f,
+                0xE0E7FF, (0.30f * capped).coerceAtMost(0.38f),
+                0.45f, 0x6366F1, (0.12f * capped).coerceAtMost(0.18f),
             )
-            fillP.color = argb(0xF8FAFC, (0.56f * capped).coerceAtMost(0.62f))
+            fillP.color = argb(0xF8FAFC, (0.62f * capped).coerceAtMost(0.70f))
             nc.drawCircle(mx, my, mr, fillP)
-            val cloudR = 68f * d
-            val cloudA = (0.16f * capped).coerceAtMost(0.24f)
+            // 미세 달 표면 음영 포인트
+            cache.srcFillPaint.color = argb(0x94A3B8, (0.16f * capped).coerceAtMost(0.22f))
+            nc.drawCircle(mx - mr * 0.28f, my - mr * 0.16f, mr * 0.26f, cache.srcFillPaint)
+            nc.drawCircle(mx + mr * 0.24f, my + mr * 0.22f, mr * 0.18f, cache.srcFillPaint)
+            val cloudR = 64f * d
+            val cloudA = (0.15f * capped).coerceAtMost(0.22f)
             for (c in 0 until 4) {
                 val cx = (((c * 0.35f) + t * 0.015f) % 1.3f - 0.15f) * w
-                val cy = h * (0.14f + c * 0.08f)
+                val cy = h * (0.58f + c * 0.085f)
                 drawNativeSoftOrb(nc, cx, cy, cloudR, 0xCBD5E1, cloudA, fillP)
             }
             for (i in 0 until min(20, pCount)) {
@@ -1786,12 +1807,12 @@ internal fun DrawScope.drawMoodAmbientTheme(
         }
 
         MoodEffectTheme.RAINBOW -> {
-            val archR = w * 0.85f
-            val archCx = w * 0.5f
-            val archCy = h * 0.42f
-            val bandStep = 8f * d
+            val archR = w * 0.66f
+            val archCx = w * 0.92f
+            val archCy = h * 0.72f
+            val bandStep = 7.5f * d
             strokeP.strokeWidth = bandStep
-            val archAlpha = (0.085f * capped * audioLift).coerceIn(0f, 0.15f)
+            val archAlpha = (0.095f * capped * audioLift).coerceIn(0f, 0.16f)
             for (idx in RAINBOW_RGBS.indices) {
                 strokeP.color = argb(RAINBOW_RGBS[idx], archAlpha)
                 nc.drawCircle(archCx, archCy, archR - idx * bandStep, strokeP)
@@ -1808,18 +1829,19 @@ internal fun DrawScope.drawMoodAmbientTheme(
         }
 
         MoodEffectTheme.BLOOD_MOON -> {
-            val mx = w * 0.78f
-            val my = h * 0.17f
+            // 앨범 커버 아래 우측 오픈 공간에 붉은 개기월식 배치
+            val mx = w * 0.85f
+            val my = h * 0.63f + sin(t * 0.55f) * 3.0f * d
             val mr = 25f * d
             cache.drawRadial3(
-                nc, 129L, w, h, mx, my, mr * 5.2f,
-                0xDC2626, (0.30f * capped).coerceAtMost(0.38f),
-                0.45f, 0x7F1D1D, (0.12f * capped).coerceAtMost(0.18f),
+                nc, 129L, w, h, mx, my, mr * 5.0f,
+                0xDC2626, (0.32f * capped).coerceAtMost(0.40f),
+                0.45f, 0x7F1D1D, (0.14f * capped).coerceAtMost(0.20f),
             )
-            fillP.color = argb(0xEF4444, (0.56f * capped).coerceAtMost(0.64f))
+            fillP.color = argb(0xEF4444, (0.62f * capped).coerceAtMost(0.70f))
             nc.drawCircle(mx, my, mr, fillP)
             cache.srcFillPaint.color = argb(0x18080D, (0.72f * capped).coerceAtMost(0.80f))
-            nc.drawCircle(mx - mr * 0.16f, my - mr * 0.08f, mr * 0.82f, cache.srcFillPaint)
+            nc.drawCircle(mx - mr * 0.18f, my - mr * 0.08f, mr * 0.80f, cache.srcFillPaint)
             for (i in 0 until min(22, pCount)) {
                 val p = particles[i]
                 val col = if (i % 2 == 0) 0xEF4444 else 0xFB7185
@@ -1951,10 +1973,11 @@ internal fun DrawScope.drawMoodAmbientTheme(
         }
 
         MoodEffectTheme.ANIME_MAGIC -> {
-            val mcx = w * 0.5f
-            val mcy = h * 0.34f
-            val mr = min(w, h) * 0.38f
-            val ma = (0.13f * capped * audioLift).coerceIn(0f, 0.20f)
+            // 앨범 커버를 피해 우측 하단 오픈 공간에 회전 마법진 배치
+            val mcx = w * 0.84f
+            val mcy = h * 0.66f
+            val mr = min(w, h) * 0.25f
+            val ma = (0.16f * capped * audioLift).coerceIn(0f, 0.24f)
             val runeCol = argb(0xC084FC, ma)
             val manaCol = argb(0x22D3EE, ma)
             strokeP.strokeWidth = 1.3f * d
@@ -2050,9 +2073,9 @@ internal fun DrawScope.drawMoodAmbientTheme(
 
         MoodEffectTheme.SUNFLOWER -> {
             cache.drawRadial3(
-                nc, 136L, w, h, w * 0.80f, h * 0.14f, w * 0.78f,
-                0xFDE047, (0.18f * capped).coerceAtMost(0.26f),
-                0.50f, 0x84CC16, (0.07f * capped).coerceAtMost(0.13f),
+                nc, 136L, w, h, w * 0.86f, h * 0.62f, w * 0.72f,
+                0xFDE047, (0.20f * capped).coerceAtMost(0.28f),
+                0.50f, 0x84CC16, (0.08f * capped).coerceAtMost(0.14f),
             )
             for (i in 0 until min(24, pCount)) {
                 val p = particles[i]

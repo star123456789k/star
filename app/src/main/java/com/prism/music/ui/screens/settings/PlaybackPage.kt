@@ -9,12 +9,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.prism.music.R
+import com.prism.music.custom.SponsorBlockCategory
+import com.prism.music.custom.SponsorBlockManager
 import com.prism.music.data.AutoplayLength
 import com.prism.music.data.prefs.AddToQueue
 import com.prism.music.data.prefs.TapSong
@@ -114,6 +121,26 @@ fun PlaybackPage(bottomPadding: Dp, find: String? = null, showBack: Boolean = tr
     val pauseFadeChanged = reset.add(tr(R.string.fade_on_pause_and_play), s.sound.pauseFade, d.sound.pauseFade, onOff) { prefs.setPauseFade(it) }
     val stopOnSwipeChanged = reset.add(tr(R.string.stop_when_swiped_away), s.stopOnSwipeAway, d.stopOnSwipeAway, onOff) { prefs.setStopOnSwipeAway(it) }
     val pauseOnMuteChanged = reset.add(tr(R.string.pause_when_muted), s.behavior.pauseOnMute, d.behavior.pauseOnMute, onOff) { prefs.setPauseOnMute(it) }
+    val ctx = LocalContext.current
+    val sbEnabled = SponsorBlockManager.rememberEnabled()
+    val sbCategories = SponsorBlockManager.rememberEnabledCategories()
+    val sbToast = SponsorBlockManager.rememberShowSkipToast()
+    val sbScrubber = SponsorBlockManager.rememberShowOnScrubber()
+    val sbEnabledChanged = reset.add("SponsorBlock", sbEnabled, false, onOff) {
+        SponsorBlockManager.resetToDefaults(ctx)
+    }
+    val sbCategoriesChanged = reset.add(
+        "건너뛸 구간 선택",
+        sbCategories,
+        SponsorBlockCategory.DEFAULT_SET,
+        { "${it.size}개" },
+    ) { SponsorBlockManager.setEnabledCategories(ctx, it) }
+    val sbToastChanged = reset.add("건너뜀 알림 표시", sbToast, true, onOff) {
+        SponsorBlockManager.setShowSkipToastEnabled(ctx, it)
+    }
+    val sbScrubberChanged = reset.add("재생바에 구간 표시", sbScrubber, true, onOff) {
+        SponsorBlockManager.setShowOnScrubberEnabled(ctx, it)
+    }
     val faceDownChanged = reset.add(tr(R.string.playback_face_down_pause), s.behavior.faceDownPause, d.behavior.faceDownPause, onOff) { prefs.setFaceDownPause(it) }
 
     SettingsPageScaffold(page.title, bottomPadding, showBack = showBack, onSearch = onSearch, find = find, reset = reset.pageReset()) {
@@ -146,6 +173,52 @@ fun PlaybackPage(bottomPadding: Dp, find: String? = null, showBack: Boolean = tr
                 tr(R.string.explicit_songs), ExplicitContent.entries, s.behavior.explicitContent, { it.label },
                 info = tr(R.string.explicit_songs_info), changed = explicitChanged,
             ) { prefs.setExplicitContent(it) }
+        }
+        group("SponsorBlock") {
+            SwitchRow(
+                "SponsorBlock",
+                sbEnabled,
+                value = if (sbEnabled) "${sbCategories.size}개 구간 자동 건너뛰기 활성" else null,
+                info = "YouTube 영상과 뮤직비디오의 비음악 구간, 스폰서, 인트로·아웃트로 등을 SponsorBlock 커뮤니티 데이터베이스 기준으로 자동 건너뛰어요. 영상 ID 전체를 보내지 않고 SHA-256 앞 4자리만 전송해 개인정보를 보호해요.",
+                changed = sbEnabledChanged,
+            ) { SponsorBlockManager.setEnabled(ctx, it) }
+            if (sbEnabled) {
+                var categoriesSheetOpen by rememberSaveable { mutableStateOf(false) }
+                val summary = if (sbCategories.isEmpty()) "선택된 구간 없음"
+                else sbCategories.take(3).joinToString(", ") { it.labelKo } +
+                    if (sbCategories.size > 3) " 외 ${sbCategories.size - 3}개" else ""
+                PickRow(
+                    "건너뛸 구간 선택",
+                    summary,
+                    changed = sbCategoriesChanged,
+                ) { categoriesSheetOpen = true }
+                if (categoriesSheetOpen) {
+                    RowsSheet("건너뛸 구간 선택", { categoriesSheetOpen = false }) {
+                        SponsorBlockCategory.entries.forEach { cat ->
+                            SwitchRow(
+                                title = cat.labelKo,
+                                checked = cat in sbCategories,
+                                value = cat.descriptionKo,
+                                changed = (cat in sbCategories) != cat.defaultEnabled,
+                            ) { checked ->
+                                SponsorBlockManager.toggleCategory(ctx, cat, checked)
+                            }
+                        }
+                    }
+                }
+                SwitchRow(
+                    "건너뜀 알림 표시",
+                    sbToast,
+                    info = "구간을 자동으로 건너뛸 때 어떤 구간을 몇 초 건너뛰었는지 짧게 알려줘요.",
+                    changed = sbToastChanged,
+                ) { SponsorBlockManager.setShowSkipToastEnabled(ctx, it) }
+                SwitchRow(
+                    "재생바에 구간 표시",
+                    sbScrubber,
+                    info = "재생 화면의 탐색바에 SponsorBlock 구간을 카테고리별 색상으로 표시해요.",
+                    changed = sbScrubberChanged,
+                ) { SponsorBlockManager.setShowOnScrubberEnabled(ctx, it) }
+            }
         }
         // D57, #416 (1.8.4); Q1, Q2 (1.8.8.5): what the listener's own taps and adds do to the queue.
         group(tr(R.string.playback_queue_and_shuffle)) {
@@ -357,6 +430,10 @@ val playbackIndex: List<SettingEntry> by lazy {
             SettingEntry(page, next, tr(R.string.music_videos_label), tr(R.string.music_videos_audio) + " " + tr(R.string.songs_not_videos) + " " + tr(R.string.songs_not_videos_everywhere)),
             SettingEntry(page, next, tr(R.string.keep_playing_videos), tr(R.string.music_video_2)),
             SettingEntry(page, next, tr(R.string.explicit_songs), tr(R.string.explicit_songs_keywords)),
+            SettingEntry(page, "SponsorBlock", "SponsorBlock", "sponsorblock 스폰서블록 스폰서 광고 비음악 구간 건너뛰기 인트로 아웃트로 skip segments"),
+            SettingEntry(page, "SponsorBlock", "건너뛸 구간 선택", "sponsorblock 비음악 스폰서 인트로 아웃트로 자체 홍보 구독 좋아요 예고 여담 카테고리"),
+            SettingEntry(page, "SponsorBlock", "건너뜀 알림 표시", "sponsorblock 토스트 알림 건너뛰기"),
+            SettingEntry(page, "SponsorBlock", "재생바에 구간 표시", "sponsorblock 스크러버 탐색바 구간 색상"),
             // 1.8.8.5: Q1, Q2.
             SettingEntry(page, shuffle, tr(R.string.add_to_queue_puts), tr(R.string.add_to_queue_keywords) + " " + tr(R.string.add_to_queue_at_the_end) + " " + tr(R.string.add_to_queue_next_in_order)),
             SettingEntry(page, shuffle, tr(R.string.tap_song_title), tr(R.string.tap_song_keywords) + " " + tr(R.string.tap_song_plays_the_list) + " " + tr(R.string.tap_song_keeps_the_queue)),

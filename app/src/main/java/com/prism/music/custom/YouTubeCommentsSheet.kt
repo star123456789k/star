@@ -90,12 +90,13 @@ fun YouTubeCommentsSheet(
     // AI 댓글 요약 상태
     var summaryExpanded by remember(videoId) { mutableStateOf(false) }
     var isSummarizing by remember(videoId) { mutableStateOf(false) }
+    var summaryStatus by remember(videoId) { mutableStateOf<String?>(null) }
     var summaryText by remember(videoId) { mutableStateOf<String?>(null) }
     var summaryError by remember(videoId) { mutableStateOf<String?>(null) }
     var summarizedCount by remember(videoId) { mutableIntStateOf(0) }
 
     val activeSortKey = sortOptions.firstOrNull { it.isSelected }?.title ?: "default"
-    val summaryCacheKey = "${videoId}_${activeSortKey}_$configKey"
+    val summaryCacheKey = "v2_${videoId}_${activeSortKey}_$configKey"
 
     suspend fun fetchNextPage(ver: Int) {
         val tok = nextToken ?: return
@@ -133,20 +134,60 @@ fun YouTubeCommentsSheet(
             summaryText = cached.summary
             summarizedCount = cached.analyzedCount
             summaryError = null
+            summaryStatus = null
         } else if (!isSummarizing) {
             isSummarizing = true
             summaryError = null
+            summaryStatus = "인기 댓글을 수집하는 중..."
             val ver = sessionVersion
             scope.launch {
                 try {
-                    // 댓글이 적고 다음 페이지가 있다면 요약 품질을 위해 1페이지를 추가로 확보
-                    if (comments.size < 25 && nextToken != null && !isLoadingMore) {
+                    val pool = LinkedHashMap<String, YouTubeComment>()
+                    comments.forEach { if (it.id.isNotBlank()) pool[it.id] = it }
+
+                    // 현재 정렬이 인기순(첫 번째 정렬 옵션)이 아니라면 인기 댓글도 우선 확보해 함께 분석
+                    val topSortOption = sortOptions.firstOrNull()
+                    if (topSortOption != null && !topSortOption.isSelected && topSortOption.token.isNotBlank()) {
+                        summaryStatus = "좋아요 상위 인기 댓글을 불러오는 중..."
+                        val topRes = YouTubeCommentsRepository.loadCommentsByToken(innerTube, topSortOption.token)
+                        if (sessionVersion != ver) return@launch
+                        if (topRes is CommentsState.Success) {
+                            topRes.comments.forEach { if (it.id.isNotBlank()) pool[it.id] = it }
+                            var topNext = topRes.nextContinuationToken
+                            var extraTopPages = 0
+                            while (pool.size < 90 && !topNext.isNullOrBlank() && extraTopPages < 3) {
+                                extraTopPages++
+                                summaryStatus = "인기 댓글 수집 중... (${pool.size}개 확보)"
+                                val pageRes = YouTubeCommentsRepository.loadNextPage(innerTube, topNext)
+                                if (sessionVersion != ver) return@launch
+                                val (more, nextTok) = pageRes.getOrNull() ?: break
+                                var added = 0
+                                more.forEach {
+                                    if (it.id.isNotBlank() && pool.putIfAbsent(it.id, it) == null) added++
+                                }
+                                if (added == 0 || nextTok.isNullOrBlank() || nextTok == topNext) break
+                                topNext = nextTok
+                            }
+                        }
+                    }
+
+                    // 현재 목록에서도 추가 페이지를 최대 4페이지 더 확보해 최대 100~120개 댓글 표본 구성
+                    var extraPages = 0
+                    while (pool.size < 110 && nextToken != null && extraPages < 4) {
+                        extraPages++
+                        summaryStatus = "댓글 수집 중... (${pool.size}개 확보)"
                         fetchNextPage(ver)
+                        if (sessionVersion != ver) return@launch
+                        val before = pool.size
+                        comments.forEach { if (it.id.isNotBlank()) pool.putIfAbsent(it.id, it) }
+                        if (pool.size == before) break
                     }
                     if (sessionVersion != ver) return@launch
 
-                    val snapshot = comments.toList()
-                    summarizedCount = snapshot.count { it.text.isNotBlank() }.coerceAtMost(40)
+                    val snapshot = pool.values.toList()
+                    val rankedCount = CustomTranslationManager.rankCommentsForSummary(snapshot, maxCount = 100).size
+                    summarizedCount = rankedCount
+                    summaryStatus = "좋아요 상위 댓글 중심으로 ${rankedCount}개 반응을 AI 분석하는 중..."
                     val res = CustomTranslationManager.summarizeComments(
                         context = context,
                         http = http,
@@ -167,6 +208,7 @@ fun YouTubeCommentsSheet(
                 } finally {
                     if (sessionVersion == ver) {
                         isSummarizing = false
+                        summaryStatus = null
                     }
                 }
             }
@@ -264,6 +306,7 @@ fun YouTubeCommentsSheet(
                 CommentsSummaryCard(
                     summaryText = summaryText,
                     summaryError = summaryError,
+                    summaryStatus = summaryStatus,
                     isSummarizing = isSummarizing,
                     analyzedCount = summarizedCount,
                     onRefresh = { runSummary(true) },
@@ -536,6 +579,7 @@ fun YouTubeCommentsSheet(
 private fun CommentsSummaryCard(
     summaryText: String?,
     summaryError: String?,
+    summaryStatus: String?,
     isSummarizing: Boolean,
     analyzedCount: Int,
     onRefresh: () -> Unit,
@@ -566,7 +610,7 @@ private fun CommentsSummaryCard(
                     tint = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = if (analyzedCount > 0) "AI 댓글 요약 (${analyzedCount}개 분석)" else "AI 댓글 요약",
+                    text = if (analyzedCount > 0) "AI 댓글 요약 (${analyzedCount}개 · 인기 우선)" else "AI 댓글 요약",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
@@ -606,7 +650,7 @@ private fun CommentsSummaryCard(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "댓글 반응을 분석해 요약하고 있습니다...",
+                        text = summaryStatus ?: "인기 댓글 중심으로 반응을 분석하고 있습니다...",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -623,7 +667,7 @@ private fun CommentsSummaryCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 220.dp)
+                        .heightIn(max = 300.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
                     Text(

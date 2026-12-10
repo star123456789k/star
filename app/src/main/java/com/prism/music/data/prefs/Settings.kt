@@ -997,7 +997,7 @@ enum class MenuAction(val group: MenuGroup, val fromPlayer: Boolean = false, val
     CANVAS_VIDEO(MenuGroup.PLAYING),
     CANVAS_USE(MenuGroup.PLAYING), CANVAS_NOT_THIS_VIDEO(MenuGroup.PLAYING),
     SAVE_ANIMATED_COVER(MenuGroup.PLAYING),
-    STATS(MenuGroup.HELP), MARK_STUTTER(MenuGroup.HELP);
+    STATS(MenuGroup.HELP);
 
     companion object {
         /** The tiles as the menu always had them. */

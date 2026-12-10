@@ -1094,19 +1094,8 @@ fun LibraryScreen(bottomPadding: Dp) {
         }
     }
     menuFor?.let { p ->
-        // A playlist kept on the phone without an account is only a bookmark: it comes out of the library, not deleted.
-        val deletable = com.prism.music.data.PrismLibrary.isPrismList(p.id) || settings.isLoggedIn
         com.prism.music.ui.components.PlayActionsSheet(
             com.prism.music.ui.components.Playable.Of(p),
-            extra = listOfNotNull(
-                pinItem(p),
-                com.prism.music.ui.components.SheetItem(PrismIcons.Folder, tr(R.string.move_to_a_folder)) { foldering = p },
-                if (!LibraryViews.mayRearrange(myPlaylists.size, onlyHidden, onlyFolders, onlyDownloadedLists) || onlyMoods) null else com.prism.music.ui.components.SheetItem(PrismIcons.SwapVertical, tr(R.string.rearrange_playlists)) { saveOrder(sortedPlaylists); rearranging = true },
-                // L7: out of this list without deleting it; the Hidden chip brings it back.
-                if (p.id.removePrefix("VL") in hidden) com.prism.music.ui.components.SheetItem(PrismIcons.Hidden, tr(R.string.show_in_library)) { c.library.setHidden(p.id, false) }
-                else com.prism.music.ui.components.SheetItem(PrismIcons.Hidden, tr(R.string.hide_from_library)) { c.library.setHidden(p.id, true) },
-                if (deletable) com.prism.music.ui.components.SheetItem(PrismIcons.Delete, tr(R.string.delete_playlist_2), danger = true) { deleting = p } else null,
-            ),
         ) { menuFor = null }
     }
     // L4 (#415): a folder's long press: open it, or pin it to the top of Library (as a playlist can be).

@@ -496,6 +496,7 @@ class StreamResolver(
         val height: Int = 0,
         val fps: Int = 0,
         val original: Boolean = true,
+        val drc: Boolean = false,
         /** The real average bitrate (size over length), shown to the listener; [kbps] is YouTube's nominal one, for picking. */
         val actualKbps: Int = kbps,
         resolveUrl: () -> String,
@@ -583,6 +584,11 @@ class StreamResolver(
      * [unavailable] (#514): its server kept answering 5xx; the way it came by is asked last for it ([BusyWays]), and none
      * of [refused]'s steps are taken (no IPv4-only step: a busy server isn't the network's doing).
      */
+    /** Clears cached stream formats so preference changes (e.g. DRC 해제) take effect immediately on next resolve. */
+    fun clearCache() {
+        cache.clear()
+    }
+
     fun invalidate(songId: String, refused: Boolean = false, unavailable: Boolean = false) {
         val videoId = versionOf(songId) ?: songId
         refusedSongs.forget(videoId)
@@ -1075,6 +1081,10 @@ class StreamResolver(
                 sampleRate = a.itagItem?.sampleRate ?: 0, channels = a.itagItem?.audioChannels ?: 2,
                 contentLength = len,
                 original = a.audioTrackType == null || a.audioTrackType.toString() == "ORIGINAL",
+                drc = AudioPick.isDrcTrack(
+                    audioTrackId = a.audioTrackId,
+                    urlOrCipher = a.content,
+                ),
                 actualKbps = realKbps(len, ms, nominal),
             ) { a.content }
         }
@@ -1328,6 +1338,12 @@ class StreamResolver(
                 contentLength = len,
                 height = o.str("height")?.toIntOrNull() ?: 0, fps = o.str("fps")?.toIntOrNull() ?: 0,
                 original = o.obj("audioTrack")?.let { t -> t.str("audioIsDefault") != "false" } ?: true,
+                drc = AudioPick.isDrcTrack(
+                    isDrcField = o.str("isDrc") == "true",
+                    xtags = o.str("xtags"),
+                    audioTrackId = o.obj("audioTrack")?.str("id"),
+                    urlOrCipher = direct ?: cipher,
+                ),
             ) { decipher(playerId, direct, cipher).also { served?.invoke(it) } }
         }
         val adaptive = data.arr("adaptiveFormats")?.mapNotNull { (it as? JsonObject)?.let(::fmt) }.orEmpty()
@@ -1423,8 +1439,14 @@ class StreamResolver(
         return AnalysisStream(handOut(versionOf(videoId) ?: videoId, f, pick.url), pick.contentLength, f.durationSec)
     }
 
-    private fun pickAudio(streams: List<Fmt>, quality: AudioQuality): Fmt? =
-        AudioPick.pick(streams.map { AudioPick.Choice(it.mime, it.codec, it.kbps, it.original) }, quality)?.let { streams[it] }
+    private fun pickAudio(streams: List<Fmt>, quality: AudioQuality): Fmt? {
+        val preferNonDrc = com.prism.music.custom.CustomSettings.isDisableDrcEnabled(context)
+        return AudioPick.pick(
+            streams.map { AudioPick.Choice(it.mime, it.codec, it.kbps, it.original, it.drc) },
+            quality,
+            preferNonDrc = preferNonDrc,
+        )?.let { streams[it] }
+    }
 
     private fun pickVideo(streams: List<Fmt>, maxHeight: Int): Fmt? {
         val usable = streams.filter { it.height in 1..maxHeight }
