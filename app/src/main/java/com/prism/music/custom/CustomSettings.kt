@@ -22,6 +22,7 @@ object CustomSettings {
     private const val KEY_FS_VIDEO_ORIG_SCALE = "fs_video_orig_scale"
     private const val KEY_FS_VIDEO_TRANS_SCALE = "fs_video_trans_scale"
     private const val KEY_TITLE_TRANSLATION_ENABLED = "title_translation_enabled"
+    private const val KEY_TITLE_TRANSLATE_ENGLISH = "title_translate_english"
     private const val KEY_TITLE_TRANSLATION_SCALE = "title_translation_scale"
     private const val KEY_EXTENDED_LIQUID_GLASS = "extended_liquid_glass"
     private const val KEY_BASS_STAR_SPEED_LEVEL = "bass_star_speed_level"
@@ -100,6 +101,7 @@ object CustomSettings {
     private var _fsVideoOrigScaleFlow: MutableStateFlow<Float>? = null
     private var _fsVideoTransScaleFlow: MutableStateFlow<Float>? = null
     private var _titleTranslationFlow: MutableStateFlow<Boolean>? = null
+    private var _titleTranslateEnglishFlow: MutableStateFlow<Boolean>? = null
     private var _titleTranslationScaleFlow: MutableStateFlow<Float>? = null
     private var _extendedLiquidGlassFlow: MutableStateFlow<Boolean>? = null
     private var _bassStarSpeedLevelFlow: MutableStateFlow<Int>? = null
@@ -241,6 +243,14 @@ object CustomSettings {
         }
     }
 
+    private fun getTitleTranslateEnglishFlow(context: Context): MutableStateFlow<Boolean> {
+        return _titleTranslateEnglishFlow ?: synchronized(this) {
+            _titleTranslateEnglishFlow ?: MutableStateFlow(isTitleTranslateEnglishEnabled(context)).also {
+                _titleTranslateEnglishFlow = it
+            }
+        }
+    }
+
     private fun getTitleTranslationScaleFlow(context: Context): MutableStateFlow<Float> {
         return _titleTranslationScaleFlow ?: synchronized(this) {
             _titleTranslationScaleFlow ?: MutableStateFlow(getTitleTranslationScale(context)).also {
@@ -356,6 +366,17 @@ object CustomSettings {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putBoolean(KEY_TITLE_TRANSLATION_ENABLED, enabled).apply()
         getTitleTranslationFlow(context).value = enabled
+    }
+
+    fun isTitleTranslateEnglishEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_TITLE_TRANSLATE_ENGLISH, false)
+    }
+
+    fun setTitleTranslateEnglishEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_TITLE_TRANSLATE_ENGLISH, enabled).apply()
+        getTitleTranslateEnglishFlow(context).value = enabled
     }
 
     fun getTitleTranslationScale(context: Context): Float {
@@ -745,6 +766,7 @@ object CustomSettings {
         _fsVideoOrigScaleFlow?.value = getFullscreenVideoOrigScale(context)
         _fsVideoTransScaleFlow?.value = getFullscreenVideoTransScale(context)
         _titleTranslationFlow?.value = isTitleTranslationEnabled(context)
+        _titleTranslateEnglishFlow?.value = isTitleTranslateEnglishEnabled(context)
         _titleTranslationScaleFlow?.value = getTitleTranslationScale(context)
         _extendedLiquidGlassFlow?.value = isExtendedLiquidGlassEnabled(context)
         _bassStarSpeedLevelFlow?.value = getBassStarSpeedLevel(context)
@@ -837,6 +859,14 @@ object CustomSettings {
     fun rememberTitleTranslationEnabled(): Boolean {
         val context = LocalContext.current
         val flow = remember(context) { getTitleTranslationFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberTitleTranslateEnglishEnabled(): Boolean {
+        val context = LocalContext.current
+        val flow = remember(context) { getTitleTranslateEnglishFlow(context) }
         val state by flow.collectAsState()
         return state
     }

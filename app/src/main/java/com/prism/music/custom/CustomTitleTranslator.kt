@@ -207,6 +207,77 @@ object CustomTitleTranslator {
         return "${song.id}|$targetLang|$engine|${song.title.trim()}"
     }
 
+    private val nonLatinLetterRegex = Regex("[\\u3040-\\u30FF\\u4E00-\\u9FFF\\uAC00-\\uD7A3\\u0400-\\u04FF\\u0600-\\u06FF\\u0E00-\\u0E7F\\u0370-\\u03FF]")
+    private val latinLetterRegex = Regex("[A-Za-z]")
+    private val latinSubtitleSepRegex = Regex("""\s+[-–—/]\s+""")
+
+    /**
+     * Returns true when the title is exclusively Latin/ASCII letters (e.g. "GO!", "Heavy Serenade", "NEON")
+     * with no CJK, Kana, Hangul, Cyrillic, or other non-Latin scripts.
+     */
+    internal fun isPureLatinTitle(title: String): Boolean {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty()) return false
+        return latinLetterRegex.containsMatchIn(trimmed) && !nonLatinLetterRegex.containsMatchIn(trimmed)
+    }
+
+    /**
+     * When a non-Latin song title already includes a redundant Latin/English/Romanized subtitle
+     * after " - " or " / " (e.g. "不法侵入 - Intrusion", "勘冴えて悔しいわ - Kan Saete Kuyashiiwa",
+     * "ミラーチューン - MIRROR TUNE"), extracts ONLY the primary non-Latin title for translation
+     * so the translated line never duplicates the original subtitle and causes awkward ellipsis.
+     */
+    internal fun extractPrimaryTitleForTranslation(rawTitle: String): String {
+        val trimmed = rawTitle.trim()
+        if (trimmed.isEmpty()) return trimmed
+        val match = latinSubtitleSepRegex.find(trimmed) ?: return trimmed
+        val left = trimmed.substring(0, match.range.first).trim()
+        val right = trimmed.substring(match.range.last + 1).trim()
+        if (left.isEmpty() || right.length < 2) return trimmed
+        val leftHasNonLatin = nonLatinLetterRegex.containsMatchIn(left)
+        val rightIsPureLatin = latinLetterRegex.containsMatchIn(right) && !nonLatinLetterRegex.containsMatchIn(right)
+        return if (leftHasNonLatin && rightIsPureLatin) left else trimmed
+    }
+
+    /**
+     * Post-cleans a cached or freshly translated title: if the original title had a Latin subtitle
+     * ("不法侵入 - Intrusion") and the translation still echoed " - Intrusion", strips the duplicate tail.
+     */
+    internal fun cleanTranslatedTitle(rawTitle: String, translated: String?): String? {
+        val t = translated?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val trimmedRaw = rawTitle.trim()
+        val match = latinSubtitleSepRegex.find(trimmedRaw)
+        if (match != null) {
+            val leftRaw = trimmedRaw.substring(0, match.range.first).trim()
+            val rightRaw = trimmedRaw.substring(match.range.last + 1).trim()
+            if (nonLatinLetterRegex.containsMatchIn(leftRaw) &&
+                latinLetterRegex.containsMatchIn(rightRaw) &&
+                !nonLatinLetterRegex.containsMatchIn(rightRaw)
+            ) {
+                val transMatch = latinSubtitleSepRegex.find(t)
+                if (transMatch != null) {
+                    val transLeft = t.substring(0, transMatch.range.first).trim()
+                    val transRight = t.substring(transMatch.range.last + 1).trim()
+                    if (transLeft.isNotBlank() &&
+                        (transRight.equals(rightRaw, ignoreCase = true) ||
+                            (latinLetterRegex.containsMatchIn(transRight) && !nonLatinLetterRegex.containsMatchIn(transRight)))
+                    ) {
+                        return transLeft.takeIf { !it.equals(trimmedRaw, ignoreCase = true) && !it.equals(leftRaw, ignoreCase = true) }
+                    }
+                }
+            }
+        }
+        return t.takeIf { !it.equals(trimmedRaw, ignoreCase = true) }
+    }
+
+    private fun shouldSkipForLanguagePolicy(context: Context, rawTitle: String, targetLang: String): Boolean {
+        if (alreadyInTargetLanguage(rawTitle, targetLang)) return true
+        if (!CustomSettings.isTitleTranslateEnglishEnabled(context) && isPureLatinTitle(rawTitle)) {
+            return true
+        }
+        return false
+    }
+
     /** 이미 대상 언어인지 간단 휴리스틱으로 판별 (예: 한국어 대상일 때 한글 위주 제목은 스킵) */
     private fun alreadyInTargetLanguage(title: String, targetLang: String): Boolean {
         val trimmed = title.trim()
@@ -261,10 +332,11 @@ object CustomTitleTranslator {
     fun getBestCached(context: Context, song: Song, targetLang: String): String? {
         ensureLoaded(context)
         manualCache[song.id]?.takeIf { it.isNotBlank() }?.let { return it }
+        if (shouldSkipForLanguagePolicy(context, song.title, targetLang)) return null
         val playerKey = buildPlayerKey(context, song, targetLang)
-        memoryCache[playerKey]?.let { return decodeCached(it) }
-        memoryCache[baseKey(song, targetLang)]?.let { return decodeCached(it) }
-        memoryCache[legacyGoogleKey(song, targetLang)]?.let { return decodeCached(it) }
+        memoryCache[playerKey]?.let { return cleanTranslatedTitle(song.title, decodeCached(it)) }
+        memoryCache[baseKey(song, targetLang)]?.let { return cleanTranslatedTitle(song.title, decodeCached(it)) }
+        memoryCache[legacyGoogleKey(song, targetLang)]?.let { return cleanTranslatedTitle(song.title, decodeCached(it)) }
         return null
     }
 
@@ -281,7 +353,7 @@ object CustomTitleTranslator {
         if (rawTitle.isBlank()) return true
         ensureLoaded(context)
         if (manualCache.containsKey(song.id)) return true
-        if (alreadyInTargetLanguage(rawTitle, targetLang)) return true
+        if (shouldSkipForLanguagePolicy(context, rawTitle, targetLang)) return true
         return hasPlayerCacheEntry(context, song, targetLang)
     }
 
@@ -352,6 +424,7 @@ object CustomTitleTranslator {
         temperature: Double = 0.2,
     ): Pair<String?, Boolean> {
         val rawTitle = song.title.trim()
+        val queryTitle = extractPrimaryTitleForTranslation(rawTitle)
         var translated: String? = null
         var anySucceeded = false
         val aiEnabled = CustomTranslationManager.isAiTranslationEnabled(context)
@@ -363,11 +436,11 @@ object CustomTitleTranslator {
                     val langName = targetLanguageName(targetLang)
                     val systemPrompt = """You translate song titles naturally into $langName.
 Rules:
-- Output ONLY the translated song title on a single line. No quotes, no explanations, no numbering, no parentheses unless part of the title.
+- Output ONLY the translated song title on a single line. No quotes, no explanations, no numbering, no duplicate English/Romanized subtitles.
 - Keep natural music-title nuance and poetic meaning.
 - If the title is already in $langName or is a pure proper noun with no meaningful translation, return the original title as-is."""
                     val userInput = buildString {
-                        append("Title: ").append(rawTitle)
+                        append("Title: ").append(queryTitle)
                         if (song.artistText.isNotBlank()) {
                             append("\nArtist: ").append(song.artistText)
                         }
@@ -397,7 +470,7 @@ Rules:
         if (translated.isNullOrBlank()) {
             if (useFreshGoogle) {
                 translated = runCatching {
-                    translateGoogleFresh(http, listOf(rawTitle), targetLang).firstOrNull()?.trim()
+                    translateGoogleFresh(http, listOf(queryTitle), targetLang).firstOrNull()?.trim()
                 }.onSuccess {
                     anySucceeded = true
                 }.onFailure { e ->
@@ -412,7 +485,7 @@ Rules:
                     translated = decodeCached(existingCommon)
                 } else {
                     translated = runCatching {
-                        val res = translator.translate(listOf(rawTitle), targetLang)
+                        val res = translator.translate(listOf(queryTitle), targetLang)
                         if (!res.sameLanguage) {
                             res.translations.firstOrNull()?.trim()
                         } else {
@@ -428,9 +501,7 @@ Rules:
             }
         }
 
-        val cleaned = translated?.trim()?.takeIf {
-            it.isNotBlank() && !it.equals(rawTitle, ignoreCase = true)
-        }
+        val cleaned = cleanTranslatedTitle(rawTitle, translated)
         return cleaned to anySucceeded
     }
 
@@ -446,17 +517,17 @@ Rules:
 
         val rawTitle = song.title.trim()
         if (rawTitle.isBlank()) return@withContext null
-        if (alreadyInTargetLanguage(rawTitle, targetLang)) return@withContext null
+        if (shouldSkipForLanguagePolicy(context, rawTitle, targetLang)) return@withContext null
 
         val playerKey = buildPlayerKey(context, song, targetLang)
         val commonKey = baseKey(song, targetLang)
         memoryCache[playerKey]?.let { cached ->
-            return@withContext decodeCached(cached)
+            return@withContext cleanTranslatedTitle(rawTitle, decodeCached(cached))
         }
         val aiEnabled = CustomTranslationManager.isAiTranslationEnabled(context)
         if (!aiEnabled) {
             memoryCache[commonKey]?.let { cached ->
-                return@withContext decodeCached(cached)
+                return@withContext cleanTranslatedTitle(rawTitle, decodeCached(cached))
             }
         }
 
@@ -566,7 +637,8 @@ Rules:
 - If a title is already in $langName or is a pure proper noun with no meaningful translation, return the original title as-is."""
         val inputObj = JSONObject()
         songs.forEachIndexed { idx, s ->
-            val label = if (s.artistText.isNotBlank()) "${s.title.trim()} (${s.artistText.trim()})" else s.title.trim()
+            val primaryTitle = extractPrimaryTitleForTranslation(s.title)
+            val label = if (s.artistText.isNotBlank()) "$primaryTitle (${s.artistText.trim()})" else primaryTitle
             inputObj.put(idx.toString(), label)
         }
         return runCatching {
@@ -590,7 +662,7 @@ Rules:
                     .trim()
                     .trim('"', '\'', '「', '」', '『', '』')
                     .trim()
-                out[idx] = tr.takeIf { it.isNotBlank() && !it.equals(rawTitle, ignoreCase = true) }
+                out[idx] = cleanTranslatedTitle(rawTitle, tr)
             }
             out
         }.onFailure { e ->
@@ -635,22 +707,28 @@ Rules:
                 persistAutoToDisk(appCtx)
                 cacheVersion.value += 1
             } else {
-                val uniqueTitles = chunk.map { it.title.trim() }.distinct()
+                val primaryByRaw = chunk.associate { s ->
+                    val raw = s.title.trim()
+                    raw to extractPrimaryTitleForTranslation(raw)
+                }
+                val uniqueQueries = primaryByRaw.values.distinct()
                 val googleResult = runCatching {
-                    translator.translate(uniqueTitles, targetLang)
+                    translator.translate(uniqueQueries, targetLang)
                 }.onFailure { e ->
                     if (e is CancellationException) throw e
                     Log.w(TAG, "Batch preprocess Google title translation failed: $e")
                 }.getOrNull()
 
                 if (googleResult != null) {
-                    val map = HashMap<String, String?>(uniqueTitles.size)
-                    uniqueTitles.forEachIndexed { i, orig ->
+                    val map = HashMap<String, String?>(uniqueQueries.size)
+                    uniqueQueries.forEachIndexed { i, q ->
                         val tr = if (googleResult.sameLanguage) null else googleResult.translations.getOrNull(i)?.trim()
-                        map[orig] = tr?.takeIf { it.isNotBlank() && !it.equals(orig, ignoreCase = true) }
+                        map[q] = tr
                     }
                     chunk.forEach { s ->
-                        val cleaned = map[s.title.trim()]
+                        val raw = s.title.trim()
+                        val q = primaryByRaw[raw] ?: raw
+                        val cleaned = cleanTranslatedTitle(raw, map[q])
                         val stored = cleaned ?: SAME_LANG_SENTINEL
                         memoryCache[buildPlayerKey(appCtx, s, targetLang)] = stored
                         memoryCache[baseKey(s, targetLang)] = stored
@@ -683,7 +761,7 @@ Rules:
                 val raw = s.title.trim()
                 raw.isNotBlank() &&
                     getManualTranslation(appCtx, s.id) == null &&
-                    !alreadyInTargetLanguage(raw, targetLang)
+                    !shouldSkipForLanguagePolicy(appCtx, raw, targetLang)
             }
         if (targets.isEmpty()) {
             showToast(appCtx, "다시 번역할 외국어 곡 제목이 없습니다.")
@@ -711,22 +789,27 @@ Rules:
                     persistAutoToDisk(appCtx)
                     cacheVersion.value += 1
                 } else {
-                    val uniqueTitles = chunk.map { it.title.trim() }.distinct()
+                    val primaryByRaw = chunk.associate { s ->
+                        val raw = s.title.trim()
+                        raw to extractPrimaryTitleForTranslation(raw)
+                    }
+                    val uniqueQueries = primaryByRaw.values.distinct()
                     val googleLines = runCatching {
-                        translateGoogleFresh(http, uniqueTitles, targetLang)
+                        translateGoogleFresh(http, uniqueQueries, targetLang)
                     }.onFailure { e ->
                         if (e is CancellationException) throw e
                         Log.w(TAG, "Playlist Google retranslate chunk failed: $e")
                     }.getOrNull()
 
                     if (googleLines != null) {
-                        val map = HashMap<String, String?>(uniqueTitles.size)
-                        uniqueTitles.forEachIndexed { i, orig ->
-                            val tr = googleLines.getOrNull(i)?.trim()
-                            map[orig] = tr?.takeIf { it.isNotBlank() && !it.equals(orig, ignoreCase = true) }
+                        val map = HashMap<String, String?>(uniqueQueries.size)
+                        uniqueQueries.forEachIndexed { i, q ->
+                            map[q] = googleLines.getOrNull(i)?.trim()
                         }
                         chunk.forEach { s ->
-                            val cleaned = map[s.title.trim()]
+                            val raw = s.title.trim()
+                            val q = primaryByRaw[raw] ?: raw
+                            val cleaned = cleanTranslatedTitle(raw, map[q])
                             val stored = cleaned ?: SAME_LANG_SENTINEL
                             memoryCache[buildPlayerKey(appCtx, s, targetLang)] = stored
                             memoryCache[baseKey(s, targetLang)] = stored
@@ -787,7 +870,7 @@ Rules:
             }
             if (batch.isEmpty()) continue
 
-            val uniqueTitles = batch.map { it.rawTitle }.distinct()
+            val uniqueTitles = batch.map { extractPrimaryTitleForTranslation(it.rawTitle) }.distinct()
             val result = runCatching {
                 translator.translate(uniqueTitles, lang)
             }.onFailure { e ->
@@ -803,7 +886,8 @@ Rules:
                     titleToTranslated[orig] = cleaned
                 }
                 for (item in batch) {
-                    val cleaned = titleToTranslated[item.rawTitle]
+                    val primary = extractPrimaryTitleForTranslation(item.rawTitle)
+                    val cleaned = cleanTranslatedTitle(item.rawTitle, titleToTranslated[primary])
                     memoryCache[item.baseKey] = cleaned ?: SAME_LANG_SENTINEL
                 }
                 persistAutoToDisk(appContext)
@@ -842,15 +926,16 @@ Rules:
         val c = LocalContainer.current
         val settings = LocalAppSettings.current
         val targetLang = settings.lyrics.translateTo.ifBlank { defaultTranslateTarget() }
+        val translateEnglish = CustomSettings.rememberTitleTranslateEnglishEnabled()
         val configKey = CustomTranslationManager.rememberConfigKey()
 
-        var translated by remember(song.id, song.title, targetLang, configKey) {
+        var translated by remember(song.id, song.title, targetLang, translateEnglish, configKey) {
             mutableStateOf(getBestCached(context, song, targetLang))
         }
 
-        LaunchedEffect(song.id, song.title, targetLang, configKey) {
+        LaunchedEffect(song.id, song.title, targetLang, translateEnglish, configKey) {
             ensureLoaded(context)
-            if (hasPlayerCacheEntry(context, song, targetLang)) {
+            if (hasPlayerCacheEntry(context, song, targetLang) || shouldSkipForLanguagePolicy(context, song.title, targetLang)) {
                 translated = getBestCached(context, song, targetLang)
             } else {
                 translated = translateTitle(
@@ -880,18 +965,19 @@ Rules:
         val c = LocalContainer.current
         val settings = LocalAppSettings.current
         val targetLang = settings.lyrics.translateTo.ifBlank { defaultTranslateTarget() }
+        val translateEnglish = CustomSettings.rememberTitleTranslateEnglishEnabled()
         val rawTitle = song.title.trim()
 
-        var translated by remember(song.id, rawTitle, targetLang) {
+        var translated by remember(song.id, rawTitle, targetLang, translateEnglish) {
             mutableStateOf(getBestCached(context, song, targetLang))
         }
 
-        LaunchedEffect(song.id, rawTitle, targetLang) {
+        LaunchedEffect(song.id, rawTitle, targetLang, translateEnglish) {
             ensureLoaded(context)
             val cached = getBestCached(context, song, targetLang)
             if (cached != translated) translated = cached
             val hasManual = manualCache.containsKey(song.id)
-            if (!hasManual && !alreadyInTargetLanguage(rawTitle, targetLang) && !hasAnyCacheEntry(context, song, targetLang)) {
+            if (!hasManual && !shouldSkipForLanguagePolicy(context, rawTitle, targetLang) && !hasAnyCacheEntry(context, song, targetLang)) {
                 enqueueListTranslation(context, c.translator, song, rawTitle, targetLang)
             }
             cacheVersion.collect {

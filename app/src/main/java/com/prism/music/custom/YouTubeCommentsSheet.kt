@@ -239,12 +239,13 @@ fun YouTubeCommentsSheet(
         }
     }
 
+    PauseBackgroundEffectsWhileOpen()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = CustomLiquidGlass.glassSheetContainerColor(MaterialTheme.colorScheme.surface),
+        containerColor = CustomLiquidGlass.glassReadingSheetContainerColor(MaterialTheme.colorScheme.surface),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        scrimColor = Color.Black.copy(alpha = 0.58f),
+        scrimColor = CustomLiquidGlass.readingSheetScrimColor(),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = { CustomLiquidGlass.GlassDragHandle() },
     ) {
@@ -709,10 +710,14 @@ private fun CommentsHeader(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
-                if (!totalCount.isNullOrBlank()) {
+                val cleanedCount = totalCount
+                    ?.trim()
+                    ?.replace(Regex("^(댓글|Comments?)\\s*", RegexOption.IGNORE_CASE), "")
+                    ?.trim()
+                if (!cleanedCount.isNullOrBlank()) {
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = totalCount,
+                        text = cleanedCount,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

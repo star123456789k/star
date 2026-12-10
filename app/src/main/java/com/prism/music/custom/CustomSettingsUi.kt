@@ -53,9 +53,18 @@ object CustomSettingsUi {
         SwitchRow(
             title = "곡명 번역 표시",
             checked = enabled,
-            info = "플레이어에서 외국어 곡명 바로 아래에 번역된 곡명을 함께 표시합니다",
+            info = "플레이어와 목록에서 외국어 곡명 아래에 번역된 곡명을 함께 표시합니다",
             onChange = { CustomSettings.setTitleTranslationEnabled(context, it) }
         )
+        if (enabled) {
+            val translateEnglish = CustomSettings.rememberTitleTranslateEnglishEnabled()
+            SwitchRow(
+                title = "영어 곡명도 번역",
+                checked = translateEnglish,
+                info = "꺼두면 일본어·중국어 등 비라틴 곡명만 번역하고 영어 원제는 그대로 유지합니다",
+                onChange = { CustomSettings.setTitleTranslateEnglishEnabled(context, it) }
+            )
+        }
     }
 
     @Composable

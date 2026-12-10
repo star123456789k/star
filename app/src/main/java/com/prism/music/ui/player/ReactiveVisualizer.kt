@@ -915,7 +915,8 @@ internal fun rememberReactiveVisualizer(
         onDispose { lifecycle.removeObserver(observer) }
     }
 
-    val renderEligible = visible && lifecycleStarted
+    val overlayPaused by com.prism.music.custom.CustomMoodEffects.overlayPausedFlow.collectAsState()
+    val renderEligible = visible && lifecycleStarted && !overlayPaused
     val audioActive = renderEligible && isPlaying
     val state = remember { ReactiveVisualizerState() }
     state.bassStarSpeedMultiplier = bassStarSpeedMultiplier
@@ -1038,7 +1039,8 @@ internal fun rememberReactiveVocalState(
         onDispose { lifecycle.removeObserver(observer) }
     }
 
-    val running = active && isPlaying && lifecycleStarted
+    val overlayPaused by com.prism.music.custom.CustomMoodEffects.overlayPausedFlow.collectAsState()
+    val running = active && isPlaying && lifecycleStarted && !overlayPaused
     val state = remember { ReactiveVocalState() }
     val frame = remember { ReactiveAudioFrame(ReactiveAudioEngine.BAND_COUNT) }
 

@@ -168,6 +168,24 @@ object CustomMoodEffects {
     private val _moodCollectionsVersion = MutableStateFlow(0)
     val moodCollectionsVersion: StateFlow<Int> = _moodCollectionsVersion
 
+    private val overlayPauseCount = java.util.concurrent.atomic.AtomicInteger(0)
+    private val _overlayPausedFlow = MutableStateFlow(false)
+    /** 읽기용 모달 시트(AI 해석·댓글·옵션)가 화면을 덮은 동안 배경 이펙트·비주얼라이저 루프를 일시 정지합니다. */
+    val overlayPausedFlow: StateFlow<Boolean> = _overlayPausedFlow
+
+    fun pushOverlayPause() {
+        val count = overlayPauseCount.incrementAndGet()
+        if (count > 0) _overlayPausedFlow.value = true
+    }
+
+    fun popOverlayPause() {
+        val count = overlayPauseCount.decrementAndGet().coerceAtLeast(0)
+        if (count == 0) {
+            overlayPauseCount.set(0)
+            _overlayPausedFlow.value = false
+        }
+    }
+
     private val indexLock = Any()
     private val resolvedIndex = LinkedHashMap<String, MoodCollectionEntry>()
     @Volatile private var indexLoaded = false
@@ -1565,8 +1583,9 @@ fun MoodEffectOverlayLayer(
         }
     }
 
+    val overlayPaused by CustomMoodEffects.overlayPausedFlow.collectAsState()
     val hasEffect = activeTheme != null || resolvedAccentMode || anim.currentTheme != null || anim.prevTheme != null || anim.currentAccentActive || anim.prevAccentActive
-    val activeAnim = visible && lifecycleStarted && (isPlaying || canvasMounted) && hasEffect
+    val activeAnim = visible && lifecycleStarted && !overlayPaused && (isPlaying || canvasMounted) && hasEffect
     val view = LocalView.current
     DisposableEffect(activeAnim && isPlaying, view) {
         if (activeAnim && isPlaying && Build.VERSION.SDK_INT >= 35) {
@@ -1637,9 +1656,9 @@ fun MoodEffectOverlayLayer(
     if (!canvasMounted && !activeAnim) return
 
     val intensityMul = when (intensityLevel) {
-        0 -> 0.58f
-        2 -> 1.38f
-        else -> 1.0f
+        0 -> 0.50f
+        2 -> 1.18f
+        else -> 0.86f
     }
     val glassOptics = CustomLiquidGlass.visualizerOpticsStrength()
     val crystalBoost = CustomLiquidGlass.crystalVisualizerStrength()
@@ -1854,16 +1873,17 @@ fun GlobalAppMoodDriver(
         state.anim.currentAccentActive ||
         state.anim.prevAccentActive
 
+    val overlayPaused by CustomMoodEffects.overlayPausedFlow.collectAsState()
     val offHard = !enabled || !globalEnabled || perfPaused || song == null
-    val activeAnim = !offHard && !hidden && lifecycleStarted && (isPlaying || state.mounted) && hasEffect
+    val activeAnim = !offHard && !hidden && !overlayPaused && lifecycleStarted && (isPlaying || state.mounted) && hasEffect
 
-    LaunchedEffect(offHard, hidden, lifecycleStarted, activeAnim, isPlaying, activeTheme, noLyricsAccent) {
+    LaunchedEffect(offHard, hidden, overlayPaused, lifecycleStarted, activeAnim, isPlaying, activeTheme, noLyricsAccent) {
         if (offHard) {
             state.anim.presence = 0f
             state.mounted = false
             return@LaunchedEffect
         }
-        if (hidden || !lifecycleStarted || !activeAnim) {
+        if (hidden || overlayPaused || !lifecycleStarted || !activeAnim) {
             return@LaunchedEffect
         }
         if (!state.mounted) state.mounted = true
@@ -1979,5 +1999,17 @@ fun GlobalAppMoodBackdrop(
             val nv = vis * pT
             drawAccentAmbientEffect(state.particles, renderCache, t, nv, 0f, 0.14f, 0.10f, accentA, accentB, accentC)
         }
+    }
+}
+
+/**
+ * AI 가사 해석·댓글·옵션 시트 등 화면을 덮는 모달이 열려 있는 동안
+ * 뒤쪽의 분위기 이펙트 및 오디오 비주얼라이저 렌더링 루프를 자동 일시정지합니다.
+ */
+@Composable
+fun PauseBackgroundEffectsWhileOpen() {
+    DisposableEffect(Unit) {
+        CustomMoodEffects.pushOverlayPause()
+        onDispose { CustomMoodEffects.popOverlayPause() }
     }
 }

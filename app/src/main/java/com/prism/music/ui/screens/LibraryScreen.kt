@@ -542,19 +542,75 @@ fun LibraryScreen(bottomPadding: Dp) {
     val hasUploads by c.uploads.has.collectAsState()
     LaunchedEffect(settings.isLoggedIn, settings.dataSyncId) { c.uploads.check() }
 
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var headerMenuOpen by remember { mutableStateOf(false) }
+    val currentTab = LibTab.entries[pager.currentPage]
+    val canRearrangeNow = currentTab == LibTab.PLAYLISTS &&
+        LibraryViews.mayRearrange(myPlaylists.size, onlyHidden, onlyFolders, onlyDownloadedLists) && !onlyMoods
+
     Column(Modifier.fillMaxSize()) {
         com.prism.music.ui.components.ScreenHeader(tr(R.string.library)) {
             if (settings.isLoggedIn) {
                 if (sync == SyncState.SYNCING) Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { com.prism.music.ui.components.PrismSpinner(Modifier.size(22.dp), stroke = 2.dp) }
                 else com.prism.music.ui.components.RoundAction(PrismIcons.Sync, tr(R.string.sync_with_youtube_music)) { scope.launch { c.library.sync() } }
             }
-            // Pick and order the Playlists tab's tiles (it was a tile of its own at the end of them until 1.7.5).
-            com.prism.music.ui.components.RoundAction(PrismIcons.Edit, tr(R.string.edit_tiles)) { editingTiles = true }
+            if (currentTab == LibTab.PLAYLISTS || currentTab == LibTab.SONGS || currentTab == LibTab.ALBUMS || currentTab == LibTab.ARTISTS) {
+                com.prism.music.ui.components.RoundAction(
+                    if (searchOpen) PrismIcons.Close else PrismIcons.Search,
+                    tr(R.string.search),
+                ) {
+                    searchOpen = !searchOpen
+                    if (!searchOpen) {
+                        playlistQuery = ""
+                        songQuery = ""
+                        albumQuery = ""
+                        artistQuery = ""
+                    }
+                }
+            }
             // This tab's own view (1.7.6); the others keep theirs.
             if (viewTab != null) com.prism.music.ui.components.RoundAction(
                 if (asList) PrismIcons.Customize else PrismIcons.Queue,
                 if (asList) tr(R.string.show_as_grid) else tr(R.string.show_as_list),
             ) { c.settings.setLibraryTabView(viewTab.name, if (asList) com.prism.music.data.prefs.LibraryView.GRID else com.prism.music.data.prefs.LibraryView.LIST) }
+            Box {
+                com.prism.music.ui.components.RoundAction(PrismIcons.More, tr(R.string.more)) {
+                    headerMenuOpen = true
+                }
+                androidx.compose.material3.DropdownMenu(
+                    expanded = headerMenuOpen,
+                    onDismissRequest = { headerMenuOpen = false },
+                ) {
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(tr(R.string.edit_tiles)) },
+                        leadingIcon = { Icon(PrismIcons.Edit, null, Modifier.size(18.dp)) },
+                        onClick = { headerMenuOpen = false; editingTiles = true },
+                    )
+                    if (currentTab == LibTab.PLAYLISTS) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(tr(R.string.new_folder)) },
+                            leadingIcon = { Icon(PrismIcons.Folder, null, Modifier.size(18.dp)) },
+                            onClick = { headerMenuOpen = false; newFolder = true },
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(tr(R.string.open_a_link)) },
+                            leadingIcon = { Icon(PrismIcons.Link, null, Modifier.size(18.dp)) },
+                            onClick = { headerMenuOpen = false; openingLink = true },
+                        )
+                        if (canRearrangeNow) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(if (rearranging) tr(R.string.done) else tr(R.string.rearrange)) },
+                                leadingIcon = { Icon(if (rearranging) PrismIcons.Check else PrismIcons.SwapVertical, null, Modifier.size(18.dp)) },
+                                onClick = {
+                                    headerMenuOpen = false
+                                    if (!rearranging) saveOrder(sortedPlaylists)
+                                    rearranging = !rearranging
+                                },
+                            )
+                        }
+                    }
+                }
+            }
             if (com.prism.music.data.prefs.NavTab.SETTINGS !in settings.navTabs) com.prism.music.ui.components.RoundAction(PrismIcons.SettingsFilled, tr(R.string.settings)) { nav.go(Routes.SETTINGS) }
         }
         PagerChips(tabs.map { it.label }, pager)
@@ -617,9 +673,9 @@ fun LibraryScreen(bottomPadding: Dp) {
             val playingVideo = playingId?.let { c.queue.counterparts[it] }
             val playingAt = remember(shownSongs, playingId, playingVideo) { com.prism.music.ui.components.LocatePlaying.indexIn(shownSongs, playingId, playingVideo) }
             val playingRowId = com.prism.music.ui.components.LocatePlaying.rowId(shownSongs, playingAt, playingId)
-            /** The search at the top of a tab; once typed in, it stays whatever's left of the list. */
+            /** The search at the top of a tab; toggled from the header search button (or stays open while typed). */
             fun androidx.compose.foundation.lazy.grid.LazyGridScope.findField(query: String, hint: String, count: Int, onChange: (String) -> Unit) {
-                if (query.isEmpty() && count < LIBRARY_SEARCH_FROM) return
+                if (!searchOpen && query.isEmpty()) return
                 item(key = "find", span = { GridItemSpan(maxLineSpan) }) {
                     com.prism.music.ui.components.SearchField(query, hint, onChange, Modifier.padding(horizontal = if (asList) 16.dp else 4.dp, vertical = 4.dp))
                 }
@@ -795,18 +851,11 @@ fun LibraryScreen(bottomPadding: Dp) {
                                 c.library.setPlaylistSort(it.name)
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(start = 8.dp, top = 4.dp, bottom = 4.dp)) {
-                                // A playlist from a link (H7), without YouTube's share menu.
-                                if (!rearranging) com.prism.music.ui.components.PrismChip(false, { openingLink = true }, tr(R.string.open_a_link), icon = PrismIcons.Link)
-                                // A folder with nothing in it yet: until now one could only be made while moving a playlist.
-                                if (!rearranging) com.prism.music.ui.components.PrismChip(false, { newFolder = true }, tr(R.string.new_folder), icon = PrismIcons.Folder)
-                                if (LibraryViews.mayRearrange(myPlaylists.size, onlyHidden, onlyFolders, onlyDownloadedLists) && !onlyMoods) com.prism.music.ui.components.PrismChip(
-                                    rearranging,
-                                    {
-                                        if (!rearranging) saveOrder(sortedPlaylists)
-                                        rearranging = !rearranging
-                                    },
-                                    if (rearranging) tr(R.string.done) else tr(R.string.rearrange),
-                                    icon = if (rearranging) PrismIcons.Check else PrismIcons.SwapVertical,
+                                if (rearranging) com.prism.music.ui.components.PrismChip(
+                                    true,
+                                    { rearranging = false },
+                                    tr(R.string.done),
+                                    icon = PrismIcons.Check,
                                 )
                                 if (!rearranging && moodSummaries.isNotEmpty()) com.prism.music.ui.components.PrismChip(
                                     onlyMoods,

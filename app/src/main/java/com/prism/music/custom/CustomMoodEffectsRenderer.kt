@@ -87,6 +87,20 @@ internal fun lerpRgb(rgbA: Int, rgbB: Int, t: Float): Int {
     return (r shl 16) or (g shl 8) or b
 }
 
+/**
+ * 중앙 가사·재생 컨트롤 영역의 시각적 충돌을 줄이기 위한 부드러운 가독성 감쇠 계수(0.26..1.0).
+ * 화면 가장자리는 선명하게 살리고, 중앙 텍스트·버튼 영역에서는 자연스럽게 배경으로 물러나게 합니다.
+ */
+internal fun centralReadabilityAttenuation(xNorm: Float, yNorm: Float): Float {
+    val dx = (xNorm - 0.50f) / 0.42f
+    val dy = (yNorm - 0.60f) / 0.34f
+    val dist2 = dx * dx + dy * dy
+    if (dist2 >= 1.45f) return 1.0f
+    val t = ((dist2 - 0.18f) / (1.45f - 0.18f)).coerceIn(0f, 1f)
+    val smooth = t * t * (3f - 2f * t)
+    return 0.26f + 0.74f * smooth
+}
+
 private fun shaderKey(tag: Long, w: Int, h: Int, b0: Int, b1: Int = 0, extra: Int = 0): Long {
     var k = tag * -7046029254386353131L
     k = (k xor w.toLong()) * -7046029254386353131L
@@ -1334,29 +1348,38 @@ internal fun DrawScope.drawMoodAmbientTheme(
         }
 
         MoodEffectTheme.NEON_CITY -> {
-            cache.drawRadial2(nc, 116L, w, h, 0f, h * 0.34f, w * 0.72f, 0x06B6D4, (0.20f * capped).coerceAtMost(0.26f), slot = 0)
-            cache.drawRadial2(nc, 117L, w, h, w, h * 0.64f, w * 0.72f, 0xEC4899, (0.20f * capped).coerceAtMost(0.26f), slot = 1)
-            val neonLineA = (0.14f * capped).coerceAtMost(0.20f) * 0.70f
-            strokeP.strokeWidth = 2.0f * d
+            cache.drawRadial2(nc, 116L, w, h, 0f, h * 0.30f, w * 0.74f, 0x06B6D4, (0.17f * capped).coerceAtMost(0.23f), slot = 0)
+            cache.drawRadial2(nc, 117L, w, h, w, h * 0.68f, w * 0.74f, 0xEC4899, (0.17f * capped).coerceAtMost(0.23f), slot = 1)
+            // 가장자리 위주로 은은하게 흐르는 네온 반사빛 (중앙 가사·컨트롤 영역에서는 자동 감쇠)
+            val baseLineA = (0.095f * capped).coerceAtMost(0.14f)
             for (i in 0 until 6) {
-                val lx = ((i * 0.16f + t * 0.03f) % 1f) * w
-                strokeP.color = argb(if (i % 2 == 0) 0x22D3EE else 0xF472B6, neonLineA)
-                nc.drawLine(lx, h * 0.14f, lx, h * 0.69f, strokeP)
+                val xNorm = (i * 0.173f + t * 0.022f) % 1f
+                val lx = xNorm * w
+                val safe = centralReadabilityAttenuation(xNorm, 0.46f)
+                val lineA = (baseLineA * safe).coerceIn(0f, 0.14f)
+                if (lineA > 0.008f) {
+                    val col = if (i % 2 == 0) 0x22D3EE else 0xF472B6
+                    drawNativeTaperedStreak(nc, lx, h * 0.10f, lx, h * 0.62f, col, lineA, 2.2f * d, strokeP)
+                }
             }
-            strokeP.strokeWidth = 1.0f * d
+            // 선명한 외곽선(stroke) 없는 부드러운 라디얼 보케 오브
             for (i in 0 until 14) {
-                val bx = ((i * 0.618f + t * 0.018f) % 1f) * w
-                val by = (0.58f + ((i * 0.382f) % 0.36f)) * h
-                val r = (7f + (i % 4) * 5.5f) * d
+                val xNorm = (i * 0.618f + t * 0.015f) % 1f
+                val yNorm = 0.54f + ((i * 0.382f) % 0.40f)
+                val bx = xNorm * w
+                val by = yNorm * h
+                val r = (14f + (i % 4) * 9.5f) * d
                 val col = when (i % 3) {
-                    0 -> 0x22D3EE
+                    0 -> 0x38BDF8
                     1 -> 0xF472B6
                     else -> 0xFBBF24
                 }
-                fillP.color = argb(col, (0.12f * capped).coerceIn(0f, 0.20f))
-                nc.drawCircle(bx, by, r, fillP)
-                strokeP.color = argb(col, (0.20f * capped).coerceIn(0f, 0.26f))
-                nc.drawCircle(bx, by, r, strokeP)
+                val safe = centralReadabilityAttenuation(xNorm, yNorm)
+                val pulse = 0.78f + 0.22f * sin(t * 1.15f + i * 1.3f)
+                val ba = (0.115f * pulse * safe * capped).coerceIn(0f, 0.16f)
+                if (ba > 0.008f) {
+                    drawNativeSoftOrb(nc, bx, by, r, col, ba, fillP)
+                }
             }
         }
 
@@ -1897,25 +1920,23 @@ internal fun DrawScope.drawMoodAmbientTheme(
                 path.close()
                 nc.drawPath(path, fillP)
             }
-            // 3) 35mm 빈티지 웜 카페 보케 오브 (크림 · 텅스텐 골드 · 캐러멜 · 로스트 앰버)
-            strokeP.strokeWidth = 0.85f * d
+            // 3) 35mm 빈티지 웜 카페 보케 오브 (외곽선 제거 + 중앙 텍스트 영역 부드러운 감쇠)
             for (k in 0 until 7) {
-                val bx = w * (0.10f + ((k * 0.29f + 0.07f) % 0.82f)) + sin(t * 0.28f + k * 1.4f) * 14f * d
-                val by = h * (0.14f + ((k * 0.37f + 0.05f) % 0.72f)) + cos(t * 0.23f + k * 1.1f) * 12f * d
-                val br = (20f + (k % 3) * 14f) * d * (1f + midHigh * 0.08f)
+                val xNorm = 0.10f + ((k * 0.29f + 0.07f) % 0.82f)
+                val yNorm = 0.14f + ((k * 0.37f + 0.05f) % 0.72f)
+                val bx = w * xNorm + sin(t * 0.28f + k * 1.4f) * 14f * d
+                val by = h * yNorm + cos(t * 0.23f + k * 1.1f) * 12f * d
+                val br = (22f + (k % 3) * 14f) * d * (1f + midHigh * 0.08f)
                 val col = when (k % 4) {
                     0 -> 0xFDE68A
                     1 -> 0xFBBF24
                     2 -> 0xFB923C
                     else -> 0xD97706
                 }
+                val safe = centralReadabilityAttenuation(xNorm, yNorm)
                 val pulse = 0.75f + 0.25f * sin(t * 0.72f + k * 1.3f)
-                val ba = (0.095f * pulse * capped).coerceIn(0f, 0.16f)
+                val ba = (0.095f * pulse * safe * capped).coerceIn(0f, 0.15f)
                 drawNativeSoftOrb(nc, bx, by, br, col, ba, fillP)
-                if (k % 2 == 0) {
-                    strokeP.color = argb(0xFEF3C7, (ba * 0.68f).coerceAtMost(0.11f))
-                    nc.drawCircle(bx, by, br * 0.88f, strokeP)
-                }
             }
             // 4) 따뜻한 빛 속을 천천히 유영하는 골든 더스트 모트 & 미세 렌즈 글린트
             val opticsLift = 1f + glassOptics * 0.18f

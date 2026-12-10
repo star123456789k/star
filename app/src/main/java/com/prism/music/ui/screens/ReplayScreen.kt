@@ -1284,12 +1284,36 @@ private fun MilestoneRow(m: ShownMilestone) {
     val ui = com.prism.music.ui.theme.LocalUi.current
     val scheme = MaterialTheme.colorScheme
     val date = remember(m.milestone.at) { formatAt(m.milestone.at, com.prism.music.localDates("yMMMd")) }
+    val (badgeIcon, badgeTint) = when (m.milestone.kind) {
+        com.prism.music.data.MilestoneKind.STREAK -> PrismIcons.FlameFilled to Color(0xFFFF8A3D)
+        com.prism.music.data.MilestoneKind.HOURS -> PrismIcons.Timer to scheme.primary
+        com.prism.music.data.MilestoneKind.SONGS -> PrismIcons.Song to scheme.secondary
+        com.prism.music.data.MilestoneKind.SONG_PLAYS -> PrismIcons.Play to scheme.primary
+        com.prism.music.data.MilestoneKind.TOP_ARTIST -> PrismIcons.Person to scheme.tertiary
+    }
     Row(
         // Read as one line by TalkBack.
         Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(horizontal = 16.dp, vertical = ui.gap(6.dp)).testTag(ReplayTags.MILESTONE),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Artwork(m.thumbnail, Modifier.size(48.dp), ui.smallArt, size = 226, placeholderIcon = PrismIcons.Star)
+        if (!m.thumbnail.isNullOrBlank()) {
+            Artwork(m.thumbnail, Modifier.size(48.dp), ui.smallArt, size = 226, placeholderIcon = badgeIcon)
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(ui.smallArt)
+                    .background(badgeTint.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = badgeIcon,
+                    contentDescription = null,
+                    tint = badgeTint,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(m.text, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)

@@ -1355,8 +1355,8 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                     .testTag("videoChips"),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                if (!videoBehind) VideoChip(PrismIcons.AspectRatio, if (videoFill) tr(R.string.fit_video) else tr(R.string.fill)) { videoFill = !videoFill }
-                                if (!wide) VideoChip(PrismIcons.FillIn, if (videoBehind) tr(R.string.video_in_a_box) else tr(R.string.full_bleed_video)) {
+                                if (!videoBehind) VideoChip(if (videoFill) VideoFitArrowsIcon else VideoFillArrowsIcon, if (videoFill) tr(R.string.fit_video) else tr(R.string.fill)) { videoFill = !videoFill }
+                                if (!wide) VideoChip(if (videoBehind) VideoBoxFrameIcon else VideoBackdropIcon, if (videoBehind) tr(R.string.video_in_a_box) else tr(R.string.full_bleed_video)) {
                                     c.settings.setVideoFullBleed(!settings.videoFullBleed)
                                 }
                                 if (activity != null) VideoChip(PrismIcons.PictureInPicture, tr(R.string.picture_in_picture)) {
@@ -1944,6 +1944,101 @@ private fun VideoChip(icon: androidx.compose.ui.graphics.vector.ImageVector, des
         fallbackBg = Color.Black.copy(alpha = 0.45f),
         fallbackBorder = Color.White.copy(alpha = 0.16f),
     ) { Icon(icon, description, tint = Color.White, modifier = Modifier.size(20.dp)) }
+}
+
+/** MV 화면 채우기(확대) 아이콘: 바깥쪽으로 뻗는 대각선 화살표 */
+private val VideoFillArrowsIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder(
+        name = "VideoFillArrows",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        val stroke = androidx.compose.ui.graphics.SolidColor(Color.White)
+        addPath(
+            pathData = androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+                "M14 4 H20 V10 M20 4 L13.5 10.5 M10 20 H4 V14 M4 20 L10.5 13.5"
+            ).toNodes(),
+            stroke = stroke,
+            strokeLineWidth = 2f,
+            strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round,
+            strokeLineJoin = androidx.compose.ui.graphics.StrokeJoin.Round,
+        )
+    }.build()
+}
+
+/** MV 화면 맞춤(축소) 아이콘: 안쪽으로 모이는 대각선 화살표 */
+private val VideoFitArrowsIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder(
+        name = "VideoFitArrows",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        val stroke = androidx.compose.ui.graphics.SolidColor(Color.White)
+        addPath(
+            pathData = androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+                "M4 10 H10 V4 M10 10 L3.5 3.5 M20 14 H14 V20 M14 14 L20.5 20.5"
+            ).toNodes(),
+            stroke = stroke,
+            strokeLineWidth = 2f,
+            strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round,
+            strokeLineJoin = androidx.compose.ui.graphics.StrokeJoin.Round,
+        )
+    }.build()
+}
+
+/** MV 배경 전체 채우기(Full-bleed) 아이콘: 스마트폰 세로 프레임 전체 확장 */
+private val VideoBackdropIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder(
+        name = "VideoBackdrop",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        val stroke = androidx.compose.ui.graphics.SolidColor(Color.White)
+        addPath(
+            pathData = androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+                "M7 3 H17 A2 2 0 0 1 19 5 V19 A2 2 0 0 1 17 21 H7 A2 2 0 0 1 5 19 V5 A2 2 0 0 1 7 3 Z M12 7 V17 M9.5 9.5 L12 7 L14.5 9.5 M9.5 14.5 L12 17 L14.5 14.5"
+            ).toNodes(),
+            stroke = stroke,
+            strokeLineWidth = 1.9f,
+            strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round,
+            strokeLineJoin = androidx.compose.ui.graphics.StrokeJoin.Round,
+        )
+    }.build()
+}
+
+/** MV 카드 박스 모드로 복귀 아이콘: 스마트폰 상단 비디오 카드 실루엣 */
+private val VideoBoxFrameIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder(
+        name = "VideoBoxFrame",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        val stroke = androidx.compose.ui.graphics.SolidColor(Color.White)
+        val fill = androidx.compose.ui.graphics.SolidColor(Color.White)
+        addPath(
+            pathData = androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+                "M7 3 H17 A2 2 0 0 1 19 5 V19 A2 2 0 0 1 17 21 H7 A2 2 0 0 1 5 19 V5 A2 2 0 0 1 7 3 Z M8 17 H16"
+            ).toNodes(),
+            stroke = stroke,
+            strokeLineWidth = 1.9f,
+            strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round,
+            strokeLineJoin = androidx.compose.ui.graphics.StrokeJoin.Round,
+        )
+        addPath(
+            pathData = androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+                "M8.2 6.5 H15.8 A1 1 0 0 1 16.8 7.5 V12.5 A1 1 0 0 1 15.8 13.5 H8.2 A1 1 0 0 1 7.2 12.5 V7.5 A1 1 0 0 1 8.2 6.5 Z"
+            ).toNodes(),
+            fill = fill,
+        )
+    }.build()
 }
 
 /**

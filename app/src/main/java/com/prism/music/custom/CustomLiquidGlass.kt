@@ -803,6 +803,30 @@ object CustomLiquidGlass {
         return mixed.copy(alpha = alpha)
     }
 
+    /** AI 가사 해석·댓글 등 텍스트 가독성이 핵심인 읽기 전용 시트용 고불투명 유리 배경색 */
+    @Composable
+    fun glassReadingSheetContainerColor(fallback: Color = MaterialTheme.colorScheme.surfaceContainerLow): Color {
+        val dark = LocalIsDark.current
+        if (!isEnabled()) return fallback
+        val crystal = isCrystalTone()
+        val base = when {
+            crystal && dark -> Color(0xFF0B111C)
+            crystal -> Color(0xFFF6FAFF)
+            dark -> Color(0xFF11141B)
+            else -> Color(0xFFF8FAFD)
+        }
+        val tintMix = if (dark) 0.10f else 0.12f
+        val mixed = lerp(base, MaterialTheme.colorScheme.surfaceContainerHigh, tintMix)
+        return mixed.copy(alpha = if (dark) 0.965f else 0.975f)
+    }
+
+    /** 읽기 전용 모달 시트 뒤쪽 가사·비주얼라이저 비침을 차단하는 강화된 스크림 색상 */
+    @Composable
+    fun readingSheetScrimColor(): Color {
+        val dark = LocalIsDark.current
+        return Color.Black.copy(alpha = if (dark) 0.74f else 0.56f)
+    }
+
     /** 바텀 시트 상단 iOS 26 유리 드래그 핸들 */
     @Composable
     fun GlassDragHandle(modifier: Modifier = Modifier) {

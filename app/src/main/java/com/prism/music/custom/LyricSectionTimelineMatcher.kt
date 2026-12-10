@@ -181,6 +181,10 @@ object LyricSectionTimelineMatcher {
             var bestLineIdx = -1
             var bestScore = 0f
 
+            val aiStartMs = sec.startTimeSec
+                ?.takeIf { it >= 0 && it * 1000L <= totalDurationMs + 5_000L }
+                ?.let { (it * 1000L).coerceIn(0L, totalDurationMs) }
+
             for (query in queries) {
                 val qNorm = normalize(query)
                 if (qNorm.length < 2) continue
@@ -209,15 +213,24 @@ object LyricSectionTimelineMatcher {
 
                     if (score < 0.34f) continue
 
-                    // 반복 후렴(1절 후렴 vs 2절 후렴) 구분을 위해 이전 매칭 이후 순방향 우선 가중치 적용
+                    // 반복 후렴(1절 후렴 vs 2절 후렴) 구분을 위해 이전 매칭 이후 순방향 우선 + AI 타임스탬프 근접 보너스 적용
                     val lineFrac = i.toFloat() / max(1, lines.size - 1).toFloat()
                     val posBonus = (1f - abs(lineFrac - expectedFraction)).coerceIn(0f, 1f) * 0.08f
+                    val aiProximityBonus = if (aiStartMs != null) {
+                        val diffMs = abs(line.timeMs - aiStartMs)
+                        when {
+                            diffMs <= 8_000L -> 0.24f
+                            diffMs <= 18_000L -> 0.14f
+                            diffMs <= 30_000L -> 0.04f
+                            else -> -0.14f
+                        }
+                    } else 0f
                     val orderAdjustment = when {
                         i >= minPreferredLineIdx -> 0.12f
                         i == minPreferredLineIdx - 1 -> 0.0f
                         else -> -0.22f
                     }
-                    val totalScore = score + orderAdjustment + posBonus
+                    val totalScore = score + orderAdjustment + posBonus + aiProximityBonus
                     if (totalScore > bestScore) {
                         bestScore = totalScore
                         bestLineIdx = i
@@ -229,6 +242,15 @@ object LyricSectionTimelineMatcher {
                 rawMatches[sIdx] = bestLineIdx to lines[bestLineIdx].timeMs
                 if (bestLineIdx >= minPreferredLineIdx) {
                     minPreferredLineIdx = (bestLineIdx + 1).coerceAtMost(lines.lastIndex)
+                }
+            } else if (aiStartMs != null) {
+                // 텍스트 매칭이 약할 때 AI가 제시한 startTimeSec을 가장 가까운 실제 가사 라인에 스냅
+                val snappedIdx = snapToNearestLineIndex(lines, aiStartMs, minPreferredLineIdx, maxToleranceMs = 15_000L)
+                if (snappedIdx >= 0) {
+                    rawMatches[sIdx] = snappedIdx to lines[snappedIdx].timeMs
+                    if (snappedIdx >= minPreferredLineIdx) {
+                        minPreferredLineIdx = (snappedIdx + 1).coerceAtMost(lines.lastIndex)
+                    }
                 }
             }
         }
@@ -280,11 +302,26 @@ object LyricSectionTimelineMatcher {
                 .coerceIn(0L, totalDurationMs)
         }
 
-        // 연속 [startMs, endMs) 구간 생성
+        // 연속 [startMs, endMs) 구간 생성 (AI endTimeSec가 있으면 실제 가사 라인에 스냅하되 다음 구간 시작을 초과하지 않도록 클램프)
         return List(sections.size) { i ->
             val start = startTimes[i].coerceIn(0L, totalDurationMs)
-            val nextStart = if (i + 1 < sections.size) startTimes[i + 1] else totalDurationMs
-            val end = max(start, nextStart.coerceIn(0L, totalDurationMs))
+            val nextStart = if (i + 1 < sections.size) startTimes[i + 1].coerceIn(start, totalDurationMs) else totalDurationMs
+            val aiEndMs = sections[i].endTimeSec
+                ?.takeIf { it > 0 && it * 1000L > start }
+                ?.let { rawSec ->
+                    val rawMs = (rawSec * 1000L).coerceIn(start, nextStart)
+                    val snappedIdx = snapToNearestLineIndex(lines, rawMs, minIdx = 0, maxToleranceMs = 10_000L)
+                    if (snappedIdx >= 0) {
+                        val snapped = lines[snappedIdx]
+                        val snappedEnd = if (snapped.endMs > snapped.timeMs) snapped.endMs else snapped.timeMs
+                        snappedEnd.coerceIn(start, nextStart)
+                    } else rawMs
+                }
+            val end = if (aiEndMs != null && aiEndMs > start + 2_000L) {
+                aiEndMs
+            } else {
+                max(start, nextStart)
+            }
             MatchedSectionTimeline(
                 sectionIndex = i,
                 startMs = start,
@@ -293,6 +330,26 @@ object LyricSectionTimelineMatcher {
                 matchedLineIndex = matchedLineIndices[i],
             )
         }
+    }
+
+    private fun snapToNearestLineIndex(
+        lines: List<IndexedLine>,
+        targetMs: Long,
+        minIdx: Int,
+        maxToleranceMs: Long,
+    ): Int {
+        var bestIdx = -1
+        var bestDiff = Long.MAX_VALUE
+        for (i in lines.indices) {
+            val diff = abs(lines[i].timeMs - targetMs)
+            val penalty = if (i < minIdx) 4_000L else 0L
+            val weighted = diff + penalty
+            if (diff <= maxToleranceMs && weighted < bestDiff) {
+                bestDiff = weighted
+                bestIdx = i
+            }
+        }
+        return bestIdx
     }
 
     private fun matchEmotionArc(

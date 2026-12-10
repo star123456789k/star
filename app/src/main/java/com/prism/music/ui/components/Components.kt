@@ -328,23 +328,15 @@ fun SongRowLayout(
         Spacer(Modifier.width(14.dp))
         val dark = com.prism.music.ui.theme.LocalIsDark.current
         val hasTranslation = !translatedTitle.isNullOrBlank()
-        val rightLabel = when {
-            !rightOverride.isNullOrBlank() -> rightOverride
-            hasTranslation -> listOfNotNull(
-                song.artistText.takeIf { it.isNotBlank() },
-                trailingInfo,
-            ).joinToString(" · ")
-            else -> listOfNotNull(
-                song.artistText.takeIf { it.isNotBlank() },
-                trailingInfo ?: song.album?.title?.takeIf { showAlbum },
-            ).joinToString(" · ")
+        val hasRightOverride = !rightOverride.isNullOrBlank()
+        val playingAccent = pageMark ?: scheme.primary
+        val titleStyle = if (playing) {
+            MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
+        } else {
+            MaterialTheme.typography.bodyLarge
         }
-        val titleStyle = when {
-            !playing -> MaterialTheme.typography.bodyLarge
-            pageMark != null -> MaterialTheme.typography.bodyLarge.copy(color = pageMark, fontWeight = FontWeight.Medium)
-            else -> MaterialTheme.typography.bodyLarge.copy(brush = com.prism.music.ui.theme.PrismTokens.spectrum(dark), fontWeight = FontWeight.Medium)
-        }
-        val titleColor = if (playing && pageMark != null) pageMark else scheme.onSurface
+        val titleColor = if (playing) playingAccent else scheme.onSurface
+        val listTransSize = (12.5f * titleTransScale.coerceIn(0.75f, 1.35f)).sp
         Column(Modifier.weight(1f)) {
             Text(
                 song.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -352,7 +344,26 @@ fun SongRowLayout(
                 color = titleColor,
             )
             val hasBadges = song.explicit || liked || videoSaved
-            if (hasTranslation || hasBadges || rightLabel.isNotBlank()) {
+            if (hasRightOverride) {
+                // 홈 빠른 선곡 · 아티스트 인기곡: 번역 제목이 있더라도 아티스트명과 재생수를 모두 온전히 표시
+                if (hasTranslation) {
+                    Text(
+                        translatedTitle!!,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = listTransSize,
+                            lineHeight = listTransSize * 1.22f,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = scheme.onSurface.copy(alpha = 0.78f),
+                        modifier = Modifier.padding(top = 1.dp),
+                    )
+                }
+                val artistLabel = listOfNotNull(
+                    song.artistText.takeIf { it.isNotBlank() },
+                    trailingInfo,
+                ).joinToString(" · ")
                 Row(
                     Modifier.fillMaxWidth().padding(top = 1.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -361,34 +372,85 @@ fun SongRowLayout(
                     if (song.explicit) Icon(PrismIcons.Explicit, tr(R.string.explicit), mark, tint = scheme.ink3)
                     if (liked) Icon(PrismIcons.HeartFilled, tr(R.string.liked), mark, tint = scheme.ink3)
                     if (videoSaved) Icon(PrismIcons.Video, tr(R.string.video_saved), mark, tint = scheme.ink3)
-                    if (hasTranslation) {
-                        val listTransSize = (12.5f * titleTransScale.coerceIn(0.75f, 1.35f)).sp
+                    if (artistLabel.isNotBlank()) {
                         Text(
-                            translatedTitle!!,
+                            artistLabel,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = listTransSize,
-                                lineHeight = listTransSize * 1.25f,
-                                fontWeight = FontWeight.Medium,
-                            ),
-                            color = scheme.onSurface.copy(alpha = 0.78f),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
+                        Spacer(Modifier.width(8.dp))
                     } else {
                         Spacer(Modifier.weight(1f))
                     }
-                    if (rightLabel.isNotBlank()) {
-                        if (hasTranslation) Spacer(Modifier.width(8.dp))
-                        Text(
-                            rightLabel,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.End,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                            modifier = Modifier.widthIn(max = if (hasTranslation) 128.dp else 220.dp),
-                        )
+                    Text(
+                        rightOverride!!,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.85f),
+                        modifier = Modifier.widthIn(max = 120.dp),
+                    )
+                }
+            } else {
+                val subtitleLabel = if (hasTranslation) {
+                    listOfNotNull(
+                        song.artistText.takeIf { it.isNotBlank() },
+                        trailingInfo,
+                    ).joinToString(" · ")
+                } else {
+                    listOfNotNull(
+                        song.artistText.takeIf { it.isNotBlank() },
+                        trailingInfo ?: song.album?.title?.takeIf { showAlbum },
+                    ).joinToString(" · ")
+                }
+                if (hasTranslation || hasBadges || subtitleLabel.isNotBlank()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 1.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val mark = Modifier.size(13.dp).padding(end = 3.dp)
+                        if (song.explicit) Icon(PrismIcons.Explicit, tr(R.string.explicit), mark, tint = scheme.ink3)
+                        if (liked) Icon(PrismIcons.HeartFilled, tr(R.string.liked), mark, tint = scheme.ink3)
+                        if (videoSaved) Icon(PrismIcons.Video, tr(R.string.video_saved), mark, tint = scheme.ink3)
+                        if (hasTranslation) {
+                            Text(
+                                translatedTitle!!,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = listTransSize,
+                                    lineHeight = listTransSize * 1.25f,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                color = scheme.onSurface.copy(alpha = 0.78f),
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (subtitleLabel.isNotBlank()) {
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    subtitleLabel,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.End,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                    modifier = Modifier.widthIn(max = 128.dp),
+                                )
+                            }
+                        } else if (subtitleLabel.isNotBlank()) {
+                            Text(
+                                subtitleLabel,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
             }

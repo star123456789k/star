@@ -266,11 +266,13 @@ fun AiSongAnalysisSheet(
         }
     }
 
+    PauseBackgroundEffectsWhileOpen()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = CustomLiquidGlass.glassSheetContainerColor(MaterialTheme.colorScheme.surface),
+        containerColor = CustomLiquidGlass.glassReadingSheetContainerColor(MaterialTheme.colorScheme.surface),
         contentColor = MaterialTheme.colorScheme.onSurface,
+        scrimColor = CustomLiquidGlass.readingSheetScrimColor(),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = { CustomLiquidGlass.GlassDragHandle() },
     ) {
@@ -325,7 +327,7 @@ fun AiSongAnalysisSheet(
                             tint = MaterialTheme.colorScheme.primary,
                         )
                         Text(
-                            text = "AI 심층 가사 해석",
+                            text = "AI 가사 해석",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -383,10 +385,11 @@ fun AiSongAnalysisSheet(
                                 .background(if (autoFollow) MaterialTheme.colorScheme.primary else followFg.copy(alpha = 0.45f)),
                         )
                         Text(
-                            text = "Follow",
+                            text = "따라가기",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = followFg,
+                            maxLines = 1,
                         )
                     }
                 }
@@ -1064,35 +1067,23 @@ private fun ExpressionCardItem(
             }
         }
 
-        if (card.reading.isNotBlank() || card.literalMeaning.isNotBlank()) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (card.reading.isNotBlank()) {
-                    Text(
-                        text = card.reading,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = primary,
-                    )
-                }
-                if (card.reading.isNotBlank() && card.literalMeaning.isNotBlank()) {
-                    Text(
-                        text = "·",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (card.literalMeaning.isNotBlank()) {
-                    Text(
-                        text = "직역: ${card.literalMeaning}",
-                        fontSize = 11.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                }
-            }
+        val displayRead = card.displayReading()
+        if (displayRead.isNotBlank()) {
+            Text(
+                text = displayRead,
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = primary,
+            )
+        }
+        if (card.literalMeaning.isNotBlank()) {
+            Text(
+                text = "직역 · ${card.literalMeaning}",
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         if (card.nuance.isNotBlank()) {
             Text(

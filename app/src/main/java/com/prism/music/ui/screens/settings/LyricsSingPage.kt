@@ -143,6 +143,7 @@ val lyricsSingIndex: List<SettingEntry> by lazy {
             SettingEntry(page, g.language, tr(R.string.translate_into), tr(R.string.translation_language) + " " + tr(R.string.translate_lyrics)),
             SettingEntry(page, g.language, "번역 엔진 (Google / AI 번역)", "AI 번역 Google 번역 Gemini OpenAI API 키 모델 커스텀 프롬프트 곡 해석 ai translation engine"),
             SettingEntry(page, g.language, "곡명 번역 표시", "곡명 번역 제목 번역 노래 제목 한국어 타이틀 번역 title translation"),
+            SettingEntry(page, g.language, "영어 곡명도 번역", "영어 곡명 제목 번역 원제 유지 비라틴 일본어 중국어 english title translation"),
             SettingEntry(page, g.language, "곡명 번역 글자 크기", "곡명 번역 크기 제목 번역 폰트 사이즈 title translation size scale"),
             SettingEntry(page, g.language, "재생바 위 가사 번역 표시", "재생바 위 스트립 가사 번역 표시 플레이어 가사 strip lyrics translation"),
             SettingEntry(page, g.language, "재생바 원문 · 번역 가사 크기 및 간격", "재생바 스트립 원문 가사 크기 번역 가사 크기 앨범 표지 가사 간격 strip lyrics size gap"),

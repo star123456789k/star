@@ -36,7 +36,21 @@ data class ExpressionNoteCard(
     val reading: String = "",
     val literalMeaning: String = "",
     val nuance: String = "",
-)
+    val readingNative: String = "",
+    val readingKo: String = "",
+) {
+    /** UI 표시용 통합 발음 문자열 (신규 readingKo/readingNative 우선, 기존 v2 캐시 reading 하위 호환) */
+    fun displayReading(): String {
+        val ko = readingKo.trim()
+        val native = readingNative.trim()
+        return when {
+            ko.isNotBlank() && native.isNotBlank() && !ko.equals(native, ignoreCase = true) -> "$ko ($native)"
+            ko.isNotBlank() -> ko
+            native.isNotBlank() -> native
+            else -> reading.trim()
+        }
+    }
+}
 
 data class LyricSectionAnalysis(
     val sectionTitle: String,
@@ -44,6 +58,8 @@ data class LyricSectionAnalysis(
     val translatedExcerpt: String = "",
     val emotionTag: String = "",
     val interpretation: String,
+    val startTimeSec: Int? = null,
+    val endTimeSec: Int? = null,
 )
 
 data class SongAnalysisResult(
@@ -109,7 +125,8 @@ data class SongAnalysisResult(
         if (expressionCards.isNotEmpty()) {
             appendLine("■ 핵심 표현 · 은유 · 어감 노트")
             expressionCards.forEach { card ->
-                val readPart = if (card.reading.isNotBlank()) " (${card.reading})" else ""
+                val displayRead = card.displayReading()
+                val readPart = if (displayRead.isNotBlank()) " ($displayRead)" else ""
                 val litPart = if (card.literalMeaning.isNotBlank()) " [직역: ${card.literalMeaning}]" else ""
                 appendLine("• ${card.expression}$readPart$litPart")
                 if (card.nuance.isNotBlank()) appendLine("  ${card.nuance}")
@@ -156,6 +173,28 @@ object AiSongAnalyzer {
         if (line.isGap) return@mapNotNull null
         val t = line.text.trim()
         if (t.isBlank() || (t.startsWith("[") && t.endsWith("]"))) null else t
+    }
+
+    /**
+     * 타임스탬프가 있는 싱크 가사면 각 줄 앞에 `[mm:ss]`를 붙여 AI가 구간 시작/종료 시점을 정확히 짚도록 돕습니다.
+     */
+    internal fun formatLyricsLinesWithOptionalTimestamps(lines: List<LyricLine>): List<String> {
+        val valid = lines.mapNotNull { line ->
+            if (line.isGap) return@mapNotNull null
+            val t = line.text.trim()
+            if (t.isBlank() || (t.startsWith("[") && t.endsWith("]"))) null else line to t
+        }
+        val timed = valid.filter { it.first.timeMs >= 0L }
+        val hasSynced = timed.size >= 2 &&
+            timed.maxOf { it.first.timeMs } > timed.minOf { it.first.timeMs }
+        if (!hasSynced) return valid.map { it.second }
+        return valid.map { (line, text) ->
+            if (line.timeMs >= 0L) {
+                "[${LyricSectionTimelineMatcher.formatAnalysisTime(line.timeMs)}] $text"
+            } else {
+                text
+            }
+        }
     }
 
     /**
@@ -308,6 +347,8 @@ object AiSongAnalyzer {
                             put("translatedExcerpt", sec.translatedExcerpt)
                             put("emotionTag", sec.emotionTag)
                             put("interpretation", sec.interpretation)
+                            sec.startTimeSec?.let { put("startTimeSec", it) }
+                            sec.endTimeSec?.let { put("endTimeSec", it) }
                         })
                     }
                 })
@@ -316,6 +357,8 @@ object AiSongAnalyzer {
                         put(JSONObject().apply {
                             put("expression", card.expression)
                             put("reading", card.reading)
+                            if (card.readingNative.isNotBlank()) put("readingNative", card.readingNative)
+                            if (card.readingKo.isNotBlank()) put("readingKo", card.readingKo)
                             put("literalMeaning", card.literalMeaning)
                             put("nuance", card.nuance)
                         })
@@ -376,7 +419,8 @@ object AiSongAnalyzer {
                 loadFromCache(context, key)?.let { return@withLock Result.success(it) }
             }
 
-            val lyricsBody = buildBalancedLyricsPrompt(cleaned, maxLines = 150, maxChars = 6500)
+            val promptLines = formatLyricsLinesWithOptionalTimestamps(lyricsLines)
+            val lyricsBody = buildBalancedLyricsPrompt(promptLines, maxLines = 150, maxChars = 6500)
 
             val userPrompt = buildString {
                 appendLine("곡 제목: ${song.title}")
@@ -388,7 +432,7 @@ object AiSongAnalyzer {
             }
 
             val systemPrompt = """당신은 음악 평론가이자 문학·다국어 가사 해석 전문가입니다.
-주어진 노래 정보와 전체 가사를 깊이 분석하여 노래의 스토리, 화자의 심리 변화, 감정선, 구간별 해석, 시적 은유 및 핵심 원문 표현(후리가나/발음·어감 차이), 음악적 포인트를 한국어로 통찰력 있고 품격 있게 종합 해석해 주세요.
+주어진 노래 정보와 전체 가사를 깊이 분석하여 노래의 스토리, 화자의 심리 변화, 감정선, 구간별 해석, 시적 은유 및 핵심 원문 표현(발음·어감 차이), 음악적 포인트를 한국어로 통찰력 있고 품격 있게 종합 해석해 주세요.
 
 반드시 아래 JSON 객체 형식만 반환하세요 (코드블록 없이 순수 JSON):
 {
@@ -410,8 +454,10 @@ object AiSongAnalyzer {
   "sections": [
     {
       "sectionTitle": "1절 / 프리코러스 / 후렴 / 2절 / 브릿지 / 아웃트로 등 흐름에 맞게 4~7개 구간",
+      "startTimeSec": 12,
+      "endTimeSec": 45,
       "emotionTag": "이 구간의 핵심 정서 1단어(예: 체념, 벅참, 그리움)",
-      "lyricExcerpt": "이 구간을 대표하는 원문 가사 1~2줄",
+      "lyricExcerpt": "이 구간을 대표하는 원문 가사 1~2줄 ([mm:ss] 제외)",
       "translatedExcerpt": "위 원문 인용구의 자연스러운 문학적 한국어 번역 (원문이 한국어면 빈 문자열)",
       "interpretation": "이 구간 가사의 의미, 은유/비유, 화자의 감정 변화를 3~5문장으로 상세 해석"
     }
@@ -419,7 +465,8 @@ object AiSongAnalyzer {
   "expressionCards": [
     {
       "expression": "인상적인 원문 구절·단어·관용구 (4~6개)",
-      "reading": "일본어 한자 후리가나(히라가나 + 한국어 발음) 또는 외국어 발음. 한국어면 빈 문자열",
+      "readingNative": "일본어 한자 후리가나(히라가나/가타카나) 등 원어 발음 표기. 한국어·영어면 빈 문자열",
+      "readingKo": "한국어 독음(예: 미러 튠, 카가미). 한국어 원문이면 빈 문자열",
       "literalMeaning": "직역 또는 사전적 뜻 (한국어면 핵심 어원/뜻)",
       "nuance": "이 표현이 곡에서 가지는 문학적 뉘앙스, 중의적 의미, 언어유희, 문화적 맥락 해설 (2~3문장)"
     }
@@ -433,8 +480,9 @@ object AiSongAnalyzer {
 - 모든 설명은 자연스럽고 품격 있는 한국어로 작성하세요.
 - emotionArc의 intensity는 1(가장 잔잔함)부터 5(감정·사비 폭발) 사이의 정수 4~6개 단계로 구성하세요.
 - 전체 가사의 처음부터 끝까지 빠짐없이 흐름대로 구간을 나눠 해석하세요.
-- 각 구간의 lyricExcerpt와 expressionCards의 expression은 [전체 가사]에 실제로 등장하는 원문 구절을 변형 없이 그대로 인용하세요 (타임라인 자동 매칭 정확도 향상에 사용됩니다).
-- 확인되지 않은 거짓 비화나 가짜 사실은 지어내지 말고, 가사 텍스트와 검증된 맥락을 중심으로 해석하세요.
+- [전체 가사]에 [mm:ss] 타임스탬프가 포함된 경우, 각 구간의 실제 시작/종료 초를 정수 startTimeSec, endTimeSec에 정확히 기록하세요 (타임스탬프가 없으면 생략).
+- 각 구간의 lyricExcerpt와 expressionCards의 expression은 [전체 가사]에 실제로 등장하는 원문 구절을 타임스탬프([mm:ss]) 없이 변형 없이 그대로 인용하세요.
+- 할루시네이션 방지(필수): 곡 제목·아티스트 메타데이터와 가사 원문에 명시되지 않은 인명(보컬 본명·작곡가·프로듀서 이름·별명 등)이나 확인되지 않은 제작 비화는 절대 추측하거나 지어내지 마세요.
 - 마크다운 기호(**, ## 등)는 사용하지 마세요."""
 
             try {
@@ -533,6 +581,12 @@ object AiSongAnalyzer {
                 val transExcerpt = item.optString("translatedExcerpt", "").trim()
                 val emotionTag = item.optString("emotionTag", "").trim()
                 val interp = item.optString("interpretation", "").trim()
+                val startSec = if (item.has("startTimeSec") && !item.isNull("startTimeSec")) {
+                    item.optInt("startTimeSec", -1).takeIf { it >= 0 }
+                } else null
+                val endSec = if (item.has("endTimeSec") && !item.isNull("endTimeSec")) {
+                    item.optInt("endTimeSec", -1).takeIf { it >= 0 }
+                } else null
                 if (interp.isNotBlank()) {
                     sections.add(
                         LyricSectionAnalysis(
@@ -541,6 +595,8 @@ object AiSongAnalyzer {
                             translatedExcerpt = transExcerpt,
                             emotionTag = emotionTag,
                             interpretation = interp,
+                            startTimeSec = startSec,
+                            endTimeSec = endSec,
                         )
                     )
                 }
@@ -553,10 +609,21 @@ object AiSongAnalyzer {
                 val item = arr.optJSONObject(i) ?: continue
                 val expr = item.optString("expression", "").trim()
                 val reading = item.optString("reading", "").trim()
+                val readingNative = item.optString("readingNative", "").trim()
+                val readingKo = item.optString("readingKo", "").trim()
                 val lit = item.optString("literalMeaning", "").trim()
                 val nuance = item.optString("nuance", "").trim()
                 if (expr.isNotBlank() && (nuance.isNotBlank() || lit.isNotBlank())) {
-                    exprCards.add(ExpressionNoteCard(expr, reading, lit, nuance))
+                    exprCards.add(
+                        ExpressionNoteCard(
+                            expression = expr,
+                            reading = reading,
+                            literalMeaning = lit,
+                            nuance = nuance,
+                            readingNative = readingNative,
+                            readingKo = readingKo,
+                        )
+                    )
                 }
             }
         }

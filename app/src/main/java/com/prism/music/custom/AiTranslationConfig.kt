@@ -1,7 +1,17 @@
 package com.prism.music.custom
 
 import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.security.KeyStore
+import java.security.SecureRandom
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 enum class TranslationEngine(val label: String) {
     GOOGLE("Google 번역"),
@@ -22,7 +32,7 @@ data class AiConfig(
 ) {
     companion object {
         const val DEFAULT_OPENAI_ENDPOINT = "https://api.openai.com/v1/chat/completions"
-        const val DEFAULT_GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        const val DEFAULT_GEMINI_ENDPOINT = "https://generativanguage.googleapis.com/v1beta/models/{model}:generateContent"
         const val DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
         const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
         const val DEFAULT_PROMPT = """You are a professional music lyric translator.
@@ -34,6 +44,92 @@ CRITICAL TRANSLATION RULES:
 3. PRESERVE MEANING & RHYTHM: Preserve the emotional tone, poetic nuance, and musical rhythm.
 4. JSON OUTPUT ONLY: Output MUST be a valid JSON array of objects with "id" (number) and "t" (string translation in {target_lang}).
 Format: [{"id": 0, "t": "translation of line 0"}, {"id": 1, "t": "translation of line 1"}, ...]"""
+    }
+}
+
+/**
+ * Android Keystore(AES-256-GCM) 기반 AI API 키 암호화 래퍼.
+ * - 기존 평문 저장 키는 최초 읽기 시 자동으로 암호화 마이그레이션됩니다.
+ * - Keystore가 없는 로컬 JVM 테스트 환경에서도 안전하게 동작합니다.
+ */
+internal object AiSecretCipher {
+    private const val TAG = "AiSecretCipher"
+    private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
+    private const val KEY_ALIAS = "prism_ai_api_key_aes_v1"
+    private const val TRANSFORMATION = "AES/GCM/NoPadding"
+    private const val GCM_TAG_BITS = 128
+    private const val PREFIX = "enc_v1:"
+
+    private fun getOrCreateKey(): SecretKey? = runCatching {
+        val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+        (ks.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return@runCatching it }
+        val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
+        val spec = KeyGenParameterSpec.Builder(
+            KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        keyGen.init(spec)
+        keyGen.generateKey()
+    }.onFailure { e ->
+        Log.w(TAG, "AndroidKeyStore unavailable, falling back: ${e.message}")
+    }.getOrNull()
+
+    fun isEncrypted(value: String): Boolean = value.startsWith(PREFIX)
+
+    fun encrypt(plainText: String): String {
+        if (plainText.isBlank()) return ""
+        val key = getOrCreateKey() ?: return plainText
+        return runCatching { encryptWithKey(plainText, key) }
+            .onFailure { Log.w(TAG, "API key encryption failed: ${it.message}") }
+            .getOrDefault(plainText)
+    }
+
+    fun decrypt(stored: String): String {
+        if (stored.isBlank()) return ""
+        if (!isEncrypted(stored)) return stored
+        val key = getOrCreateKey() ?: return ""
+        return runCatching { decryptWithKey(stored, key) }
+            .onFailure { Log.w(TAG, "API key decryption failed: ${it.message}") }
+            .getOrNull()
+            .orEmpty()
+    }
+
+    internal fun encryptWithKey(plainText: String, key: SecretKey): String {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val iv = cipher.iv
+        val cipherBytes = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
+        val payload = ByteArray(1 + iv.size + cipherBytes.size)
+        payload[0] = iv.size.toByte()
+        System.arraycopy(iv, 0, payload, 1, iv.size)
+        System.arraycopy(cipherBytes, 0, payload, 1 + iv.size, cipherBytes.size)
+        return PREFIX + Base64.getEncoder().encodeToString(payload)
+    }
+
+    internal fun decryptWithKey(stored: String, key: SecretKey): String? {
+        if (!isEncrypted(stored)) return stored
+        val encoded = stored.removePrefix(PREFIX)
+        val payload = runCatching { Base64.getDecoder().decode(encoded) }.getOrNull() ?: return null
+        if (payload.size < 2) return null
+        val ivLen = payload[0].toInt() and 0xFF
+        if (ivLen < 8 || payload.size <= 1 + ivLen) return null
+        val iv = payload.copyOfRange(1, 1 + ivLen)
+        val cipherBytes = payload.copyOfRange(1 + ivLen, payload.size)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+        val plainBytes = cipher.doFinal(cipherBytes)
+        return String(plainBytes, Charsets.UTF_8)
+    }
+
+    /** 테스트용 임의 256-bit AES 키 생성기 */
+    internal fun generateTestKey(): SecretKey {
+        val keyGen = KeyGenerator.getInstance("AES")
+        keyGen.init(256, SecureRandom())
+        return keyGen.generateKey()
     }
 }
 
@@ -93,10 +189,20 @@ object AiTranslationConfigStore {
             savedPrompt
         }
 
+        val rawStoredKey = prefs.getString(KEY_API_KEY, "") ?: ""
+        val decryptedKey = AiSecretCipher.decrypt(rawStoredKey)
+        // 기존 평문으로 저장된 키가 있으면 Android Keystore AES-256-GCM 암호화 형식으로 자동 마이그레이션
+        if (rawStoredKey.isNotBlank() && !AiSecretCipher.isEncrypted(rawStoredKey)) {
+            val migrated = AiSecretCipher.encrypt(rawStoredKey)
+            if (AiSecretCipher.isEncrypted(migrated)) {
+                prefs.edit().putString(KEY_API_KEY, migrated).apply()
+            }
+        }
+
         configFlow.value = AiConfig(
             provider = provider,
             endpoint = endpoint,
-            apiKey = prefs.getString(KEY_API_KEY, "") ?: "",
+            apiKey = decryptedKey,
             model = model,
             prompt = prompt
         )
@@ -111,10 +217,11 @@ object AiTranslationConfigStore {
 
     fun saveConfig(context: Context, config: AiConfig) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val encryptedKey = AiSecretCipher.encrypt(config.apiKey)
         prefs.edit()
             .putString(KEY_PROVIDER, config.provider.name)
             .putString(KEY_ENDPOINT, config.endpoint)
-            .putString(KEY_API_KEY, config.apiKey)
+            .putString(KEY_API_KEY, encryptedKey)
             .putString(KEY_MODEL, config.model)
             .putString(KEY_PROMPT, config.prompt)
             .apply()
