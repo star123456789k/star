@@ -380,7 +380,8 @@ Rules:
                         userContent = userInput,
                         temperature = temperature,
                         maxTokens = tokenLimit,
-                        jsonOutput = false
+                        jsonOutput = false,
+                        thinkingBudget = 0,
                     ).lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
                         ?.trim('"', '\'', '「', '」', '『', '』')
                         ?.trim()
@@ -574,14 +575,14 @@ Rules:
                 config = aiCfg,
                 systemPrompt = systemPrompt,
                 userContent = inputObj.toString(),
-                temperature = 0.35,
+                temperature = 0.3,
                 maxTokens = if (aiCfg.provider == AiProvider.GEMINI) 4096 else 2048,
                 jsonOutput = true,
+                thinkingBudget = 0,
+                jsonObjectMode = true,
             )
-            val start = raw.indexOf('{')
-            val end = raw.lastIndexOf('}')
-            if (start < 0 || end <= start) error("No JSON object in AI batch title response")
-            val json = JSONObject(raw.substring(start, end + 1))
+            val json = AiJsonUtils.parseJsonObjectRobust(raw)
+                ?: error("No JSON object in AI batch title response")
             val out = HashMap<Int, String?>(songs.size)
             songs.forEachIndexed { idx, s ->
                 val rawTitle = s.title.trim()
@@ -596,6 +597,71 @@ Rules:
             if (e is CancellationException) throw e
             Log.w(TAG, "AI playlist batch title translation failed: $e")
         }.getOrNull()
+    }
+
+    /**
+     * 플레이리스트 사전 처리용 미캐시 곡명 일괄 배치 번역 (최대 25곡당 1회 호출로 API 요청 수 대폭 절감).
+     * 이미 번역·수동 입력·대상 언어인 곡은 자동으로 건너뛰며, 새로 처리된 곡 ID 집합을 반환합니다.
+     */
+    suspend fun translateTitlesBatchForPreprocess(
+        context: Context,
+        http: OkHttpClient,
+        translator: LyricsTranslator,
+        songs: List<Song>,
+        targetLang: String,
+    ): Set<String> = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext
+        ensureLoaded(appCtx)
+
+        val targets = songs
+            .map { SongVersions.shownOf(it) }
+            .distinctBy { it.id }
+            .filter { !isPlayerTranslated(appCtx, it, targetLang) }
+
+        if (targets.isEmpty()) return@withContext emptySet()
+
+        val processedIds = HashSet<String>(targets.size)
+        val chunks = targets.chunked(LIST_BATCH_MAX_SIZE)
+        for (chunk in chunks) {
+            val aiMap = translateChunkWithAi(appCtx, http, chunk, targetLang)
+            if (aiMap != null) {
+                chunk.forEachIndexed { idx, s ->
+                    val cleaned = aiMap[idx]
+                    val stored = cleaned ?: SAME_LANG_SENTINEL
+                    memoryCache[buildPlayerKey(appCtx, s, targetLang)] = stored
+                    memoryCache[baseKey(s, targetLang)] = stored
+                    processedIds.add(s.id)
+                }
+                persistAutoToDisk(appCtx)
+                cacheVersion.value += 1
+            } else {
+                val uniqueTitles = chunk.map { it.title.trim() }.distinct()
+                val googleResult = runCatching {
+                    translator.translate(uniqueTitles, targetLang)
+                }.onFailure { e ->
+                    if (e is CancellationException) throw e
+                    Log.w(TAG, "Batch preprocess Google title translation failed: $e")
+                }.getOrNull()
+
+                if (googleResult != null) {
+                    val map = HashMap<String, String?>(uniqueTitles.size)
+                    uniqueTitles.forEachIndexed { i, orig ->
+                        val tr = if (googleResult.sameLanguage) null else googleResult.translations.getOrNull(i)?.trim()
+                        map[orig] = tr?.takeIf { it.isNotBlank() && !it.equals(orig, ignoreCase = true) }
+                    }
+                    chunk.forEach { s ->
+                        val cleaned = map[s.title.trim()]
+                        val stored = cleaned ?: SAME_LANG_SENTINEL
+                        memoryCache[buildPlayerKey(appCtx, s, targetLang)] = stored
+                        memoryCache[baseKey(s, targetLang)] = stored
+                        processedIds.add(s.id)
+                    }
+                    persistAutoToDisk(appCtx)
+                    cacheVersion.value += 1
+                }
+            }
+        }
+        processedIds
     }
 
     /** 플레이리스트 전체 곡 제목 다시 번역 (수동 입력한 곡은 유지하고 나머지 곡을 배치 재번역) */

@@ -48,6 +48,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -169,166 +171,219 @@ object PlaylistAiPreprocessManager {
             var failedCount = 0
 
             try {
-                for (song in uniqueSongs) {
-                    if (!isActive) break
-                    val shown = SongVersions.shownOf(song)
-                    val videoId = container.versions.streamedOf(song.id) ?: song.id
-                    var didWorkForSong = false
-                    var songError = false
-
-                    // 1. 좋아요 갯수 & 음원 재생수 조회·저장
-                    if (options.fetchStats && !song.isLocal && !song.isRss) {
-                        val needLike = !CustomSongStats.hasLikeCached(appCtx, videoId)
-                        val needPlays = !CustomSongStats.hasPlayCountCached(appCtx, videoId)
-                        if (needLike || needPlays) {
-                            _state.value = _state.value.copy(
-                                currentSongTitle = shown.title,
-                                currentStep = "좋아요 갯수 · 재생수 저장 중...",
-                            )
-                            if (needLike) {
-                                runCatching { CustomSongStats.fetchLikeCount(container.innerTube, videoId, appCtx) }
-                                    .onFailure { e -> if (e is CancellationException) throw e }
-                                didWorkForSong = true
-                            }
-                            if (needPlays) {
-                                runCatching { CustomSongStats.fetchPlayCount(container.ytm, videoId, appCtx) }
-                                    .onFailure { e -> if (e is CancellationException) throw e }
-                                didWorkForSong = true
-                            }
-                        }
+                // 0. 곡명 번역은 최대 25곡씩 일괄 배치 요청으로 선처리 (API 호출 횟수 최대 25배 절감)
+                val batchTranslatedIds: Set<String> = if (options.translateTitle) {
+                    val uncachedTitles = uniqueSongs.count {
+                        !CustomTitleTranslator.isPlayerTranslated(appCtx, SongVersions.shownOf(it), targetLang)
                     }
-
-                    if (!isActive) break
-
-                    // 3. 곡명(타이틀) 번역 및 저장
-                    if (options.translateTitle && !CustomTitleTranslator.isPlayerTranslated(appCtx, shown, targetLang)) {
+                    if (uncachedTitles > 0) {
                         _state.value = _state.value.copy(
-                            currentSongTitle = shown.title,
-                            currentStep = "곡명 번역 중...",
+                            currentSongTitle = playlistTitle,
+                            currentStep = "곡명 ${uncachedTitles}곡 일괄 배치 번역 중...",
                         )
                         runCatching {
-                            CustomTitleTranslator.translateTitle(
+                            CustomTitleTranslator.translateTitlesBatchForPreprocess(
                                 context = appCtx,
                                 http = container.http,
                                 translator = container.translator,
-                                song = shown,
+                                songs = uniqueSongs,
                                 targetLang = targetLang,
                             )
                         }.onFailure { e ->
                             if (e is CancellationException) throw e
-                            songError = true
-                            Log.w(TAG, "Title translate failed for ${song.id}: $e")
-                        }
-                        didWorkForSong = true
-                    }
-
-                    if (!isActive) break
-
-                    // 4. 가사 로드 + 단어 싱크 정렬 + 가사 번역 (분위기 이펙트/종합 해석을 위해서도 가사가 필요하면 로드)
-                    val needLyricsStage = !song.isEpisode &&
-                        (options.fetchAndTranslateLyrics || options.classifyMoodEffect || options.analyzeSongMeaning)
-                    val lyrics = if (needLyricsStage) {
-                        val cachedLyrics = runCatching { container.lyrics.savedOnly(song) }.getOrNull()
-                        cachedLyrics ?: run {
-                            _state.value = _state.value.copy(
-                                currentSongTitle = shown.title,
-                                currentStep = "가사 다운로드 · 싱크 위치 정렬 중...",
-                            )
-                            didWorkForSong = true
-                            runCatching { container.lyrics.auto(song) }.onFailure { e ->
-                                if (e is CancellationException) throw e
-                                Log.w(TAG, "Lyrics fetch failed for ${song.id}: $e")
-                            }.getOrNull()
-                        }
+                            Log.w(TAG, "Batch title preprocess failed, will fallback per song: $e")
+                        }.getOrDefault(emptySet())
                     } else {
-                        null
+                        emptySet()
                     }
+                } else {
+                    emptySet()
+                }
 
+                for (song in uniqueSongs) {
                     if (!isActive) break
+                    val shown = SongVersions.shownOf(song)
+                    val videoId = container.versions.streamedOf(song.id) ?: song.id
+                    var didWorkForSong = shown.id in batchTranslatedIds || song.id in batchTranslatedIds
+                    var songError = false
 
-                    if (options.fetchAndTranslateLyrics && lyrics != null && lyrics.lines.isNotEmpty()) {
-                        val texts = lyrics.lines.map { l ->
-                            if (l.isGap || (l.text.startsWith("[") && l.text.endsWith("]"))) "" else l.text
-                        }
-                        val hasTranslatableLines = texts.any { it.isNotBlank() }
-                        if (hasTranslatableLines) {
-                            val alreadyAiCached = aiTranslationOn && hasAiKey &&
-                                AiLyricsTranslator.hasCached(appCtx, song.id, targetLang, aiConfig)
-                            if (!alreadyAiCached) {
-                                _state.value = _state.value.copy(
-                                    currentSongTitle = shown.title,
-                                    currentStep = if (aiTranslationOn && hasAiKey) "AI 가사 번역 중..." else "가사 번역 중...",
-                                )
-                                runCatching {
-                                    CustomTranslationManager.translateSongLyrics(
-                                        context = appCtx,
-                                        http = container.http,
-                                        translator = container.translator,
-                                        song = song,
-                                        lines = texts,
-                                        targetLang = targetLang,
-                                    )
-                                }.onFailure { e ->
-                                    if (e is CancellationException) throw e
-                                    songError = true
-                                    Log.w(TAG, "Lyrics translate failed for ${song.id}: $e")
+                    val (stageWorked, stageFailed) = coroutineScope {
+                        // 1. 좋아요 갯수 & 음원 재생수 조회는 가사/AI 파이프라인과 병렬로 실행
+                        val statsDeferred = async(Dispatchers.IO) {
+                            var worked = false
+                            if (options.fetchStats && !song.isLocal && !song.isRss) {
+                                val needLike = !CustomSongStats.hasLikeCached(appCtx, videoId)
+                                val needPlays = !CustomSongStats.hasPlayCountCached(appCtx, videoId)
+                                if (needLike || needPlays) {
+                                    if (needLike) {
+                                        runCatching { CustomSongStats.fetchLikeCount(container.innerTube, videoId, appCtx) }
+                                            .onFailure { e -> if (e is CancellationException) throw e }
+                                        worked = true
+                                    }
+                                    if (needPlays) {
+                                        runCatching { CustomSongStats.fetchPlayCount(container.ytm, videoId, appCtx) }
+                                            .onFailure { e -> if (e is CancellationException) throw e }
+                                        worked = true
+                                    }
                                 }
-                                didWorkForSong = true
                             }
+                            worked
                         }
-                    }
 
-                    if (!isActive) break
+                        var localWorked = false
+                        var localError = false
 
-                    // 5. 60종 곡 분위기 자동 이펙트 AI 분류 (가사가 실제로 있는 곡만; 이미 캐시된 곡도 모음 인덱스에 등록)
-                    if (options.classifyMoodEffect && !song.isEpisode && lyrics != null && CustomMoodEffects.hasActualLyrics(lyrics.lines)) {
-                        val existingMood = CustomMoodEffects.getCachedAiMatch(appCtx, song.id)
-                        if (existingMood != null) {
-                            CustomMoodEffects.recordResolvedMood(appCtx, song, existingMood)
-                        } else if (hasAiKey) {
+                        // 배치에서 누락된 곡명만 개별 폴백
+                        if (options.translateTitle && !CustomTitleTranslator.isPlayerTranslated(appCtx, shown, targetLang)) {
                             _state.value = _state.value.copy(
                                 currentSongTitle = shown.title,
-                                currentStep = "곡 분위기 이펙트(60종) AI 분석 중...",
+                                currentStep = "곡명 번역 보완 중...",
                             )
-                            val moodRes = runCatching {
-                                CustomMoodEffects.classifyWithAiIfAvailable(appCtx, container.http, song, lyrics.lines)
+                            runCatching {
+                                CustomTitleTranslator.translateTitle(
+                                    context = appCtx,
+                                    http = container.http,
+                                    translator = container.translator,
+                                    song = shown,
+                                    targetLang = targetLang,
+                                )
                             }.onFailure { e ->
                                 if (e is CancellationException) throw e
-                                songError = true
-                                Log.w(TAG, "Mood classify failed for ${song.id}: $e")
-                            }.getOrNull()
-                            if (moodRes != null && container.player.currentSong.value?.id == song.id) {
-                                CustomMoodEffects.updateActiveMood(moodRes)
+                                localError = true
+                                Log.w(TAG, "Title translate failed for ${song.id}: $e")
                             }
-                            didWorkForSong = true
+                            localWorked = true
+                        }
+
+                        // 2. 가사 로드 + 단어 싱크 정렬
+                        val needLyricsStage = !song.isEpisode &&
+                            (options.fetchAndTranslateLyrics || options.classifyMoodEffect || options.analyzeSongMeaning)
+                        val lyrics = if (needLyricsStage) {
+                            val cachedLyrics = runCatching { container.lyrics.savedOnly(song) }.getOrNull()
+                            cachedLyrics ?: run {
+                                _state.value = _state.value.copy(
+                                    currentSongTitle = shown.title,
+                                    currentStep = "가사 다운로드 · 싱크 정렬 중...",
+                                )
+                                localWorked = true
+                                runCatching { container.lyrics.auto(song) }.onFailure { e ->
+                                    if (e is CancellationException) throw e
+                                    Log.w(TAG, "Lyrics fetch failed for ${song.id}: $e")
+                                }.getOrNull()
+                            }
                         } else {
-                            val transTitle = CustomTitleTranslator.getBestCached(appCtx, shown, targetLang)
-                            CustomMoodEffects.matchByKeywords(appCtx, song, lyrics.lines, transTitle)?.let { kw ->
-                                CustomMoodEffects.recordResolvedMood(appCtx, song, kw)
+                            null
+                        }
+
+                        if (lyrics != null && lyrics.lines.isNotEmpty()) {
+                            val needLyricsTranslate = options.fetchAndTranslateLyrics && run {
+                                val hasLines = lyrics.lines.any { l ->
+                                    !l.isGap && l.text.isNotBlank() && !(l.text.startsWith("[") && l.text.endsWith("]"))
+                                }
+                                hasLines && !(aiTranslationOn && hasAiKey && AiLyricsTranslator.hasCached(appCtx, song.id, targetLang, aiConfig))
+                            }
+                            val hasActualLyrics = CustomMoodEffects.hasActualLyrics(lyrics.lines)
+                            val existingMood = if (options.classifyMoodEffect && !song.isEpisode && hasActualLyrics) {
+                                CustomMoodEffects.getCachedAiMatch(appCtx, song.id)
+                            } else {
+                                null
+                            }
+                            val needMoodAi = options.classifyMoodEffect && !song.isEpisode && hasActualLyrics && existingMood == null && hasAiKey
+
+                            if (existingMood != null) {
+                                CustomMoodEffects.recordResolvedMood(appCtx, song, existingMood)
+                            } else if (options.classifyMoodEffect && !song.isEpisode && hasActualLyrics && !hasAiKey) {
+                                val transTitle = CustomTitleTranslator.getBestCached(appCtx, shown, targetLang)
+                                CustomMoodEffects.matchByKeywords(appCtx, song, lyrics.lines, transTitle)?.let { kw ->
+                                    CustomMoodEffects.recordResolvedMood(appCtx, song, kw)
+                                }
+                            }
+
+                            if (needLyricsTranslate || needMoodAi) {
+                                _state.value = _state.value.copy(
+                                    currentSongTitle = shown.title,
+                                    currentStep = when {
+                                        needLyricsTranslate && needMoodAi -> "AI 가사 번역 · 60종 분위기 병렬 분석 중..."
+                                        needLyricsTranslate -> if (aiTranslationOn && hasAiKey) "AI 가사 번역 중..." else "가사 번역 중..."
+                                        else -> "곡 분위기 이펙트(60종) AI 분석 중..."
+                                    },
+                                )
+                            }
+
+                            // 3 & 4. 가사 번역과 60종 분위기 AI 분류를 병렬 실행해 곡당 대기 시간 단축
+                            val lyricsTranslateJob = if (needLyricsTranslate) {
+                                async(Dispatchers.IO) {
+                                    val texts = lyrics.lines.map { l ->
+                                        if (l.isGap || (l.text.startsWith("[") && l.text.endsWith("]"))) "" else l.text
+                                    }
+                                    runCatching {
+                                        CustomTranslationManager.translateSongLyrics(
+                                            context = appCtx,
+                                            http = container.http,
+                                            translator = container.translator,
+                                            song = song,
+                                            lines = texts,
+                                            targetLang = targetLang,
+                                        )
+                                        true
+                                    }.onFailure { e ->
+                                        if (e is CancellationException) throw e
+                                        Log.w(TAG, "Lyrics translate failed for ${song.id}: $e")
+                                    }.getOrDefault(false)
+                                }
+                            } else null
+
+                            val moodJob = if (needMoodAi) {
+                                async(Dispatchers.IO) {
+                                    runCatching {
+                                        val moodRes = CustomMoodEffects.classifyWithAiIfAvailable(
+                                            appCtx, container.http, song, lyrics.lines
+                                        )
+                                        if (moodRes != null && container.player.currentSong.value?.id == song.id) {
+                                            CustomMoodEffects.updateActiveMood(moodRes)
+                                        }
+                                        true
+                                    }.onFailure { e ->
+                                        if (e is CancellationException) throw e
+                                        Log.w(TAG, "Mood classify failed for ${song.id}: $e")
+                                    }.getOrDefault(false)
+                                }
+                            } else null
+
+                            if (lyricsTranslateJob != null) {
+                                localWorked = true
+                                if (!lyricsTranslateJob.await()) localError = true
+                            }
+                            if (moodJob != null) {
+                                localWorked = true
+                                if (!moodJob.await()) localError = true
+                            }
+
+                            // 5. AI 노래·가사 종합 해석 v2 사전 생성 (선택 항목)
+                            if (options.analyzeSongMeaning && !song.isEpisode && hasAiKey &&
+                                hasActualLyrics && AiSongAnalyzer.getCached(appCtx, song.id, lyrics.lines) == null
+                            ) {
+                                _state.value = _state.value.copy(
+                                    currentSongTitle = shown.title,
+                                    currentStep = "AI 노래·가사 종합 해석 생성 중...",
+                                )
+                                runCatching {
+                                    AiSongAnalyzer.analyze(appCtx, container.http, song, lyrics.lines)
+                                }.onFailure { e ->
+                                    if (e is CancellationException) throw e
+                                    localError = true
+                                    Log.w(TAG, "Song analysis failed for ${song.id}: $e")
+                                }
+                                localWorked = true
                             }
                         }
+
+                        val statsWorked = statsDeferred.await()
+                        (localWorked || statsWorked) to localError
                     }
 
-                    if (!isActive) break
-
-                    // 6. AI 노래·가사 종합 해석 v2 사전 생성 (선택 항목)
-                    if (options.analyzeSongMeaning && !song.isEpisode && hasAiKey &&
-                        lyrics != null && CustomMoodEffects.hasActualLyrics(lyrics.lines) &&
-                        AiSongAnalyzer.getCached(appCtx, song.id, lyrics.lines) == null
-                    ) {
-                        _state.value = _state.value.copy(
-                            currentSongTitle = shown.title,
-                            currentStep = "AI 노래·가사 종합 해석 생성 중...",
-                        )
-                        runCatching {
-                            AiSongAnalyzer.analyze(appCtx, container.http, song, lyrics.lines)
-                        }.onFailure { e ->
-                            if (e is CancellationException) throw e
-                            songError = true
-                            Log.w(TAG, "Song analysis failed for ${song.id}: $e")
-                        }
-                        didWorkForSong = true
-                    }
+                    if (stageWorked) didWorkForSong = true
+                    if (stageFailed) songError = true
 
                     processed++
                     when {
@@ -344,7 +399,7 @@ object PlaylistAiPreprocessManager {
                     )
 
                     if (didWorkForSong && isActive) {
-                        delay(150L)
+                        delay(120L)
                     }
                 }
 

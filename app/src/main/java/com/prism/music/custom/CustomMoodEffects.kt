@@ -1229,6 +1229,62 @@ object CustomMoodEffects {
         return null
     }
 
+    internal fun sampleRepresentativeLyrics(
+        cleaned: List<String>,
+        maxLines: Int = 56,
+        maxChars: Int = 1800,
+    ): String {
+        if (cleaned.isEmpty()) return ""
+        val estimated = cleaned.sumOf { it.length + 5 }
+        if (cleaned.size <= maxLines && estimated <= maxChars) {
+            return buildString(estimated + 16) {
+                cleaned.forEachIndexed { idx, line -> appendLine("${idx + 1}. $line") }
+            }
+        }
+        val headCount = (maxLines * 0.40).toInt().coerceAtLeast(8)
+        val tailCount = (maxLines * 0.25).toInt().coerceAtLeast(6)
+        val midCount = (maxLines - headCount - tailCount).coerceAtLeast(6)
+        val headRange = 0 until headCount.coerceAtMost(cleaned.size)
+        val tailStart = (cleaned.size - tailCount).coerceAtLeast(headRange.last + 1)
+        val tailRange = tailStart until cleaned.size
+        val midSpan = (tailStart - (headRange.last + 1)).coerceAtLeast(0)
+        val midStart = headRange.last + 1 + ((midSpan - midCount).coerceAtLeast(0) / 2)
+        val midRange = midStart until (midStart + midCount).coerceAtMost(tailStart)
+
+        fun appendBudget(sb: StringBuilder, range: IntRange, budget: Int) {
+            var used = 0
+            for (idx in range) {
+                val entry = "${idx + 1}. ${cleaned[idx]}\n"
+                if (used + entry.length > budget && used > 0) break
+                sb.append(entry)
+                used += entry.length
+            }
+        }
+        return buildString(maxChars + 64) {
+            appendBudget(this, headRange, (maxChars * 0.40).toInt())
+            if (midRange.first <= midRange.last) {
+                appendLine("...")
+                appendBudget(this, midRange, (maxChars * 0.35).toInt())
+            }
+            if (tailRange.first <= tailRange.last) {
+                appendLine("...")
+                val tailBudget = (maxChars * 0.25).toInt()
+                val picked = ArrayList<Int>(tailRange.count())
+                var used = 0
+                for (idx in tailRange.last downTo tailRange.first) {
+                    val len = "${idx + 1}. ${cleaned[idx]}\n".length
+                    if (used + len > tailBudget && picked.isNotEmpty()) break
+                    picked.add(idx)
+                    used += len
+                }
+                picked.reverse()
+                for (idx in picked) {
+                    appendLine("${idx + 1}. ${cleaned[idx]}")
+                }
+            }
+        }
+    }
+
     suspend fun classifyWithAiIfAvailable(
         context: Context,
         http: OkHttpClient,
@@ -1247,6 +1303,9 @@ object CustomMoodEffects {
         if (cleaned.isEmpty()) return@withContext null
 
         val key = cacheKey(song.id, config)
+        if (inFlightLocks.size > 160) {
+            inFlightLocks.entries.removeIf { !it.value.isLocked }
+        }
         val mutex = inFlightLocks.computeIfAbsent(key) { Mutex() }
         mutex.withLock {
             getCachedAiMatch(context, song.id)?.let {
@@ -1254,14 +1313,8 @@ object CustomMoodEffects {
                 return@withLock it
             }
 
-            val lyricSample = buildString {
-                var chars = 0
-                cleaned.take(64).forEachIndexed { idx, line ->
-                    if (chars > 1800) return@forEachIndexed
-                    appendLine("${idx + 1}. $line")
-                    chars += line.length + 5
-                }
-            }
+            val lyricSample = sampleRepresentativeLyrics(cleaned, maxLines = 56, maxChars = 1800)
+            val localHint = runCatching { matchByKeywords(context, song, lyricsLines, null) }.getOrNull()
 
             val allowedKeys = MoodEffectTheme.entries.joinToString(", ") { "${it.name}(${it.label})" }
             val systemPrompt = """You are an art director classifying a song's dominant visual & emotional atmosphere from its title, artist, and lyrics into ONE visual theme key.
@@ -1275,29 +1328,28 @@ Return pure JSON only:
             val userPrompt = buildString {
                 appendLine("Title: ${song.title}")
                 if (song.artistText.isNotBlank()) appendLine("Artist: ${song.artistText}")
+                if (localHint != null) {
+                    appendLine("Keyword hint (override freely if overall imagery fits another theme better): ${localHint.theme.name}(${localHint.theme.label})")
+                }
                 appendLine("Lyrics:")
                 append(lyricSample)
             }
 
             try {
+                // Gemini 2.5/3.5 사고 모델 호환: thinkingBudget=0으로 즉시 응답 + 충분한 maxTokens 보장
+                val tokenLimit = if (config.provider == AiProvider.GEMINI) 1024 else 256
                 val raw = AiLyricsTranslator.generateText(
                     http = http,
                     config = config,
                     systemPrompt = systemPrompt,
                     userContent = userPrompt,
                     temperature = 0.25,
-                    maxTokens = 180,
+                    maxTokens = tokenLimit,
                     jsonOutput = true,
+                    thinkingBudget = 0,
+                    jsonObjectMode = true,
                 )
-                var jsonText = raw.trim()
-                if (jsonText.startsWith("```json")) jsonText = jsonText.removePrefix("```json").trim()
-                else if (jsonText.startsWith("```")) jsonText = jsonText.removePrefix("```").trim()
-                if (jsonText.endsWith("```")) jsonText = jsonText.removeSuffix("```").trim()
-                val s = jsonText.indexOf('{')
-                val e = jsonText.lastIndexOf('}')
-                if (s != -1 && e > s) jsonText = jsonText.substring(s, e + 1)
-
-                val obj = JSONObject(jsonText)
+                val obj = AiJsonUtils.parseJsonObjectRobust(raw) ?: return@withLock null
                 val theme = MoodEffectTheme.fromKey(obj.optString("theme")) ?: return@withLock null
                 val keyword = obj.optString("keyword", theme.label).trim().ifBlank { theme.label }
                 val reason = obj.optString("reason", "").trim()

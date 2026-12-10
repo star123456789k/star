@@ -20,6 +20,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.json.JSONObject
@@ -50,6 +52,7 @@ object CustomTranslationManager {
 
     private val commentCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val commentSummaryCache = java.util.concurrent.ConcurrentHashMap<String, CommentSummaryResult>()
+    private val summaryInFlightLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
     private val _lyricsRetranslateFlow = MutableStateFlow(0)
     val lyricsRetranslateFlow: StateFlow<Int> get() = _lyricsRetranslateFlow
     private val _refiningSongs = MutableStateFlow<Set<String>>(emptySet())
@@ -289,32 +292,47 @@ object CustomTranslationManager {
         ensureDiskCacheLoaded(context)
         commentCache[commentId]?.let { return@withContext it }
 
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return@withContext text
+
         val translated = if (isAiTranslationEnabled(context)) {
             try {
                 val config = AiTranslationConfigStore.getConfig(context)
-                val lines = listOf(text)
-                val res = AiLyricsTranslator.translate(context, http, "comment_$commentId", lines, targetLang, config)
-                res.translations.firstOrNull()?.takeIf { it.isNotBlank() } ?: text
+                val langName = AiLyricsTranslator.getReadableLang(targetLang)
+                val systemPrompt = """You translate YouTube music listener comments naturally into $langName.
+Preserve conversational tone, slang nuance, timestamps (e.g. 1:23), and emojis.
+Return ONLY the translated comment text with no quotes, prefixes, or explanations."""
+                val tokenLimit = if (config.provider == AiProvider.GEMINI) 1024 else 512
+                AiLyricsTranslator.generateText(
+                    http = http,
+                    config = config,
+                    systemPrompt = systemPrompt,
+                    userContent = trimmed,
+                    temperature = 0.2,
+                    maxTokens = tokenLimit,
+                    jsonOutput = false,
+                    thinkingBudget = 0,
+                ).trim().takeIf { it.isNotBlank() } ?: trimmed
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 try {
-                    val res = LyricsTranslator(http).translate(listOf(text), targetLang)
-                    res.translations.firstOrNull()?.takeIf { it.isNotBlank() } ?: text
+                    val res = LyricsTranslator(http).translate(listOf(trimmed), targetLang)
+                    res.translations.firstOrNull()?.takeIf { it.isNotBlank() } ?: trimmed
                 } catch (ex: CancellationException) {
                     throw ex
                 } catch (_: Exception) {
-                    text
+                    trimmed
                 }
             }
         } else {
             try {
-                val res = LyricsTranslator(http).translate(listOf(text), targetLang)
-                res.translations.firstOrNull()?.takeIf { it.isNotBlank() } ?: text
+                val res = LyricsTranslator(http).translate(listOf(trimmed), targetLang)
+                res.translations.firstOrNull()?.takeIf { it.isNotBlank() } ?: trimmed
             } catch (ex: CancellationException) {
                 throw ex
             } catch (_: Exception) {
-                text
+                trimmed
             }
         }
 
@@ -477,25 +495,84 @@ object CustomTranslationManager {
         return (num * mult).toLong().coerceAtLeast(0L)
     }
 
+    private fun normalizeForDedup(text: String): String =
+        text.lowercase()
+            .replace(Regex("[\\p{Punct}\\s]+"), "")
+            .take(120)
+
+    private fun extractBigrams(norm: String): Set<String> {
+        if (norm.length < 2) return if (norm.isEmpty()) emptySet() else setOf(norm)
+        val out = HashSet<String>(norm.length)
+        for (i in 0 until norm.length - 1) {
+            out.add(norm.substring(i, i + 2))
+        }
+        return out
+    }
+
+    internal fun bigramJaccardSimilarity(a: String, b: String): Double {
+        val na = normalizeForDedup(a)
+        val nb = normalizeForDedup(b)
+        if (na.isEmpty() || nb.isEmpty()) return 0.0
+        if (na == nb) return 1.0
+        val sa = extractBigrams(na)
+        val sb = extractBigrams(nb)
+        var inter = 0
+        for (g in sa) if (g in sb) inter++
+        val union = sa.size + sb.size - inter
+        return if (union <= 0) 0.0 else inter.toDouble() / union.toDouble()
+    }
+
     internal fun rankCommentsForSummary(comments: List<YouTubeComment>, maxCount: Int = 100): List<YouTubeComment> {
         val timestampRegex = Regex("""\b\d{1,2}:\d{2}\b""")
-        val seenText = HashSet<String>()
-        val candidates = comments.filter { c ->
+        val seenExact = HashSet<String>()
+        val uniqueExact = comments.filter { c ->
             val trimmed = c.text.trim()
             if (trimmed.length < 2) return@filter false
-            // Deduplicate identical spam/copy-paste lines
             val norm = trimmed.lowercase().replace(Regex("\\s+"), " ").take(120)
-            seenText.add(norm)
+            seenExact.add(norm)
         }
-        if (candidates.size <= maxCount) {
-            return candidates.sortedByDescending { commentPriorityScore(it, timestampRegex) }
+
+        // Engagement priority order first so the highest-liked version of any repeated meme wins
+        val rankedAll = uniqueExact.sortedByDescending { commentPriorityScore(it, timestampRegex) }
+
+        // Near-duplicate spam suppression via character-bigram Jaccard similarity (>= 0.84)
+        // Requires matching digit signatures so comments citing different timestamps (e.g. 1:24 vs 2:48) are preserved.
+        val selectedSignatures = ArrayList<Pair<String, Set<String>>>(maxCount)
+        val dedupedRanked = ArrayList<YouTubeComment>(rankedAll.size)
+        for (c in rankedAll) {
+            val isPrivileged = c.isPinned || c.isCreator || c.isArtist
+            val norm = normalizeForDedup(c.text)
+            val digits = norm.filter { it.isDigit() }
+            val bigrams = extractBigrams(norm)
+            if (!isPrivileged && norm.length >= 8) {
+                val isNearDup = selectedSignatures.any { (existingDigits, existing) ->
+                    if (existingDigits != digits || existing.isEmpty() || bigrams.isEmpty()) false
+                    else {
+                        val minSize = minOf(existing.size, bigrams.size)
+                        val maxSize = maxOf(existing.size, bigrams.size)
+                        if (minSize.toDouble() / maxSize.toDouble() < 0.70) false
+                        else {
+                            var inter = 0
+                            for (g in bigrams) if (g in existing) inter++
+                            val union = existing.size + bigrams.size - inter
+                            union > 0 && (inter.toDouble() / union.toDouble()) >= 0.84
+                        }
+                    }
+                }
+                if (isNearDup) continue
+            }
+            dedupedRanked.add(c)
+            if (bigrams.isNotEmpty()) selectedSignatures.add(digits to bigrams)
+        }
+
+        if (dedupedRanked.size <= maxCount) {
+            return dedupedRanked
         }
         // Top 75% by engagement (likes, creator/pinned/hearted, replies), plus 25% diverse remaining comments
         val topQuota = (maxCount * 3) / 4
-        val ranked = candidates.sortedByDescending { commentPriorityScore(it, timestampRegex) }
-        val topTier = ranked.take(topQuota)
+        val topTier = dedupedRanked.take(topQuota)
         val topIds = topTier.mapTo(HashSet()) { it.id }
-        val diverseTail = candidates
+        val diverseTail = dedupedRanked
             .filter { it.id !in topIds && it.text.trim().length >= 12 }
             .take(maxCount - topTier.size)
         return topTier + diverseTail
@@ -536,10 +613,19 @@ object CustomTranslationManager {
             )
         }
 
-        val sample = rankCommentsForSummary(comments, maxCount = 100)
-        if (sample.isEmpty()) {
-            return@withContext Result.failure(IllegalStateException("요약할 댓글이 없습니다."))
+        if (summaryInFlightLocks.size > 128) {
+            summaryInFlightLocks.entries.removeIf { !it.value.isLocked }
         }
+        val mutex = summaryInFlightLocks.computeIfAbsent(cacheKey) { Mutex() }
+        mutex.withLock {
+            if (!forceRefresh) {
+                commentSummaryCache[cacheKey]?.let { return@withLock Result.success(it) }
+            }
+
+            val sample = rankCommentsForSummary(comments, maxCount = 100)
+            if (sample.isEmpty()) {
+                return@withLock Result.failure(IllegalStateException("요약할 댓글이 없습니다."))
+            }
 
         val highLikeCut = (sample.size * 3 / 5).coerceAtLeast(1)
         val commentsPayload = buildString {
@@ -594,29 +680,31 @@ object CustomTranslationManager {
 - 영어·일본어 등 외국어 댓글도 모두 자연스러운 한국어로 녹여서 반영하세요.
 - 모바일에서 가독성이 좋도록 전체 길이는 550~850자 내외로 알차게 작성하세요."""
 
-        try {
-            // Gemini 2.5 / 3.5 thinking 모델은 maxOutputTokens에 사고 토큰이 포함되므로 충분한 상한을 부여
-            val tokenLimit = if (config.provider == AiProvider.GEMINI) 4096 else 2048
-            val summary = AiLyricsTranslator.generateText(
-                http = http,
-                config = config,
-                systemPrompt = systemPrompt,
-                userContent = commentsPayload,
-                temperature = 0.35,
-                maxTokens = tokenLimit,
-                jsonOutput = false
-            ).trim()
-            if (summary.isBlank()) {
-                return@withContext Result.failure(IllegalStateException("AI 요약 결과가 비어 있습니다."))
+            try {
+                // Gemini 2.5 / 3.5 모델은 thinkingBudget=0으로 즉시 요약 + 충분한 maxTokens 보장
+                val tokenLimit = if (config.provider == AiProvider.GEMINI) 4096 else 2048
+                val summary = AiLyricsTranslator.generateText(
+                    http = http,
+                    config = config,
+                    systemPrompt = systemPrompt,
+                    userContent = commentsPayload,
+                    temperature = 0.35,
+                    maxTokens = tokenLimit,
+                    jsonOutput = false,
+                    thinkingBudget = 0,
+                ).trim()
+                if (summary.isBlank()) {
+                    return@withLock Result.failure(IllegalStateException("AI 요약 결과가 비어 있습니다."))
+                }
+                val result = CommentSummaryResult(summary = summary, analyzedCount = sample.size)
+                commentSummaryCache[cacheKey] = result
+                persistSummaries(context)
+                Result.success(result)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
             }
-            val result = CommentSummaryResult(summary = summary, analyzedCount = sample.size)
-            commentSummaryCache[cacheKey] = result
-            persistSummaries(context)
-            Result.success(result)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Result.failure(e)
         }
     }
 }

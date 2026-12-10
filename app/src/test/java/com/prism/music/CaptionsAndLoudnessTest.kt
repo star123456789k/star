@@ -203,7 +203,9 @@ class CaptionsAndLoudnessTest {
         assertEquals(8f, NormalizerProcessor.gainFor(-14f, -22f, -8f), 0.01f)
         // Hot/loud track (-7 LUFS, -0.2 dBFS peak) targeting -14 LUFS -> -7 dB cut
         assertEquals(-7f, NormalizerProcessor.gainFor(-14f, -7f, -0.2f), 0.01f)
-        // Very quiet track with loud transient (-24 LUFS, -1 dBFS peak) -> capped by limiter room (6 dB)
-        assertEquals(6f, NormalizerProcessor.gainFor(-14f, -24f, -1f), 0.01f)
+        // Very quiet track with loud transient (-24 LUFS, -1 dBFS peak) -> capped by peak-safe limiter room (2 dB)
+        assertEquals(2f, NormalizerProcessor.gainFor(-14f, -24f, -1f), 0.01f)
+        // Unknown peakDb before live BS.1770 completes -> conservatively capped at +2.5 dB to prevent hot-track clipping
+        assertEquals(2.5f, NormalizerProcessor.gainFor(-14f, -24f, null), 0.01f)
     }
 }

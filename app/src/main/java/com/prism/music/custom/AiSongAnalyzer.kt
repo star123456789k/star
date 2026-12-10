@@ -158,6 +158,94 @@ object AiSongAnalyzer {
         if (t.isBlank() || (t.startsWith("[") && t.endsWith("]"))) null else t
     }
 
+    /**
+     * Builds the lyrics text for song analysis while guaranteeing that Intro, Mid/Chorus,
+     * Bridge, and Outro are all represented even on very long tracks (>150 lines or >6500 chars),
+     * instead of blindly truncating the second half of the song.
+     */
+    internal fun buildBalancedLyricsPrompt(
+        cleaned: List<String>,
+        maxLines: Int = 150,
+        maxChars: Int = 6500,
+    ): String {
+        if (cleaned.isEmpty()) return ""
+        val estimatedTotal = cleaned.sumOf { it.length + 6 }
+        if (cleaned.size <= maxLines && estimatedTotal <= maxChars) {
+            return buildString(estimatedTotal + 32) {
+                cleaned.forEachIndexed { idx, line ->
+                    appendLine("${idx + 1}. $line")
+                }
+            }
+        }
+
+        val targetLines = maxLines.coerceAtMost(cleaned.size)
+        val headCount = (targetLines * 0.45).toInt().coerceAtLeast(10)
+        val tailCount = (targetLines * 0.25).toInt().coerceAtLeast(8)
+        val midCount = (targetLines - headCount - tailCount).coerceAtLeast(6)
+
+        val headRange = 0 until headCount.coerceAtMost(cleaned.size)
+        val tailStart = (cleaned.size - tailCount).coerceAtLeast(headRange.last + 1)
+        val tailRange = tailStart until cleaned.size
+        val midSpan = (tailStart - (headRange.last + 1)).coerceAtLeast(0)
+        val midStart = headRange.last + 1 + ((midSpan - midCount).coerceAtLeast(0) / 2)
+        val midEnd = (midStart + midCount).coerceAtMost(tailStart)
+        val midRange = midStart until midEnd
+
+        val headCharBudget = (maxChars * 0.45).toInt()
+        val midCharBudget = (maxChars * 0.30).toInt()
+        val tailCharBudget = (maxChars * 0.25).toInt()
+
+        fun appendRange(sb: StringBuilder, range: IntRange, charBudget: Int): Int {
+            var used = 0
+            var lastIncluded = range.first - 1
+            for (idx in range) {
+                val entry = "${idx + 1}. ${cleaned[idx]}\n"
+                if (used + entry.length > charBudget && used > 0) break
+                sb.append(entry)
+                used += entry.length
+                lastIncluded = idx
+            }
+            return lastIncluded
+        }
+
+        fun appendTailRange(sb: StringBuilder, range: IntRange, charBudget: Int): Int {
+            val picked = ArrayList<Int>(range.count())
+            var used = 0
+            for (idx in range.last downTo range.first) {
+                val entryLen = "${idx + 1}. ${cleaned[idx]}\n".length
+                if (used + entryLen > charBudget && picked.isNotEmpty()) break
+                picked.add(idx)
+                used += entryLen
+            }
+            picked.reverse()
+            for (idx in picked) {
+                sb.append("${idx + 1}. ${cleaned[idx]}\n")
+            }
+            return picked.firstOrNull() ?: range.first
+        }
+
+        return buildString(maxChars + 128) {
+            val headLast = appendRange(this, headRange, headCharBudget)
+            val tailBuf = StringBuilder(tailCharBudget + 64)
+            val tailFirst = if (tailRange.first <= tailRange.last) {
+                appendTailRange(tailBuf, tailRange, tailCharBudget)
+            } else {
+                cleaned.size
+            }
+            if (midRange.first <= midRange.last) {
+                val skipped1 = (midRange.first - 1 - headLast).coerceAtLeast(0)
+                if (skipped1 > 0) appendLine("... (중략: ${skipped1}줄) ...")
+                val midLast = appendRange(this, midRange, midCharBudget)
+                val skipped2 = (tailFirst - 1 - midLast).coerceAtLeast(0)
+                if (skipped2 > 0) appendLine("... (중략: ${skipped2}줄) ...")
+            } else {
+                val skipped = (tailFirst - 1 - headLast).coerceAtLeast(0)
+                if (skipped > 0) appendLine("... (중략: ${skipped}줄) ...")
+            }
+            append(tailBuf)
+        }
+    }
+
     private fun cacheKey(
         songId: String,
         cleanedLines: List<String>,
@@ -279,20 +367,16 @@ object AiSongAnalyzer {
             loadFromCache(context, key)?.let { return@withContext Result.success(it) }
         }
 
+        if (inFlightLocks.size > 128) {
+            inFlightLocks.entries.removeIf { !it.value.isLocked }
+        }
         val mutex = inFlightLocks.computeIfAbsent(key) { Mutex() }
         mutex.withLock {
             if (!forceRefresh) {
                 loadFromCache(context, key)?.let { return@withLock Result.success(it) }
             }
 
-            val lyricsBody = buildString {
-                var chars = 0
-                cleaned.take(150).forEachIndexed { idx, line ->
-                    if (chars > 6500) return@forEachIndexed
-                    appendLine("${idx + 1}. $line")
-                    chars += line.length + 5
-                }
-            }
+            val lyricsBody = buildBalancedLyricsPrompt(cleaned, maxLines = 150, maxChars = 6500)
 
             val userPrompt = buildString {
                 appendLine("곡 제목: ${song.title}")
@@ -349,6 +433,7 @@ object AiSongAnalyzer {
 - 모든 설명은 자연스럽고 품격 있는 한국어로 작성하세요.
 - emotionArc의 intensity는 1(가장 잔잔함)부터 5(감정·사비 폭발) 사이의 정수 4~6개 단계로 구성하세요.
 - 전체 가사의 처음부터 끝까지 빠짐없이 흐름대로 구간을 나눠 해석하세요.
+- 각 구간의 lyricExcerpt와 expressionCards의 expression은 [전체 가사]에 실제로 등장하는 원문 구절을 변형 없이 그대로 인용하세요 (타임라인 자동 매칭 정확도 향상에 사용됩니다).
 - 확인되지 않은 거짓 비화나 가짜 사실은 지어내지 말고, 가사 텍스트와 검증된 맥락을 중심으로 해석하세요.
 - 마크다운 기호(**, ## 등)는 사용하지 마세요."""
 
@@ -361,7 +446,8 @@ object AiSongAnalyzer {
                     userContent = userPrompt,
                     temperature = 0.42,
                     maxTokens = tokenLimit,
-                    jsonOutput = true
+                    jsonOutput = true,
+                    jsonObjectMode = true,
                 )
                 val modelName = config.model.trim().ifBlank {
                     if (config.provider == AiProvider.GEMINI) AiConfig.DEFAULT_GEMINI_MODEL else AiConfig.DEFAULT_OPENAI_MODEL
@@ -380,18 +466,11 @@ object AiSongAnalyzer {
         }
     }
 
-    private fun parseAnalysis(raw: String, modelLabel: String): SongAnalysisResult {
+    internal fun parseAnalysis(raw: String, modelLabel: String): SongAnalysisResult {
         val now = System.currentTimeMillis()
-        var text = raw.trim()
-        if (text.startsWith("```json")) text = text.removePrefix("```json").trim()
-        else if (text.startsWith("```")) text = text.removePrefix("```").trim()
-        if (text.endsWith("```")) text = text.removeSuffix("```").trim()
+        val text = AiJsonUtils.stripCodeFences(raw)
 
-        val start = text.indexOf('{')
-        val end = text.lastIndexOf('}')
-        val jsonStr = if (start != -1 && end > start) text.substring(start, end + 1) else text
-
-        val obj = runCatching { JSONObject(jsonStr) }.getOrNull()
+        val obj = AiJsonUtils.parseJsonObjectRobust(raw)
         if (obj != null) {
             parseStructuredJson(obj, modelLabel, now, rawFallback = null)?.let { return it }
         }
