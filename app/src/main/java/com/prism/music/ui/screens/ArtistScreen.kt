@@ -370,8 +370,10 @@ private fun ArtistContent(opened: ArtistOpened, bottomPadding: Dp) {
 
     ArtworkAccent(palette, override = ownColor) {
         Box(Modifier.fillMaxSize().onSizeChanged { with(density) { pageHeight = it.height.toDp(); pageWidth = it.width.toDp() } }) {
-            FrostedBackdrop(frost, palette, heroHeight, heroScroll, bleed = true)
-            com.prism.music.custom.GlobalAppMoodBackdrop(Modifier.fillMaxSize())
+            com.prism.music.ui.theme.DetailScreenBackdrop(
+                settings = com.prism.music.ui.theme.LocalAppSettings.current,
+                ambientFallback = { m -> FrostedBackdrop(frost, palette, heroHeight, heroScroll, m, bleed = true) },
+            ) { scrollEdgeBackdrop ->
             LazyColumn(state = list, contentPadding = PaddingValues(bottom = bottomPadding + 32.dp)) {
                 item("hero") {
                     Hero(
@@ -441,10 +443,11 @@ private fun ArtistContent(opened: ArtistOpened, bottomPadding: Dp) {
                 item("about") { AboutCard(page, genre) { showInfo = true } }
             }
 
-            ScrollEdge({ solid }, statusTop + 60.dp + 34.dp, pageHeight) { m -> FrostedBackdrop(frost, palette, heroHeight, heroScroll, m, bleed = true) }
+            ScrollEdge({ solid }, statusTop + 60.dp + 34.dp, pageHeight) { m -> scrollEdgeBackdrop(m) }
             ArtistTopBar(page, { solid }, hasMix = page.radioPlaylistId != null && !offline, favorite = favorite,
                 onMix = mix, onShare = { sharing = true }, onSignature = { showSignature = true }, onFavorite = toggleFavorite,
                 onColor = { pageColor = true }, shareable = !uploads)
+            }
         }
 
         if (showInfo) InfoSheet(page, genre, favorite, onFavorite = toggleFavorite, onShare = { showInfo = false; sharing = true }) { showInfo = false }

@@ -350,7 +350,12 @@ class AppContainer(val app: Application) {
     /** The resolver once it's made: a fetch before then (a Canvas clip) has nothing to tell it, and doesn't make it. */
     @Volatile private var resolverMade: StreamResolver? = null
 
-    val innerTube = InnerTube(http, { settings.current }, settings::setVisitorData)
+    /** 검색·탐색(InnerTube browse/search) 전용 HTTP 클라이언트 — 오디오 스트리밍(streamHttp/StreamResolver)은 직접 연결 유지. */
+    private val browseHttp: OkHttpClient = com.prism.music.custom.CustomProxyManager.buildBrowseHttpClient(http, app)
+
+    val innerTube = InnerTube(http, { settings.current }, settings::setVisitorData, browseHttp = browseHttp).also { tube ->
+        com.prism.music.custom.CustomProxyManager.addOnChangeListener { tube.resetClientSession() }
+    }
     val ytm = YouTubeMusic(
         innerTube,
         songsEverywhere = { settings.current.let { it.radioSongsOnly && it.songsEverywhere } },

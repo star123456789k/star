@@ -5,10 +5,14 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,9 +29,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,8 +49,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,15 +61,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -69,11 +91,19 @@ import com.prism.music.data.model.Song
 import com.prism.music.data.model.hiRes
 import com.prism.music.ui.theme.LocalContainer
 import com.prism.music.ui.theme.PrismIcons
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.hypot
 
 /**
  * 가사 화면의 '해석' 버튼으로 열리는 심층 AI 노래 · 가사 종합 해석 바텀 시트.
- * - 화자·시점·제목의 의미 카드 + 베지어 감정 곡선 그래프 + 구간별 접기/펼치기 + 후리가나·은유 표현 카드 + 음악적 포인트
+ *
+ * - 기존 v2 캐시 해석을 재분석 없이 런타임 타임라인 매칭([LyricSectionTimelineMatcher])
+ * - 실측 타임스탬프 기반 단조 Cubic Bezier 감정 곡선 + 실시간 플레이헤드 + 노드 탭 시점 점프
+ * - 라이브 재생 싱크 구간 카드 (시간 범위 · ▶ 점프 · 활성 카드 테두리 글로우 · 하단 진행률 바)
+ * - 핵심 표현 카드 시점 듣기(`▶ MM:SS`)
+ * - 150ms 재생 위치 폴링은 Canvas draw 단계 람다로 격리해 시트 전체 리컴포지션을 방지하며,
+ *   사용자가 수동 스크롤 시 Auto-Follow를 자동 해제해 읽기 흐름을 방해하지 않습니다.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,16 +113,124 @@ fun AiSongAnalysisSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val http = LocalContainer.current.http
+    val container = LocalContainer.current
+    val http = container.http
+    val player = container.player
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val listState = rememberLazyListState()
     val configKey = CustomTranslationManager.rememberConfigKey()
+
+    val currentPlayingSong by player.currentSong.collectAsState()
+    val isPlaying by player.isPlaying.collectAsState()
+    val isSameSong = currentPlayingSong?.id == song.id
 
     var loading by remember(song.id, configKey) { mutableStateOf(true) }
     var result by remember(song.id, configKey) { mutableStateOf<SongAnalysisResult?>(null) }
     var error by remember(song.id, configKey) { mutableStateOf<String?>(null) }
     var requestSeq by remember(song.id, configKey) { mutableIntStateOf(0) }
     val collapsedSections = remember(song.id) { mutableStateMapOf<Int, Boolean>() }
+
+    var menuExpanded by remember { mutableStateOf(false) }
+    var autoFollow by remember(song.id) { mutableStateOf(true) }
+
+    // 150ms 폴링 위치: Composable 본문에서 직접 읽지 않고 draw 람다 내부에서만 읽어 리컴포지션 격리
+    val livePosMs = remember(song.id) { mutableLongStateOf(if (isSameSong) player.lyricPosition.coerceAtLeast(0L) else -1L) }
+    // 구간이 실제로 바뀔 때만 갱신되는 정수 상태
+    var activeSectionIndex by remember(song.id) { mutableIntStateOf(-1) }
+
+    val songDurationMs = remember(song.id, song.durationSec, isSameSong) {
+        val playerDur = if (isSameSong) player.duration.takeIf { it > 0L } else null
+        playerDur ?: (song.durationSec.toLong() * 1000L).takeIf { it > 0L } ?: 0L
+    }
+
+    val timeline = remember(result, lyricsLines, songDurationMs) {
+        result?.let { LyricSectionTimelineMatcher.match(it, lyricsLines, songDurationMs) }
+    }
+
+    val canSync = isSameSong && timeline?.hasSyncedLyrics == true
+
+    // 150ms 재생 위치 폴링 (구간 변경 시에만 activeSectionIndex 상태 업데이트)
+    LaunchedEffect(song.id, isSameSong, isPlaying, timeline) {
+        if (!isSameSong || timeline == null || !timeline.hasSyncedLyrics) {
+            livePosMs.longValue = -1L
+            if (activeSectionIndex != -1) activeSectionIndex = -1
+            return@LaunchedEffect
+        }
+        while (true) {
+            val pos = player.lyricPosition.coerceAtLeast(0L)
+            livePosMs.longValue = pos
+            val nextIdx = LyricSectionTimelineMatcher.activeSectionForPosition(timeline.sections, pos)
+            if (nextIdx != activeSectionIndex) {
+                activeSectionIndex = nextIdx
+            }
+            if (!isPlaying) break
+            delay(150L)
+        }
+    }
+
+    // 사용자 수동 드래그/스크롤 감지 시 Auto-Follow 자동 일시정지
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start && autoFollow) {
+                autoFollow = false
+            }
+        }
+    }
+
+    val manualScrollGuard = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y != 0f && autoFollow) {
+                    autoFollow = false
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    // Auto-Follow: 활성 구간이 바뀌면 해당 구간 카드로 부드럽게 스크롤
+    fun sectionListItemIndex(data: SongAnalysisResult, secIdx: Int): Int {
+        var idx = 0
+        if (data.moodKeywords.isNotEmpty()) idx++
+        if (!data.rawFallback.isNullOrBlank()) return -1
+        if (data.oneLineSummary.isNotBlank()) idx++
+        if (data.emotionArc.size >= 2) idx++
+        if (data.narrativeFrame?.isNotEmpty() == true) idx++
+        if (data.backgroundAndTheme.isNotBlank()) idx++
+        if (data.sections.isEmpty() || secIdx !in data.sections.indices) return -1
+        idx++ // sections_header
+        return idx + secIdx
+    }
+
+    LaunchedEffect(activeSectionIndex, autoFollow, result) {
+        val data = result ?: return@LaunchedEffect
+        if (!autoFollow || !canSync || activeSectionIndex < 0) return@LaunchedEffect
+        if (listState.isScrollInProgress) return@LaunchedEffect
+        val targetItem = sectionListItemIndex(data, activeSectionIndex)
+        if (targetItem >= 0) {
+            if (collapsedSections[activeSectionIndex] == true) {
+                collapsedSections[activeSectionIndex] = false
+            }
+            runCatching { listState.animateScrollToItem(targetItem, scrollOffset = -18) }
+        }
+    }
+
+    fun seekToTimestamp(targetMs: Long) {
+        if (targetMs < 0L) return
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (isSameSong) {
+            player.seekToLyric(targetMs)
+            livePosMs.longValue = targetMs
+            timeline?.let { tl ->
+                val nextIdx = LyricSectionTimelineMatcher.activeSectionForPosition(tl.sections, targetMs)
+                if (nextIdx != activeSectionIndex) activeSectionIndex = nextIdx
+            }
+        } else {
+            Toast.makeText(context, "현재 재생 중인 곡에서만 시점 이동이 가능합니다", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     fun runAnalysis(forceRefresh: Boolean) {
         val seq = ++requestSeq
@@ -140,22 +278,22 @@ fun AiSongAnalysisSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 340.dp)
-                .padding(bottom = 16.dp)
+                .padding(bottom = 16.dp),
         ) {
-            // 상단 헤더 (앨범 커버, 제목, 복사/다시해석/닫기)
+            // 간결한 상단 헤더: 썸네일 · 제목 + Follow 토글 + ⋯ 메뉴(복사·다시 분석) + 닫기
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center
+                    contentAlignment = Alignment.Center,
                 ) {
                     val artUrl = hiRes(song.thumbnail, 160)
                     if (artUrl != null) {
@@ -163,30 +301,35 @@ fun AiSongAnalysisSheet(
                             model = artUrl,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(44.dp)
+                            modifier = Modifier.size(42.dp),
                         )
                     } else {
-                        Icon(PrismIcons.Song, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                        Icon(
+                            PrismIcons.Song,
+                            null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Icon(
                             imageVector = CustomCommentIcons.Sparkle,
                             contentDescription = null,
-                            modifier = Modifier.size(15.dp),
-                            tint = MaterialTheme.colorScheme.primary
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.primary,
                         )
                         Text(
                             text = "AI 심층 가사 해석",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Text(
@@ -194,26 +337,99 @@ fun AiSongAnalysisSheet(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
-                if (result != null && !loading) {
-                    IconButton(
-                        onClick = {
-                            val text = result!!.toShareableText(song.title, song.artistText)
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            cm?.setPrimaryClip(ClipData.newPlainText("AI 가사 해석", text))
-                            Toast.makeText(context, "해석 내용을 클립보드에 복사했습니다", Toast.LENGTH_SHORT).show()
-                        }
+                // Follow 토글 칩 (타임스탬프 동기화 가능 시 표시)
+                if (canSync && result != null && !loading) {
+                    val followBg by animateColorAsState(
+                        targetValue = if (autoFollow) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        animationSpec = tween(200),
+                        label = "followBg",
+                    )
+                    val followFg = if (autoFollow) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(followBg)
+                            .border(
+                                width = 1.dp,
+                                color = if (autoFollow) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else Color.Transparent,
+                                shape = CircleShape,
+                            )
+                            .clickable {
+                                val next = !autoFollow
+                                autoFollow = next
+                                if (next && activeSectionIndex >= 0 && result != null) {
+                                    val idx = sectionListItemIndex(result!!, activeSectionIndex)
+                                    if (idx >= 0) {
+                                        collapsedSections[activeSectionIndex] = false
+                                        scope.launch {
+                                            runCatching { listState.animateScrollToItem(idx, scrollOffset = -18) }
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .testTag("analysis_follow_toggle"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Icon(PrismIcons.Copy, contentDescription = "복사", modifier = Modifier.size(20.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(if (autoFollow) MaterialTheme.colorScheme.primary else followFg.copy(alpha = 0.45f)),
+                        )
+                        Text(
+                            text = "Follow",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = followFg,
+                        )
                     }
                 }
 
+                // ⋯ 메뉴 (복사 · 다시 분석)
                 if (!loading) {
-                    IconButton(onClick = { runAnalysis(forceRefresh = true) }) {
-                        Icon(PrismIcons.Refresh, contentDescription = "다시 해석", modifier = Modifier.size(20.dp))
+                    Box {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier.testTag("analysis_more_menu"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "더보기",
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                        ) {
+                            if (result != null) {
+                                DropdownMenuItem(
+                                    text = { Text("복사") },
+                                    leadingIcon = { Icon(PrismIcons.Copy, null, modifier = Modifier.size(18.dp)) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        val text = result!!.toShareableText(song.title, song.artistText)
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(ClipData.newPlainText("AI 가사 해석", text))
+                                        Toast.makeText(context, "해석 내용을 클립보드에 복사했습니다", Toast.LENGTH_SHORT).show()
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("다시 분석") },
+                                leadingIcon = { Icon(PrismIcons.Refresh, null, modifier = Modifier.size(18.dp)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    runAnalysis(forceRefresh = true)
+                                },
+                            )
+                        }
                     }
                 }
 
@@ -223,7 +439,8 @@ fun AiSongAnalysisSheet(
                             sheetState.hide()
                             onDismiss()
                         }
-                    }
+                    },
+                    modifier = Modifier.testTag("analysis_close_button"),
                 ) {
                     Icon(PrismIcons.Close, contentDescription = "닫기", modifier = Modifier.size(21.dp))
                 }
@@ -236,16 +453,16 @@ fun AiSongAnalysisSheet(
                             .fillMaxWidth()
                             .height(300.dp)
                             .padding(24.dp),
-                        contentAlignment = Alignment.Center
+                        contentAlignment = Alignment.Center,
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(34.dp),
                                 strokeWidth = 3.dp,
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.primary,
                             )
                             Text(
                                 text = "AI가 전체 가사와 곡의 흐름을 깊이 분석하고 있습니다...",
@@ -260,7 +477,7 @@ fun AiSongAnalysisSheet(
                             Text(
                                 text = "${cfg.provider.label} · $modelName",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
                             )
                         }
                     }
@@ -272,16 +489,16 @@ fun AiSongAnalysisSheet(
                             .fillMaxWidth()
                             .height(260.dp)
                             .padding(24.dp),
-                        contentAlignment = Alignment.Center
+                        contentAlignment = Alignment.Center,
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             Text(
                                 text = error ?: "해석 중 오류가 발생했습니다.",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.error
+                                color = MaterialTheme.colorScheme.error,
                             )
                             Button(onClick = { runAnalysis(forceRefresh = true) }) {
                                 Text("다시 시도")
@@ -292,12 +509,25 @@ fun AiSongAnalysisSheet(
 
                 result != null -> {
                     val data = result!!
+                    val tl = timeline
+                    val positionFractionProvider: () -> Float = remember(tl, canSync) {
+                        {
+                            if (!canSync || tl == null || tl.totalDurationMs <= 0L) -1f
+                            else {
+                                val pos = livePosMs.longValue
+                                if (pos < 0L) -1f else (pos.toFloat() / tl.totalDurationMs.toFloat()).coerceIn(0f, 1f)
+                            }
+                        }
+                    }
+
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f, fill = false),
+                            .weight(1f, fill = false)
+                            .nestedScroll(manualScrollGuard),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         // 분위기 키워드 칩
                         if (data.moodKeywords.isNotEmpty()) {
@@ -307,15 +537,15 @@ fun AiSongAnalysisSheet(
                                         val label = if (kw.startsWith("#")) kw else "#$kw"
                                         Box(
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(999.dp))
+                                                .clip(CircleShape)
                                                 .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.62f))
-                                                .padding(horizontal = 11.dp, vertical = 5.dp)
+                                                .padding(horizontal = 11.dp, vertical = 5.dp),
                                         ) {
                                             Text(
                                                 text = label,
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                             )
                                         }
                                     }
@@ -330,7 +560,7 @@ fun AiSongAnalysisSheet(
                                         text = data.rawFallback,
                                         style = MaterialTheme.typography.bodyMedium,
                                         lineHeight = 22.sp,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
                                     )
                                 }
                             }
@@ -341,20 +571,20 @@ fun AiSongAnalysisSheet(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(16.dp))
+                                            .clip(RoundedCornerShape(20.dp))
                                             .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f))
                                             .border(
                                                 1.dp,
                                                 MaterialTheme.colorScheme.primary.copy(alpha = 0.34f),
-                                                RoundedCornerShape(16.dp)
+                                                RoundedCornerShape(20.dp),
                                             )
-                                            .padding(14.dp)
+                                            .padding(14.dp),
                                     ) {
                                         Text(
                                             text = "한 줄 핵심 요약",
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
+                                            color = MaterialTheme.colorScheme.primary,
                                         )
                                         Spacer(Modifier.height(6.dp))
                                         Text(
@@ -362,16 +592,30 @@ fun AiSongAnalysisSheet(
                                             style = MaterialTheme.typography.bodyLarge,
                                             fontWeight = FontWeight.SemiBold,
                                             lineHeight = 23.sp,
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            color = MaterialTheme.colorScheme.onSurface,
                                         )
                                     }
                                 }
                             }
 
-                            // 2. 곡의 감정선 곡선 시각화 (Canvas 베지어 그래프)
-                            if (data.emotionArc.size >= 2) {
+                            // 2. 실측 시간축 기반 단조 Cubic Bezier 감정 곡선 + 인터랙티브 플레이헤드/노드 탭
+                            if (data.emotionArc.size >= 2 && tl != null && tl.emotionNodes.size >= 2) {
                                 item(key = "emotion_arc") {
-                                    EmotionArcCard(points = data.emotionArc)
+                                    val activeNodeIdx = remember(activeSectionIndex, tl.emotionNodes) {
+                                        if (activeSectionIndex < 0) -1
+                                        else tl.emotionNodes.indexOfLast { it.sectionIndex == activeSectionIndex }
+                                            .takeIf { it >= 0 }
+                                            ?: tl.emotionNodes.indexOfLast { (it.sectionIndex ?: -1) <= activeSectionIndex }
+                                    }
+                                    EmotionArcCard(
+                                        nodes = tl.emotionNodes,
+                                        hasSyncedTimeline = tl.hasSyncedLyrics,
+                                        activeNodeIndex = activeNodeIdx,
+                                        positionFractionProvider = positionFractionProvider,
+                                        onNodeClick = { node ->
+                                            if (tl.hasSyncedLyrics) seekToTimestamp(node.targetMs)
+                                        },
+                                    )
                                 }
                             }
 
@@ -397,13 +641,13 @@ fun AiSongAnalysisSheet(
                                             text = data.backgroundAndTheme,
                                             style = MaterialTheme.typography.bodyMedium,
                                             lineHeight = 22.sp,
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            color = MaterialTheme.colorScheme.onSurface,
                                         )
                                     }
                                 }
                             }
 
-                            // 5. 구간별 전체 가사 상세 해석 (접기/펼치기 지원)
+                            // 5. 라이브 재생 싱크 구간별 전체 가사 해석
                             if (data.sections.isNotEmpty()) {
                                 item(key = "sections_header") {
                                     val anyExpanded = data.sections.indices.any { collapsedSections[it] != true }
@@ -437,183 +681,42 @@ fun AiSongAnalysisSheet(
 
                                 itemsIndexed(
                                     items = data.sections,
-                                    key = { idx, sec -> "sec_${idx}_${sec.sectionTitle}" }
+                                    key = { idx, sec -> "sec_${idx}_${sec.sectionTitle}" },
                                 ) { idx, sec ->
+                                    val secTl = tl?.sections?.getOrNull(idx)
+                                    val isActive = canSync && activeSectionIndex == idx
                                     val collapsed = collapsedSections[idx] == true
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-                                            .border(
-                                                1.dp,
-                                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                                                RoundedCornerShape(16.dp)
-                                            )
-                                            .clickable { collapsedSections[idx] = !collapsed }
-                                            .padding(14.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                                modifier = Modifier.weight(1f),
-                                            ) {
-                                                Text(
-                                                    text = sec.sectionTitle,
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                if (sec.emotionTag.isNotBlank()) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .clip(RoundedCornerShape(8.dp))
-                                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                                                            .padding(horizontal = 7.dp, vertical = 2.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = sec.emotionTag,
-                                                            fontSize = 10.5.sp,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = MaterialTheme.colorScheme.primary,
-                                                            maxLines = 1,
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            Icon(
-                                                imageVector = if (collapsed) PrismIcons.ChevronDown else PrismIcons.ChevronUp,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-
-                                        AnimatedVisibility(visible = !collapsed) {
-                                            Column {
-                                                if (sec.lyricExcerpt.isNotBlank()) {
-                                                    Spacer(Modifier.height(8.dp))
-                                                    Row(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .clip(RoundedCornerShape(10.dp))
-                                                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.65f))
-                                                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                    ) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .width(3.dp)
-                                                                .height(if (sec.translatedExcerpt.isNotBlank()) 44.dp else 30.dp)
-                                                                .clip(RoundedCornerShape(2.dp))
-                                                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.72f))
-                                                        )
-                                                        Spacer(Modifier.width(9.dp))
-                                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                            Text(
-                                                                text = sec.lyricExcerpt,
-                                                                style = MaterialTheme.typography.bodySmall,
-                                                                fontStyle = FontStyle.Italic,
-                                                                lineHeight = 18.sp,
-                                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
-                                                            )
-                                                            if (sec.translatedExcerpt.isNotBlank()) {
-                                                                Text(
-                                                                    text = sec.translatedExcerpt,
-                                                                    style = MaterialTheme.typography.bodySmall,
-                                                                    lineHeight = 17.5.sp,
-                                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.88f),
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                }
-
-                                                Spacer(Modifier.height(8.dp))
-                                                Text(
-                                                    text = sec.interpretation,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    lineHeight = 21.5.sp,
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                                )
-                                            }
+                                    val sectionProgressProvider: () -> Float = remember(secTl, isActive) {
+                                        {
+                                            if (!isActive || secTl == null) 0f
+                                            else LyricSectionTimelineMatcher.sectionProgress(secTl, livePosMs.longValue)
                                         }
                                     }
+                                    LiveSectionCard(
+                                        section = sec,
+                                        timeline = secTl,
+                                        hasSyncedLyrics = tl?.hasSyncedLyrics == true,
+                                        isActive = isActive,
+                                        collapsed = collapsed,
+                                        progressProvider = sectionProgressProvider,
+                                        onToggleCollapse = { collapsedSections[idx] = !collapsed },
+                                        onJump = { secTl?.let { seekToTimestamp(it.startMs) } },
+                                    )
                                 }
                             }
 
-                            // 6. 핵심 표현 · 후리가나 · 은유 카드 (v2 구조화 카드 우선, v1 불릿 폴백)
+                            // 6. 핵심 표현 · 후리가나 · 은유 카드 (시점 듣기 버튼 포함)
                             if (data.expressionCards.isNotEmpty()) {
                                 item(key = "expr_cards") {
                                     AnalysisSectionCard(title = "핵심 표현 · 후리가나 · 은유 노트") {
                                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            data.expressionCards.forEach { card ->
-                                                Column(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clip(RoundedCornerShape(12.dp))
-                                                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.58f))
-                                                        .border(
-                                                            0.75.dp,
-                                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                                                            RoundedCornerShape(12.dp),
-                                                        )
-                                                        .padding(11.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                                ) {
-                                                    Text(
-                                                        text = card.expression,
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                    )
-                                                    if (card.reading.isNotBlank() || card.literalMeaning.isNotBlank()) {
-                                                        Row(
-                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                        ) {
-                                                            if (card.reading.isNotBlank()) {
-                                                                Text(
-                                                                    text = card.reading,
-                                                                    fontSize = 11.5.sp,
-                                                                    fontWeight = FontWeight.SemiBold,
-                                                                    color = MaterialTheme.colorScheme.primary,
-                                                                )
-                                                            }
-                                                            if (card.reading.isNotBlank() && card.literalMeaning.isNotBlank()) {
-                                                                Text(
-                                                                    text = "·",
-                                                                    fontSize = 11.sp,
-                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                )
-                                                            }
-                                                            if (card.literalMeaning.isNotBlank()) {
-                                                                Text(
-                                                                    text = "직역: ${card.literalMeaning}",
-                                                                    fontSize = 11.5.sp,
-                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                    modifier = Modifier.weight(1f, fill = false),
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                    if (card.nuance.isNotBlank()) {
-                                                        Text(
-                                                            text = card.nuance,
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            fontSize = 13.sp,
-                                                            lineHeight = 19.5.sp,
-                                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f),
-                                                        )
-                                                    }
-                                                }
+                                            data.expressionCards.forEachIndexed { idx, card ->
+                                                val matchedTimeMs = tl?.expressionTimesMs?.get(idx)
+                                                ExpressionCardItem(
+                                                    card = card,
+                                                    matchedTimeMs = matchedTimeMs,
+                                                    onJump = { ms -> seekToTimestamp(ms) },
+                                                )
                                             }
                                         }
                                     }
@@ -625,20 +728,20 @@ fun AiSongAnalysisSheet(
                                             data.notableExpressions.forEach { note ->
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                                                 ) {
                                                     Text(
                                                         text = "•",
                                                         style = MaterialTheme.typography.bodyMedium,
                                                         fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.primary
+                                                        color = MaterialTheme.colorScheme.primary,
                                                     )
                                                     Text(
                                                         text = note,
                                                         style = MaterialTheme.typography.bodyMedium,
                                                         lineHeight = 20.5.sp,
                                                         color = MaterialTheme.colorScheme.onSurface,
-                                                        modifier = Modifier.weight(1f)
+                                                        modifier = Modifier.weight(1f),
                                                     )
                                                 }
                                             }
@@ -685,12 +788,12 @@ fun AiSongAnalysisSheet(
                                     .fillMaxWidth()
                                     .padding(top = 4.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
                                     text = data.modelLabel.ifBlank { "AI 해석 완료" },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                                 )
                                 TextButton(onClick = { runAnalysis(forceRefresh = true) }) {
                                     Text("다시 해석하기", fontSize = 12.sp)
@@ -705,6 +808,305 @@ fun AiSongAnalysisSheet(
 }
 
 @Composable
+private fun LiveSectionCard(
+    section: LyricSectionAnalysis,
+    timeline: LyricSectionTimelineMatcher.MatchedSectionTimeline?,
+    hasSyncedLyrics: Boolean,
+    isActive: Boolean,
+    collapsed: Boolean,
+    progressProvider: () -> Float,
+    onToggleCollapse: () -> Unit,
+    onJump: () -> Unit,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val borderColor by animateColorAsState(
+        targetValue = if (isActive) primary.copy(alpha = 0.62f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+        animationSpec = tween(260),
+        label = "secBorder",
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (isActive) primary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        animationSpec = tween(260),
+        label = "secBg",
+    )
+    val shape = RoundedCornerShape(20.dp)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(bgColor)
+            .border(
+                width = if (isActive) 1.35.dp else 1.dp,
+                color = borderColor,
+                shape = shape,
+            )
+            .clickable { onToggleCollapse() },
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        text = section.sectionTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (section.emotionTag.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(primary.copy(alpha = if (isActive) 0.22f else 0.14f))
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = section.emotionTag,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = primary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                Icon(
+                    imageVector = if (collapsed) PrismIcons.ChevronDown else PrismIcons.ChevronUp,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            // 시간 범위(예: 01:08–01:44) + ▶ 점프 버튼만 깔끔하게 배치
+            if (hasSyncedLyrics && timeline != null && timeline.endMs > timeline.startMs) {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    val rangeText = "${LyricSectionTimelineMatcher.formatAnalysisTime(timeline.startMs)}–${LyricSectionTimelineMatcher.formatAnalysisTime(timeline.endMs)}"
+                    Text(
+                        text = rangeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isActive) primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(primary.copy(alpha = if (isActive) 0.22f else 0.12f))
+                            .clickable(onClick = onJump)
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                            .testTag("section_jump_${timeline.sectionIndex}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "구간으로 이동",
+                            tint = primary,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = "점프",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = primary,
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = !collapsed) {
+                Column {
+                    if (section.lyricExcerpt.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.65f))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .height(if (section.translatedExcerpt.isNotBlank()) 44.dp else 30.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(primary.copy(alpha = 0.72f)),
+                            )
+                            Spacer(Modifier.width(9.dp))
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Text(
+                                    text = section.lyricExcerpt,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontStyle = FontStyle.Italic,
+                                    lineHeight = 18.sp,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                                )
+                                if (section.translatedExcerpt.isNotBlank()) {
+                                    Text(
+                                        text = section.translatedExcerpt,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        lineHeight = 17.5.sp,
+                                        color = primary.copy(alpha = 0.88f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = section.interpretation,
+                        style = MaterialTheme.typography.bodyMedium,
+                        lineHeight = 21.5.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+
+        // 활성 구간 하단 얇은 진행률 바 (draw 단계 람다로 읽어 리컴포지션 제로)
+        if (isActive) {
+            val trackColor = primary.copy(alpha = 0.14f)
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp),
+            ) {
+                val frac = progressProvider().coerceIn(0f, 1f)
+                drawRect(color = trackColor, size = size)
+                if (frac > 0f) {
+                    drawRoundRect(
+                        color = primary,
+                        size = Size(size.width * frac, size.height),
+                        cornerRadius = CornerRadius(size.height, size.height),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpressionCardItem(
+    card: ExpressionNoteCard,
+    matchedTimeMs: Long?,
+    onJump: (Long) -> Unit,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.58f))
+            .border(
+                0.75.dp,
+                primary.copy(alpha = 0.18f),
+                RoundedCornerShape(14.dp),
+            )
+            .padding(11.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = card.expression,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            if (matchedTimeMs != null && matchedTimeMs >= 0L) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(primary.copy(alpha = 0.14f))
+                        .clickable { onJump(matchedTimeMs) }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .testTag("expression_jump_${matchedTimeMs}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = "이 표현 시점으로 이동",
+                        tint = primary,
+                        modifier = Modifier.size(12.dp),
+                    )
+                    Text(
+                        text = LyricSectionTimelineMatcher.formatAnalysisTime(matchedTimeMs),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = primary,
+                    )
+                }
+            }
+        }
+
+        if (card.reading.isNotBlank() || card.literalMeaning.isNotBlank()) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (card.reading.isNotBlank()) {
+                    Text(
+                        text = card.reading,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = primary,
+                    )
+                }
+                if (card.reading.isNotBlank() && card.literalMeaning.isNotBlank()) {
+                    Text(
+                        text = "·",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (card.literalMeaning.isNotBlank()) {
+                    Text(
+                        text = "직역: ${card.literalMeaning}",
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
+            }
+        }
+        if (card.nuance.isNotBlank()) {
+            Text(
+                text = card.nuance,
+                style = MaterialTheme.typography.bodySmall,
+                fontSize = 13.sp,
+                lineHeight = 19.5.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f),
+            )
+        }
+    }
+}
+
+@Composable
 private fun NarrativeMetaRow(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -714,7 +1116,7 @@ private fun NarrativeMetaRow(label: String, value: String) {
         Box(
             modifier = Modifier
                 .width(62.dp)
-                .clip(RoundedCornerShape(7.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.13f))
                 .padding(horizontal = 6.dp, vertical = 3.dp),
             contentAlignment = Alignment.Center,
@@ -737,97 +1139,267 @@ private fun NarrativeMetaRow(label: String, value: String) {
     }
 }
 
+/**
+ * 실측 타임스탬프 기반 단조 Cubic Bezier 감정 곡선 카드.
+ * - 각 노드를 매칭된 실제 시간축(`fractionX`)에 배치해 곡의 진짜 클라이맥스 위치를 드러냄
+ * - Fritsch-Carlson 단조 보간으로 오버슈트·상하 클리핑 없이 노드를 매끄럽게 통과
+ * - 실시간 플레이헤드 점을 draw 단계 람다로 그려 리컴포지션 없음
+ * - 각 노드 탭 시 해당 시점으로 즉시 `seekTo` + 현재 구간 노드 강조 라벨 표시
+ */
 @Composable
-private fun EmotionArcCard(points: List<EmotionArcPoint>) {
+private fun EmotionArcCard(
+    nodes: List<LyricSectionTimelineMatcher.MatchedEmotionNode>,
+    hasSyncedTimeline: Boolean,
+    activeNodeIndex: Int,
+    positionFractionProvider: () -> Float,
+    onNodeClick: (LyricSectionTimelineMatcher.MatchedEmotionNode) -> Unit,
+) {
     val primary = MaterialTheme.colorScheme.primary
     val surfaceColor = MaterialTheme.colorScheme.surface
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+
     AnalysisSectionCard(title = "곡의 감정선 · 기승전결 흐름") {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(78.dp)
-            ) {
-                val n = points.size
-                if (n < 2) return@Canvas
-                val padX = 16.dp.toPx()
-                val padTop = 12.dp.toPx()
-                val padBottom = 10.dp.toPx()
-                val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
-                val usableH = (size.height - padTop - padBottom).coerceAtLeast(1f)
-
-                val xs = FloatArray(n)
-                val ys = FloatArray(n)
-                for (i in 0 until n) {
-                    xs[i] = padX + (i.toFloat() / (n - 1)) * usableW
-                    val norm = ((points[i].intensity - 1).coerceIn(0, 4)) / 4f
-                    ys[i] = padTop + (1f - norm) * usableH
-                }
-
-                val curvePath = Path().apply {
-                    moveTo(xs[0], ys[0])
-                    for (i in 0 until n - 1) {
-                        val midX = (xs[i] + xs[i + 1]) * 0.5f
-                        cubicTo(midX, ys[i], midX, ys[i + 1], xs[i + 1], ys[i + 1])
-                    }
-                }
-                val fillPath = Path().apply {
-                    addPath(curvePath)
-                    lineTo(xs[n - 1], size.height)
-                    lineTo(xs[0], size.height)
-                    close()
-                }
-
-                drawPath(
-                    path = fillPath,
-                    brush = Brush.verticalGradient(
-                        listOf(primary.copy(alpha = 0.28f), primary.copy(alpha = 0.02f)),
-                        startY = padTop,
-                        endY = size.height,
-                    ),
-                )
-                drawPath(
-                    path = curvePath,
-                    color = primary.copy(alpha = 0.24f),
-                    style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
-                drawPath(
-                    path = curvePath,
-                    color = primary,
-                    style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
-
-                for (i in 0 until n) {
-                    drawCircle(color = primary.copy(alpha = 0.25f), radius = 7.dp.toPx(), center = Offset(xs[i], ys[i]))
-                    drawCircle(color = surfaceColor, radius = 4.2.dp.toPx(), center = Offset(xs[i], ys[i]))
-                    drawCircle(color = primary, radius = 2.8.dp.toPx(), center = Offset(xs[i], ys[i]))
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                points.forEach { pt ->
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+            // 현재 활성 구간 노드 강조 라벨 (실시간 동기화 시)
+            val activeNode = nodes.getOrNull(activeNodeIndex)
+            if (activeNode != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(primary),
+                        )
                         Text(
-                            text = pt.stage,
-                            fontSize = 10.5.sp,
+                            text = listOf(activeNode.stage, activeNode.emotion)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · "),
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = primary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (pt.emotion.isNotBlank()) {
+                    }
+                    if (hasSyncedTimeline) {
+                        Text(
+                            text = LyricSectionTimelineMatcher.formatAnalysisTime(activeNode.targetMs),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = primary.copy(alpha = 0.85f),
+                        )
+                    }
+                }
+            }
+
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(94.dp)
+                    .pointerInput(nodes, hasSyncedTimeline) {
+                        if (!hasSyncedTimeline) return@pointerInput
+                        detectTapGestures { tapOffset ->
+                            val padX = 16.dp.toPx()
+                            val padTop = 14.dp.toPx()
+                            val padBottom = 14.dp.toPx()
+                            val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
+                            val usableH = (size.height - padTop - padBottom).coerceAtLeast(1f)
+                            val hitRadius = 32.dp.toPx()
+                            var nearestIdx = -1
+                            var nearestDist = Float.MAX_VALUE
+                            nodes.forEachIndexed { idx, node ->
+                                val nx = padX + node.fractionX.coerceIn(0f, 1f) * usableW
+                                val normY = ((node.intensity - 1).coerceIn(0, 4)) / 4f
+                                val ny = padTop + (1f - normY) * usableH
+                                val d = hypot(tapOffset.x - nx, tapOffset.y - ny)
+                                if (d < nearestDist) {
+                                    nearestDist = d
+                                    nearestIdx = idx
+                                }
+                            }
+                            if (nearestIdx >= 0 && nearestDist <= hitRadius) {
+                                onNodeClick(nodes[nearestIdx])
+                            }
+                        }
+                    }
+                    .testTag("emotion_arc_canvas"),
+            ) {
+                val n = nodes.size
+                if (n < 2) return@Canvas
+                val padX = 16.dp.toPx()
+                val padTop = 14.dp.toPx()
+                val padBottom = 14.dp.toPx()
+                val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
+                val usableH = (size.height - padTop - padBottom).coerceAtLeast(1f)
+                val minY = padTop
+                val maxY = size.height - padBottom
+
+                // 은은한 기준선 (저/중/고)
+                val gridColor = onSurfaceVariant.copy(alpha = 0.10f)
+                listOf(0f, 0.5f, 1f).forEach { level ->
+                    val gy = padTop + level * usableH
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(padX, gy),
+                        end = Offset(size.width - padX, gy),
+                        strokeWidth = 0.8.dp.toPx(),
+                    )
+                }
+
+                val xs = FloatArray(n)
+                val ys = FloatArray(n)
+                for (i in 0 until n) {
+                    xs[i] = padX + nodes[i].fractionX.coerceIn(0f, 1f) * usableW
+                    val norm = ((nodes[i].intensity - 1).coerceIn(0, 4)) / 4f
+                    ys[i] = padTop + (1f - norm) * usableH
+                }
+
+                val segments = LyricSectionTimelineMatcher.computeMonotoneCubicSegments(xs, ys, minY, maxY)
+                val curvePath = Path().apply {
+                    moveTo(xs[0], ys[0])
+                    segments.forEach { seg ->
+                        cubicTo(seg.c1x, seg.c1y, seg.c2x, seg.c2y, seg.x1, seg.y1)
+                    }
+                }
+                val fillPath = Path().apply {
+                    addPath(curvePath)
+                    lineTo(xs[n - 1], maxY + 6.dp.toPx())
+                    lineTo(xs[0], maxY + 6.dp.toPx())
+                    close()
+                }
+
+                // 곡선 아래 은은한 그라데이션 채우기
+                drawPath(
+                    path = fillPath,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            primary.copy(alpha = 0.26f),
+                            primary.copy(alpha = 0.08f),
+                            Color.Transparent,
+                        ),
+                        startY = padTop,
+                        endY = maxY + 6.dp.toPx(),
+                    ),
+                )
+                // 외곽 글로우 + 메인 곡선
+                drawPath(
+                    path = curvePath,
+                    color = primary.copy(alpha = 0.20f),
+                    style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+                drawPath(
+                    path = curvePath,
+                    color = primary,
+                    style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+
+                // 각 단계 노드 렌더링 (현재 활성 노드는 강조 후광)
+                for (i in 0 until n) {
+                    val isCurrentNode = i == activeNodeIndex
+                    if (isCurrentNode) {
+                        drawCircle(
+                            color = primary.copy(alpha = 0.30f),
+                            radius = 10.dp.toPx(),
+                            center = Offset(xs[i], ys[i]),
+                        )
+                    } else {
+                        drawCircle(
+                            color = primary.copy(alpha = 0.18f),
+                            radius = 6.5.dp.toPx(),
+                            center = Offset(xs[i], ys[i]),
+                        )
+                    }
+                    drawCircle(
+                        color = surfaceColor,
+                        radius = if (isCurrentNode) 5.2.dp.toPx() else 4.0.dp.toPx(),
+                        center = Offset(xs[i], ys[i]),
+                    )
+                    drawCircle(
+                        color = primary,
+                        radius = if (isCurrentNode) 3.6.dp.toPx() else 2.6.dp.toPx(),
+                        center = Offset(xs[i], ys[i]),
+                    )
+                }
+
+                // 실시간 재생 위치 플레이헤드 점 (draw 단계에서 람다 호출 → 리컴포지션 없음)
+                val posFrac = positionFractionProvider()
+                if (posFrac in 0f..1f && segments.isNotEmpty()) {
+                    val playX = padX + posFrac * usableW
+                    val playY = LyricSectionTimelineMatcher.evaluateCurveYAtX(segments, playX).coerceIn(minY, maxY)
+                    drawLine(
+                        color = primary.copy(alpha = 0.28f),
+                        start = Offset(playX, playY),
+                        end = Offset(playX, maxY + 4.dp.toPx()),
+                        strokeWidth = 1.2.dp.toPx(),
+                    )
+                    drawCircle(
+                        color = primary.copy(alpha = 0.32f),
+                        radius = 8.5.dp.toPx(),
+                        center = Offset(playX, playY),
+                    )
+                    drawCircle(
+                        color = Color.White,
+                        radius = 4.6.dp.toPx(),
+                        center = Offset(playX, playY),
+                    )
+                    drawCircle(
+                        color = primary,
+                        radius = 2.8.dp.toPx(),
+                        center = Offset(playX, playY),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                nodes.forEachIndexed { idx, node ->
+                    val isCurrent = idx == activeNodeIndex
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isCurrent) primary.copy(alpha = 0.12f) else Color.Transparent)
+                            .clickable(enabled = hasSyncedTimeline) { onNodeClick(node) }
+                            .padding(horizontal = 3.dp, vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = node.stage,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isCurrent) primary else primary.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (node.emotion.isNotBlank()) {
                             Text(
-                                text = pt.emotion,
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = node.emotion,
+                                fontSize = 9.5.sp,
+                                color = if (isCurrent) MaterialTheme.colorScheme.onSurface else onSurfaceVariant,
+                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (hasSyncedTimeline) {
+                            Text(
+                                text = LyricSectionTimelineMatcher.formatAnalysisTime(node.targetMs),
+                                fontSize = 9.sp,
+                                color = if (isCurrent) primary else onSurfaceVariant.copy(alpha = 0.72f),
+                                maxLines = 1,
                             )
                         }
                     }
@@ -845,20 +1417,20 @@ private fun AnalysisSectionCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
             .border(
                 1.dp,
                 MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                RoundedCornerShape(16.dp)
+                RoundedCornerShape(20.dp),
             )
-            .padding(14.dp)
+            .padding(14.dp),
     ) {
         Text(
             text = title,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
+            color = MaterialTheme.colorScheme.primary,
         )
         Spacer(Modifier.height(7.dp))
         content()

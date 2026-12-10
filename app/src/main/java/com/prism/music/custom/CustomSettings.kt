@@ -499,7 +499,7 @@ object CustomSettings {
 
     fun isLiquidAmbientBackdropEnabled(context: Context): Boolean {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getBoolean(KEY_LIQUID_AMBIENT_BACKDROP, true)
+        return prefs.getBoolean(KEY_LIQUID_AMBIENT_BACKDROP, false)
     }
 
     fun setLiquidAmbientBackdropEnabled(context: Context, enabled: Boolean) {

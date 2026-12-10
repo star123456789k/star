@@ -898,8 +898,10 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
 
     ArtworkAccent(palette) {
         Box(Modifier.fillMaxSize().onSizeChanged { with(density) { pageHeight = it.height.toDp(); pageWidth = it.width.toDp() } }) {
-            FrostedBackdrop(frost, palette, heroHeight, heroScroll, parallax = if (hero) 0.5f else 0.35f, bleed = true)
-            com.prism.music.custom.GlobalAppMoodBackdrop(Modifier.fillMaxSize())
+            com.prism.music.ui.theme.DetailScreenBackdrop(
+                settings = settings,
+                ambientFallback = { m -> FrostedBackdrop(frost, palette, heroHeight, heroScroll, m, parallax = if (hero) 0.5f else 0.35f, bleed = true) },
+            ) { scrollEdgeBackdrop ->
             val header: @Composable () -> Unit = {
                 if (hero) HeroHeader(type, shown, art, { if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset else 0 }, heroHeight)
                 else Header(type, shown, art, coverKey) { coverSheet = true }
@@ -1134,7 +1136,7 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
             ) { songRows.of(playingRowId, playingAt) }
 
             ScrollEdge({ solid }, statusTop + 60.dp + 34.dp, pageHeight) { m ->
-                FrostedBackdrop(frost, palette, heroHeight, heroScroll, m, parallax = if (hero) 0.5f else 0.35f, bleed = true)
+                scrollEdgeBackdrop(m)
             }
             CollectionTopBar(
                 title, { solid },
@@ -1148,6 +1150,7 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                 onShare = { sharing = true },
                 onMore = { pageMenu = true },
             )
+            }
         }
 
         // The page's ⋯ is the same sheet as a long press on its card (play, shuffle, play next, queue, DJ set), with

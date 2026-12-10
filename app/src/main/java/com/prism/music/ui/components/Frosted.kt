@@ -469,10 +469,11 @@ fun AmbientFrost(modifier: Modifier = Modifier) {
     val c = com.prism.music.ui.theme.LocalContainer.current
     val current by c.player.currentSong.collectAsState()
     val recent by c.library.recent.collectAsState()
-    val url = current?.thumbnail ?: recent.firstOrNull()?.thumbnail
+    val liked by c.library.liked.collectAsState()
+    val url = current?.thumbnail ?: recent.firstOrNull()?.thumbnail ?: liked.firstOrNull()?.thumbnail
     val frost = rememberFrost(url)
     val palette = rememberArtPalette(url)
-    FrostedBackdrop(frost, palette, AmbientFrostHeight, { 0f }, modifier, parallax = 0f, ambient = true)
+    FrostedBackdrop(frost, palette, AmbientFrostHeight, { 0f }, modifier, parallax = 0f, bleed = true, ambient = true)
 }
 
 /** How much of the top of a page the ambient frost's picture covers before it runs down the page. */

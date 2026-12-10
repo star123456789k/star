@@ -28,6 +28,7 @@ class InnerTube(
     private val http: OkHttpClient,
     private val settingsProvider: () -> AppSettings,
     private val saveVisitorData: (String) -> Unit = {},
+    private val browseHttp: OkHttpClient = http,
 ) {
     private val current: AppSettings get() = settingsProvider()
 
@@ -173,10 +174,16 @@ class InnerTube(
         }
     }
 
+    /** 프록시 전환 시 기존 지역 visitor 캐시를 비워 다음 탐색 요청이 새 경로 기준으로 초기화되도록 합니다. */
+    fun resetClientSession() {
+        versionChecked = false
+        fetchedVisitor = ""
+    }
+
     private fun fetchClientVersion() {
         runCatching {
             val req = Request.Builder().url(ORIGIN).header("User-Agent", USER_AGENT).build()
-            val html = http.newCall(req).execute().use { it.body.string() }
+            val html = browseHttp.newCall(req).execute().use { it.body.string() }
             Regex("\"INNERTUBE_CLIENT_VERSION\":\"([^\"]+)\"").find(html)?.groupValues?.get(1)?.let { clientVersion = it }
             if (current.visitorData.isBlank()) {
                 Regex("\"VISITOR_DATA\":\"([^\"]+)\"").find(html)?.groupValues?.get(1)?.let { fetchedVisitor = it; saveVisitorData(it) }
@@ -302,7 +309,8 @@ class InnerTube(
             .post(payload.toString().toRequestBody(JSON_TYPE))
             .applyHeaders(anonymous)
             .build()
-        return http.newCall(req).execute().use { resp ->
+        val client = if (com.prism.music.custom.CustomProxyManager.isBrowseOrSearchEndpoint(endpoint)) browseHttp else http
+        return client.newCall(req).execute().use { resp ->
             val text = resp.body.string()
             if (!resp.isSuccessful) {
                 val msg = runCatching { json.parseToJsonElement(text).str("error", "message") }.getOrNull()
@@ -352,7 +360,8 @@ class InnerTube(
             .header("X-YouTube-Client-Name", "1")
             .header("X-YouTube-Client-Version", WEB_CLIENT_VERSION)
             .build()
-        http.newCall(req).execute().use { resp ->
+        val client = if (com.prism.music.custom.CustomProxyManager.isBrowseOrSearchEndpoint(endpoint)) browseHttp else http
+        client.newCall(req).execute().use { resp ->
             val text = resp.body.string()
             if (!resp.isSuccessful) throw InnerTubeException("YouTube returned HTTP ${resp.code}", resp.code)
             json.parseToJsonElement(text).jsonObject

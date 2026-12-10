@@ -19,6 +19,7 @@ object CustomBackupHelper {
         "custom_notification_prefs",       // CustomNotificationIconHelper (알림 아이콘 스타일)
         CustomArtistSortStore.PREFS_NAME,  // CustomArtistSortStore (곡별 플레이리스트 정렬용 아티스트명 & 통일 규칙)
         SponsorBlockManager.PREFS_NAME,    // SponsorBlockManager (SponsorBlock 활성화 · 카테고리 · 알림 · 스크러버 표시)
+        CustomProxyManager.PREFS_NAME,     // CustomProxyManager (검색·탐색 전용 내장 프록시 설정)
     )
 
     /** filesDir 하위 커스텀 캐시 디렉토리 */
@@ -70,6 +71,7 @@ object CustomBackupHelper {
         runCatching { CustomSongStats.reloadFromDisk(context) }
         runCatching { CustomSettings.reload(context) }
         runCatching { SponsorBlockManager.reload(context) }
+        runCatching { CustomProxyManager.reload(context) }
         runCatching { AiTranslationConfigStore.init(context) }
         runCatching { FloatingLyricsSettings.reload(context) }
         runCatching { CustomArtistSortStore.reload(context) }

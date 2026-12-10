@@ -375,10 +375,63 @@ fun ScreenBackdrop(screen: BackdropScreen, content: @Composable BoxScope.() -> U
 }
 
 /**
- * Whether the Default background is the frost from what's playing. Pure black in dark mode means black pages (Reddit,
- * Pixel 9 Pro: "AMOLED mode stays grey"), so the frost steps aside for it.
+ * Whether the Default (Ambient) background draws the album-cover frost.
+ * FrostedBackdrop already adapts smoothly to Pure Black (AMOLED) via deeper dark wash,
+ * so Ambient remains visibly consistent between Home and Playlist/Artist screens.
  */
-fun ambientFrostShown(s: com.prism.music.data.prefs.AppSettings, dark: Boolean): Boolean = s.frostedPages && !(dark && s.pureBlack)
+fun ambientFrostShown(s: com.prism.music.data.prefs.AppSettings, dark: Boolean): Boolean = s.frostedPages
+
+/**
+ * Resolves the active theme backdrop for detail screens (Playlist, Album, Artist).
+ * Uses Library's configured backdrop if customized, otherwise falls back to Home's backdrop.
+ * Returns [Backdrop.DEFAULT] when Ambient is selected so detail screens render their own cover frost.
+ */
+fun resolveDetailBackdrop(s: com.prism.music.data.prefs.AppSettings): Pair<Backdrop, String?> {
+    val lib = Backdrop.parse(s.backdrops[BackdropScreen.LIBRARY.name])
+    if (lib.first != Backdrop.DEFAULT) return lib
+    return Backdrop.parse(s.backdrops[BackdropScreen.HOME.name])
+}
+
+/**
+ * Renders the chosen theme backdrop behind Collection (Playlist/Album) and Artist pages:
+ * - When Ambient ([Backdrop.DEFAULT]) is active, delegates to [ambientFallback] (the screen's cover frost).
+ * - When a Liquid Glass or any other custom theme backdrop is selected, renders that theme backdrop
+ *   behind both the page content and its [ScrollEdge] header using a shared motion clock.
+ */
+@Composable
+fun DetailScreenBackdrop(
+    settings: com.prism.music.data.prefs.AppSettings,
+    ambientFallback: @Composable (Modifier) -> Unit,
+    content: @Composable BoxScope.(scrollEdgeBackdrop: @Composable (Modifier) -> Unit) -> Unit,
+) {
+    val (style, photo) = resolveDetailBackdrop(settings)
+    val solid = if (style == Backdrop.COLOR) Backdrop.solidColor(photo) else null
+    val motion = settings.backdropMotion && !settings.reduceMotion
+    val sharedClock = if (style.kind == BackdropKind.LIQUID_GLASS) {
+        drift(motion, 26_000, 0.18f)
+    } else null
+    val draw: @Composable (Modifier) -> Unit = { m ->
+        CompositionLocalProvider(com.prism.music.custom.LocalBackdropClock provides sharedClock) {
+            when {
+                solid != null -> Box(m.fillMaxSize().drawBehind { drawSolid(solid) })
+                style != Backdrop.DEFAULT -> BackdropLayer(style, photo, settings.backdropDim, motion, m)
+                else -> ambientFallback(m)
+            }
+        }
+    }
+    draw(Modifier.fillMaxSize())
+    com.prism.music.custom.GlobalAppMoodBackdrop(
+        modifier = Modifier.fillMaxSize(),
+        darkSurface = if (solid != null) solidIsDark(solid) else LocalIsDark.current,
+    )
+    CompositionLocalProvider(LocalFrosted provides (settings.frostedPages || style != Backdrop.DEFAULT)) {
+        if (solid != null) {
+            SolidInk(solid, bars = true) { Box(Modifier.fillMaxSize()) { content(draw) } }
+        } else {
+            Box(Modifier.fillMaxSize()) { content(draw) }
+        }
+    }
+}
 
 /** One background, at any size (the settings previews use it too). */
 @Composable

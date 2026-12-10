@@ -519,7 +519,7 @@ fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean =
                         },
                     ),
                     info = "표지 유리 베벨·스와이프 반사광, 비주얼라이저·분위기 광학 커스틱, 다이내믹 아일랜드·엣지 링 유리 광택, 그리고 홈/페이지의 앰비언트 배경을 리퀴드 글래스 전용 광학 배경으로 전환할지 개별 제어합니다.",
-                    changed = !glassCoverSheen || !glassVizOptics || !glassIslandBlur || !liquidAmbientBackdrop,
+                    changed = !glassCoverSheen || !glassVizOptics || !glassIslandBlur || liquidAmbientBackdrop,
                 )
             }
         }
