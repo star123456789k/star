@@ -4,6 +4,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
@@ -19,12 +25,38 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+internal fun isBluetoothOutputDeviceType(type: Int): Boolean {
+    if (type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) return true
+    if (Build.VERSION.SDK_INT >= 28 && type == AudioDeviceInfo.TYPE_HEARING_AID) return true
+    if (Build.VERSION.SDK_INT >= 31 && (type == AudioDeviceInfo.TYPE_BLE_HEADSET || type == AudioDeviceInfo.TYPE_BLE_SPEAKER)) return true
+    if (Build.VERSION.SDK_INT >= 33 && type == AudioDeviceInfo.TYPE_BLE_BROADCAST) return true
+    return false
+}
+
+/**
+ * 기본 사용자 싱크 오프셋과 블루투스 무선 오디오 지연 보정값을 합산한 최종 햅틱 지연(ms)을 계산합니다.
+ * - 양수(+)일수록 FFT 링 버퍼에서 더 과거 시점을 읽어 진동이 소리 지연(블루투스 A2DP 등)에 맞춰 늦게 울립니다.
+ */
+internal fun computeEffectiveHapticDelayMs(
+    baseSyncMs: Int,
+    isBluetoothConnected: Boolean,
+    btAutoEnabled: Boolean,
+    btDelayMs: Int,
+): Int {
+    val btExtra = if (isBluetoothConnected && btAutoEnabled) {
+        btDelayMs.coerceIn(CustomSettings.MIN_BASS_HAPTIC_BT_DELAY_MS, CustomSettings.MAX_BASS_HAPTIC_BT_DELAY_MS)
+    } else {
+        0
+    }
+    return (baseSyncMs + btExtra).coerceIn(-120, 600)
+}
+
 /**
  * PlaybackService에서 실행되는 전역 서브우퍼·저음 촉각 햅틱 컨트롤러.
  * - 앱 내 재생 화면뿐 아니라 홈 화면·다른 앱 사용 중에도 동일하게 연속 극저음 럼블 + 킥 햅틱을 전달합니다.
  * - `ReactiveAudioEngine`의 타임스탬프 동기화 FFT 링 버퍼(512슬롯 ≈ 5.4초)에서 `player.currentPosition`에
  *   정확히 대응하는 프레임을 조회해 ExoPlayer 오디오 선행 버퍼 밀림을 자동 보정하며,
- *   물리 진동 모터 기동 리드(+14ms) 및 사용자 싱크 오프셋(블루투스 지연 보정 등)까지 반영합니다.
+ *   물리 진동 모터 기동 리드(+14ms), 사용자 싱크 오프셋, 블루투스 오디오 출력 자동 지연 보정까지 반영합니다.
  * - 설정 강도가 `끄기(0)`이거나, 일시정지, 또는 화면 꺼짐 시 즉시 `ReactiveAudioEngine`을 해제해 CPU/배터리를 0%로 유지합니다.
  */
 class GlobalBassHapticController(
@@ -33,19 +65,36 @@ class GlobalBassHapticController(
     private val scope: CoroutineScope,
 ) {
     private val power = context.getSystemService(PowerManager::class.java)
+    private val audioManager = context.getSystemService(AudioManager::class.java)
     private val engine = BassHapticEngine(context.applicationContext)
     private val audioFrame = ReactiveAudioFrame(ReactiveAudioEngine.BAND_COUNT)
 
     private var levelJob: Job? = null
     private var syncJob: Job? = null
+    private var btAutoJob: Job? = null
+    private var btDelayJob: Job? = null
     private var tickJob: Job? = null
     private var receiverRegistered = false
+    private var audioCallbackRegistered = false
     private var audioAcquired = false
 
     private var hapticLevel: Int = CustomSettings.getBassHapticLevel(context)
     @Volatile private var syncOffsetMs: Int = CustomSettings.getBassHapticSyncMs(context)
+    @Volatile private var btAutoDelayEnabled: Boolean = CustomSettings.isBassHapticBtAutoDelayEnabled(context)
+    @Volatile private var btDelayMs: Int = CustomSettings.getBassHapticBtDelayMs(context)
+    @Volatile private var bluetoothAudioConnected: Boolean = false
     private var screenInteractive: Boolean = true
     private var currentSongId: String? = null
+
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            refreshBluetoothRoute()
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            refreshBluetoothRoute()
+        }
+    }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
@@ -66,6 +115,8 @@ class GlobalBassHapticController(
         if (TvDevice.isTv(context)) return
         screenInteractive = power?.isInteractive != false
         registerScreenReceiver()
+        registerAudioDeviceCallback()
+        refreshBluetoothRoute()
 
         levelJob = scope.launch(Dispatchers.Main) {
             CustomSettings.observeBassHapticLevel(context).collect { level ->
@@ -78,6 +129,16 @@ class GlobalBassHapticController(
                 syncOffsetMs = offset
             }
         }
+        btAutoJob = scope.launch(Dispatchers.Main) {
+            CustomSettings.observeBassHapticBtAutoDelayEnabled(context).collect { enabled ->
+                btAutoDelayEnabled = enabled
+            }
+        }
+        btDelayJob = scope.launch(Dispatchers.Main) {
+            CustomSettings.observeBassHapticBtDelayMs(context).collect { delayMs ->
+                btDelayMs = delayMs
+            }
+        }
         onSongChanged()
         onPlaybackChanged()
     }
@@ -87,7 +148,12 @@ class GlobalBassHapticController(
         levelJob = null
         syncJob?.cancel()
         syncJob = null
+        btAutoJob?.cancel()
+        btAutoJob = null
+        btDelayJob?.cancel()
+        btDelayJob = null
         stopLoop()
+        unregisterAudioDeviceCallback()
         unregisterScreenReceiver()
         currentSongId = null
     }
@@ -101,7 +167,29 @@ class GlobalBassHapticController(
 
     fun onPlaybackChanged() {
         if (TvDevice.isTv(context)) return
+        refreshBluetoothRoute()
         syncLoop()
+    }
+
+    private fun refreshBluetoothRoute() {
+        val am = audioManager ?: return
+        bluetoothAudioConnected = runCatching {
+            am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { isBluetoothOutputDeviceType(it.type) }
+        }.getOrDefault(false)
+    }
+
+    private fun registerAudioDeviceCallback() {
+        if (audioCallbackRegistered) return
+        runCatching {
+            audioManager?.registerAudioDeviceCallback(audioDeviceCallback, Handler(Looper.getMainLooper()))
+            audioCallbackRegistered = true
+        }
+    }
+
+    private fun unregisterAudioDeviceCallback() {
+        if (!audioCallbackRegistered) return
+        audioCallbackRegistered = false
+        runCatching { audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback) }
     }
 
     private fun syncLoop() {
@@ -128,8 +216,14 @@ class GlobalBassHapticController(
                 if (hapticLevel <= 0 || !screenInteractive || !player.isPlaying || songId == null) {
                     break
                 }
-                // 물리 진동 모터 기동 리드(+14ms) 적용 후, 사용자 싱크 오프셋(+ms = 블루투스 등 소리 지연에 맞춰 진동 늦춤) 반영
-                val samplePosMs = (player.currentPosition + MOTOR_LEAD_MS - syncOffsetMs.toLong()).coerceAtLeast(0L)
+                // 물리 진동 모터 기동 리드(+14ms) 적용 후, 사용자 싱크 오프셋 + 블루투스 자동 지연 보정 반영
+                val effectiveDelayMs = computeEffectiveHapticDelayMs(
+                    baseSyncMs = syncOffsetMs,
+                    isBluetoothConnected = bluetoothAudioConnected,
+                    btAutoEnabled = btAutoDelayEnabled,
+                    btDelayMs = btDelayMs,
+                )
+                val samplePosMs = (player.currentPosition + MOTOR_LEAD_MS - effectiveDelayMs.toLong()).coerceAtLeast(0L)
                 val matched = ReactiveAudioEngine.sampleAt(samplePosMs, songId.hashCode(), audioFrame)
                 if (!matched) audioFrame.decay(0.016f)
                 engine.step(

@@ -60,6 +60,8 @@ data class LyricSectionAnalysis(
     val interpretation: String,
     val startTimeSec: Int? = null,
     val endTimeSec: Int? = null,
+    val phase: String = "",
+    val intensity: Int = 0, // 1..5 (0 = legacy v2 cache without per-section intensity)
 )
 
 data class SongAnalysisResult(
@@ -76,6 +78,26 @@ data class SongAnalysisResult(
     val modelLabel: String = "",
     val analyzedAt: Long = 0L,
 ) {
+    /**
+     * Single Source of Truth 감정선 포인트 목록.
+     * 신규 통합 스키마(sections에 intensity 1..5 포함)에서는 sections와 1:1로 일치하는 곡선을 생성하고,
+     * 기존 v2 캐시에서는 저장된 emotionArc로 매끄럽게 폴백합니다.
+     */
+    fun resolvedEmotionArc(): List<EmotionArcPoint> {
+        val hasUnifiedSections = sections.size >= 2 && sections.any { it.intensity in 1..5 }
+        if (hasUnifiedSections) {
+            return sections.mapIndexed { idx, sec ->
+                val fallbackIntensity = emotionArc.getOrNull(idx)?.intensity ?: 3
+                val label = sec.phase.trim().ifBlank { sec.sectionTitle.trim() }.ifBlank { "구간 ${idx + 1}" }
+                EmotionArcPoint(
+                    stage = label,
+                    emotion = sec.emotionTag.trim(),
+                    intensity = (if (sec.intensity in 1..5) sec.intensity else fallbackIntensity).coerceIn(1, 5),
+                )
+            }
+        }
+        return emotionArc
+    }
     fun toShareableText(songTitle: String, artist: String): String = buildString {
         appendLine("🎵 $songTitle" + if (artist.isNotBlank()) " - $artist" else "")
         appendLine()
@@ -343,6 +365,8 @@ object AiSongAnalyzer {
                     result.sections.forEach { sec ->
                         put(JSONObject().apply {
                             put("sectionTitle", sec.sectionTitle)
+                            if (sec.phase.isNotBlank()) put("phase", sec.phase)
+                            if (sec.intensity in 1..5) put("intensity", sec.intensity)
                             put("lyricExcerpt", sec.lyricExcerpt)
                             put("translatedExcerpt", sec.translatedExcerpt)
                             put("emotionTag", sec.emotionTag)
@@ -444,16 +468,12 @@ object AiSongAnalyzer {
     "setting": "노래가 펼쳐지는 시간적·공간적·계절적 배경 (1문장)",
     "titleMeaning": "곡 제목에 담긴 표면적 의미와 숨은 상징/중의성 (1~2문장)"
   },
-  "emotionArc": [
-    { "stage": "도입", "emotion": "짧은 감정어(2~5자)", "intensity": 2 },
-    { "stage": "전개", "emotion": "짧은 감정어", "intensity": 3 },
-    { "stage": "절정", "emotion": "짧은 감정어", "intensity": 5 },
-    { "stage": "여운", "emotion": "짧은 감정어", "intensity": 3 }
-  ],
   "backgroundAndTheme": "노래 전체를 관통하는 서사, 상징 체계, 정서적 여운을 4~6문장으로 깊이 있게 설명",
   "sections": [
     {
-      "sectionTitle": "1절 / 프리코러스 / 후렴 / 2절 / 브릿지 / 아웃트로 등 흐름에 맞게 4~7개 구간",
+      "sectionTitle": "1절 / 프리코러스 / 후렴 / 2절 / 브릿지 / 아웃트로 등 곡 흐름에 맞게 4~6개 구간",
+      "phase": "기승전결 단계 라벨 (예: 도입, 전개, 고조, 절정, 전환, 여운)",
+      "intensity": 3,
       "startTimeSec": 12,
       "endTimeSec": 45,
       "emotionTag": "이 구간의 핵심 정서 1단어(예: 체념, 벅참, 그리움)",
@@ -478,8 +498,8 @@ object AiSongAnalyzer {
 
 규칙:
 - 모든 설명은 자연스럽고 품격 있는 한국어로 작성하세요.
-- emotionArc의 intensity는 1(가장 잔잔함)부터 5(감정·사비 폭발) 사이의 정수 4~6개 단계로 구성하세요.
-- 전체 가사의 처음부터 끝까지 빠짐없이 흐름대로 구간을 나눠 해석하세요.
+- sections 배열이 상단 감정 곡선과 하단 구간 카드의 단일 원본입니다. 각 구간에 intensity(1=가장 잔잔함 ~ 5=감정·사비 폭발)와 phase(도입·전개·절정·여운 등)를 반드시 기입해 감정선 흐름이 한눈에 드러나게 하세요.
+- 전체 가사의 처음부터 끝까지 빠짐없이 흐름대로 4~6개 구간으로 나눠 해석하세요.
 - [전체 가사]에 [mm:ss] 타임스탬프가 포함된 경우, 각 구간의 실제 시작/종료 초를 정수 startTimeSec, endTimeSec에 정확히 기록하세요 (타임스탬프가 없으면 생략).
 - 각 구간의 lyricExcerpt와 expressionCards의 expression은 [전체 가사]에 실제로 등장하는 원문 구절을 타임스탬프([mm:ss]) 없이 변형 없이 그대로 인용하세요.
 - 할루시네이션 방지(필수): 곡 제목·아티스트 메타데이터와 가사 원문에 명시되지 않은 인명(보컬 본명·작곡가·프로듀서 이름·별명 등)이나 확인되지 않은 제작 비화는 절대 추측하거나 지어내지 마세요.
@@ -577,6 +597,15 @@ object AiSongAnalyzer {
             for (i in 0 until arr.length()) {
                 val item = arr.optJSONObject(i) ?: continue
                 val title = item.optString("sectionTitle", "").trim().ifBlank { "구간 ${i + 1}" }
+                val phase = item.optString("phase", "").trim()
+                val rawIntensity = if (item.has("intensity") && !item.isNull("intensity")) {
+                    item.optInt("intensity", 0)
+                } else 0
+                val normalizedIntensity = when {
+                    rawIntensity in 1..5 -> rawIntensity
+                    rawIntensity > 5 -> ((rawIntensity.coerceIn(0, 100) / 20f).toInt() + 1).coerceIn(1, 5)
+                    else -> 0
+                }
                 val excerpt = item.optString("lyricExcerpt", "").trim()
                 val transExcerpt = item.optString("translatedExcerpt", "").trim()
                 val emotionTag = item.optString("emotionTag", "").trim()
@@ -597,6 +626,8 @@ object AiSongAnalyzer {
                             interpretation = interp,
                             startTimeSec = startSec,
                             endTimeSec = endSec,
+                            phase = phase,
+                            intensity = normalizedIntensity,
                         )
                     )
                 }

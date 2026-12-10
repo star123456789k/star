@@ -114,7 +114,7 @@ enum class SettingsSection(val key: String, private val titleProvider: () -> Str
     LICENSES("licenses", { tr(R.string.open_source_licenses) }, PrismIcons.Info),
     /** Not on the hub: Customize Prism's pages. */
     COLOR("color", { tr(R.string.color_2) }, PrismIcons.Palette),
-    TEXT("text", { tr(R.string.text) }, PrismIcons.Signature),
+    TEXT("text", { tr(R.string.text) }, com.prism.music.custom.CustomCommentIcons.TypographyAa),
     ICONS("icons", { tr(R.string.icons_shapes) }, PrismIcons.Category),
     GLASS("glass", { tr(R.string.glass_backgrounds) }, PrismIcons.Photo),
     INTERFACE("interface", { tr(R.string.tabs_mini_player) }, PrismIcons.Customize),
@@ -307,12 +307,19 @@ internal fun AccountCard() {
         else Icon(PrismIcons.ChevronRight, null, tint = ink)
     }
     // Another channel of the same Google account (brand accounts), or another Google account altogether.
-    if (s.isLoggedIn) Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 8.dp)) {
-        PrismTextButton(onClick = { switching = true }) {
-            Icon(PrismIcons.Person, null, Modifier.size(18.dp), tint = ink); Spacer(Modifier.width(6.dp)); Text(tr(R.string.switch_account), color = ink)
-        }
-        PrismTextButton(onClick = { nav.go(Routes.LOGIN_ADD) }) {
-            Icon(PrismIcons.Add, null, Modifier.size(18.dp), tint = ink); Spacer(Modifier.width(6.dp)); Text(tr(R.string.add_a_google_account), color = ink)
+    if (s.isLoggedIn) {
+        androidx.compose.material3.HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            thickness = 0.5.dp,
+            color = ink.copy(alpha = 0.16f),
+        )
+        Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 8.dp)) {
+            PrismTextButton(onClick = { switching = true }) {
+                Icon(PrismIcons.Person, null, Modifier.size(18.dp), tint = ink); Spacer(Modifier.width(6.dp)); Text(tr(R.string.switch_account), color = ink)
+            }
+            PrismTextButton(onClick = { nav.go(Routes.LOGIN_ADD) }) {
+                Icon(PrismIcons.Add, null, Modifier.size(18.dp), tint = ink); Spacer(Modifier.width(6.dp)); Text(tr(R.string.add_a_google_account), color = ink)
+            }
         }
     }
     // #372, #373, #377: YouTube's own answers say it isn't taking Prism's requests as this account.

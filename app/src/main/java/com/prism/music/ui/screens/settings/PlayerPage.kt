@@ -576,6 +576,30 @@ internal fun PlayerVisualizerRows() {
         if (lvl > 0) hapticPreview.preview(lvl)
     }
     if (hapticLevel > 0) {
+        val btAuto = com.prism.music.custom.CustomSettings.rememberBassHapticBtAutoDelayEnabled()
+        SwitchRow(
+            "블루투스 지연 자동 보정",
+            btAuto,
+            info = "블루투스 이어폰·헤드폰 연결을 자동 감지해 무선 오디오 지연만큼 진동을 늦춰 소리·진동 싱크를 맞춥니다.",
+            changed = !btAuto,
+        ) { com.prism.music.custom.CustomSettings.setBassHapticBtAutoDelayEnabled(context, it) }
+        if (btAuto) {
+            val btDelayMs = com.prism.music.custom.CustomSettings.rememberBassHapticBtDelayMs()
+            SliderRow(
+                "블루투스 지연 보정 시간",
+                btDelayMs.toFloat(),
+                com.prism.music.custom.CustomSettings.MIN_BASS_HAPTIC_BT_DELAY_MS.toFloat()..com.prism.music.custom.CustomSettings.MAX_BASS_HAPTIC_BT_DELAY_MS.toFloat(),
+                { raw ->
+                    val v = (kotlin.math.round(raw / 10f) * 10f).toInt()
+                    "+${v}ms"
+                },
+                info = "일반 AAC/SBC 블루투스 이어폰은 160~220ms, 저지연(aptX LL/LDAC) 기기는 80~140ms를 권장합니다.",
+                changed = btDelayMs != com.prism.music.custom.CustomSettings.DEFAULT_BASS_HAPTIC_BT_DELAY_MS,
+            ) { raw ->
+                val snapped = (kotlin.math.round(raw / 10f) * 10f).toInt()
+                com.prism.music.custom.CustomSettings.setBassHapticBtDelayMs(context, snapped)
+            }
+        }
         val syncMs = com.prism.music.custom.CustomSettings.rememberBassHapticSyncMs()
         SliderRow(
             "햅틱 싱크 미세 조절",
@@ -589,7 +613,7 @@ internal fun PlayerVisualizerRows() {
                     else -> "0ms (자동 동기화)"
                 }
             },
-            info = "블루투스 이어폰 등 무선 지연으로 진동이 소리보다 빨리 느껴지면 오른쪽(+)으로, 늦게 느껴지면 왼쪽(-)으로 맞추세요.",
+            info = "기기별 미세 오차를 수동으로 보정합니다. 진동이 빠르면 오른쪽(+), 늦으면 왼쪽(-)으로 맞추세요.",
             changed = syncMs != com.prism.music.custom.CustomSettings.DEFAULT_BASS_HAPTIC_SYNC_MS,
         ) { raw ->
             val snapped = (kotlin.math.round(raw / 10f) * 10f).toInt().let { if (it in -5..5) 0 else it }

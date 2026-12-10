@@ -133,6 +133,7 @@ fun AiSongAnalysisSheet(
     val collapsedSections = remember(song.id) { mutableStateMapOf<Int, Boolean>() }
 
     var menuExpanded by remember { mutableStateOf(false) }
+    var showShareCard by remember { mutableStateOf(false) }
     var autoFollow by remember(song.id) { mutableStateOf(true) }
 
     // 150ms 폴링 위치: Composable 본문에서 직접 읽지 않고 draw 람다 내부에서만 읽어 리컴포지션 격리
@@ -196,7 +197,7 @@ fun AiSongAnalysisSheet(
         if (data.moodKeywords.isNotEmpty()) idx++
         if (!data.rawFallback.isNullOrBlank()) return -1
         if (data.oneLineSummary.isNotBlank()) idx++
-        if (data.emotionArc.size >= 2) idx++
+        if (data.resolvedEmotionArc().size >= 2) idx++
         if (data.narrativeFrame?.isNotEmpty() == true) idx++
         if (data.backgroundAndTheme.isNotBlank()) idx++
         if (data.sections.isEmpty() || secIdx !in data.sections.indices) return -1
@@ -413,7 +414,15 @@ fun AiSongAnalysisSheet(
                         ) {
                             if (result != null) {
                                 DropdownMenuItem(
-                                    text = { Text("복사") },
+                                    text = { Text("이미지로 공유") },
+                                    leadingIcon = { Icon(PrismIcons.Share, null, modifier = Modifier.size(18.dp)) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        showShareCard = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("텍스트 복사") },
                                     leadingIcon = { Icon(PrismIcons.Copy, null, modifier = Modifier.size(18.dp)) },
                                     onClick = {
                                         menuExpanded = false
@@ -602,7 +611,7 @@ fun AiSongAnalysisSheet(
                             }
 
                             // 2. 실측 시간축 기반 단조 Cubic Bezier 감정 곡선 + 인터랙티브 플레이헤드/노드 탭
-                            if (data.emotionArc.size >= 2 && tl != null && tl.emotionNodes.size >= 2) {
+                            if (data.resolvedEmotionArc().size >= 2 && tl != null && tl.emotionNodes.size >= 2) {
                                 item(key = "emotion_arc") {
                                     val activeNodeIdx = remember(activeSectionIndex, tl.emotionNodes) {
                                         if (activeSectionIndex < 0) -1
@@ -617,6 +626,16 @@ fun AiSongAnalysisSheet(
                                         positionFractionProvider = positionFractionProvider,
                                         onNodeClick = { node ->
                                             if (tl.hasSyncedLyrics) seekToTimestamp(node.targetMs)
+                                            val secIdx = node.sectionIndex
+                                            if (secIdx != null && secIdx in data.sections.indices) {
+                                                collapsedSections[secIdx] = false
+                                                val itemIdx = sectionListItemIndex(data, secIdx)
+                                                if (itemIdx >= 0) {
+                                                    scope.launch {
+                                                        runCatching { listState.animateScrollToItem(itemIdx, scrollOffset = -18) }
+                                                    }
+                                                }
+                                            }
                                         },
                                     )
                                 }
@@ -808,6 +827,15 @@ fun AiSongAnalysisSheet(
             }
         }
     }
+
+    if (showShareCard && result != null) {
+        AiAnalysisShareDialog(
+            song = song,
+            result = result!!,
+            timeline = timeline,
+            onDismiss = { showShareCard = false },
+        )
+    }
 }
 
 @Composable
@@ -857,8 +885,13 @@ private fun LiveSectionCard(
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                     modifier = Modifier.weight(1f),
                 ) {
+                    val sectionDisplayTitle = if (section.phase.isNotBlank() && !section.sectionTitle.contains(section.phase)) {
+                        "${section.phase} · ${section.sectionTitle}"
+                    } else {
+                        section.sectionTitle
+                    }
                     Text(
-                        text = section.sectionTitle,
+                        text = sectionDisplayTitle,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = primary,
@@ -958,7 +991,7 @@ private fun LiveSectionCard(
                             ) {
                                 Text(
                                     text = section.lyricExcerpt,
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = CustomScriptLocale.applyScriptLocale(MaterialTheme.typography.bodySmall, section.lyricExcerpt),
                                     fontStyle = FontStyle.Italic,
                                     lineHeight = 18.sp,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
@@ -1035,7 +1068,7 @@ private fun ExpressionCardItem(
         ) {
             Text(
                 text = card.expression,
-                style = MaterialTheme.typography.bodyMedium,
+                style = CustomScriptLocale.applyScriptLocale(MaterialTheme.typography.bodyMedium, card.expression),
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
@@ -1190,6 +1223,29 @@ private fun EmotionArcCard(
                             color = primary.copy(alpha = 0.85f),
                         )
                     }
+                }
+            }
+
+            // Y축 의미(감정 고조도) + 탭 안내 힌트
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "감정 고조도",
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = onSurfaceVariant.copy(alpha = 0.72f),
+                )
+                if (hasSyncedTimeline) {
+                    Text(
+                        text = "단계 탭 · 해당 구간 이동",
+                        fontSize = 9.5.sp,
+                        color = onSurfaceVariant.copy(alpha = 0.65f),
+                    )
                 }
             }
 
@@ -1354,7 +1410,7 @@ private fun EmotionArcCard(
             Spacer(Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 nodes.forEachIndexed { idx, node ->
                     val isCurrent = idx == activeNodeIndex
@@ -1362,16 +1418,24 @@ private fun EmotionArcCard(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (isCurrent) primary.copy(alpha = 0.12f) else Color.Transparent)
-                            .clickable(enabled = hasSyncedTimeline) { onNodeClick(node) }
-                            .padding(horizontal = 3.dp, vertical = 4.dp),
+                            .background(
+                                if (isCurrent) primary.copy(alpha = 0.16f)
+                                else surfaceColor.copy(alpha = 0.45f),
+                            )
+                            .border(
+                                width = if (isCurrent) 1.dp else 0.6.dp,
+                                color = if (isCurrent) primary.copy(alpha = 0.55f) else onSurfaceVariant.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(10.dp),
+                            )
+                            .clickable(enabled = hasSyncedTimeline || node.sectionIndex != null) { onNodeClick(node) }
+                            .padding(horizontal = 4.dp, vertical = 5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
                             text = node.stage,
-                            fontSize = 10.5.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (isCurrent) primary else primary.copy(alpha = 0.85f),
+                            color = if (isCurrent) primary else primary.copy(alpha = 0.88f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1386,12 +1450,23 @@ private fun EmotionArcCard(
                             )
                         }
                         if (hasSyncedTimeline) {
-                            Text(
-                                text = LyricSectionTimelineMatcher.formatAnalysisTime(node.targetMs),
-                                fontSize = 9.sp,
-                                color = if (isCurrent) primary else onSurfaceVariant.copy(alpha = 0.72f),
-                                maxLines = 1,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(1.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    tint = if (isCurrent) primary else onSurfaceVariant.copy(alpha = 0.68f),
+                                    modifier = Modifier.size(10.dp),
+                                )
+                                Text(
+                                    text = LyricSectionTimelineMatcher.formatAnalysisTime(node.targetMs),
+                                    fontSize = 9.sp,
+                                    color = if (isCurrent) primary else onSurfaceVariant.copy(alpha = 0.78f),
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }

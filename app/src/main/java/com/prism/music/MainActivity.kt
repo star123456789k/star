@@ -1371,8 +1371,8 @@ internal fun navFill(fill: com.prism.music.data.prefs.NavBarFill): Color {
     val dark = com.prism.music.ui.theme.LocalIsDark.current
     return when (fill) {
         com.prism.music.data.prefs.NavBarFill.GLASS ->
-            if (dark) Color(0xFF0E0F14).copy(alpha = 0.46f) else Color.Unspecified
-        com.prism.music.data.prefs.NavBarFill.LIGHT -> scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.48f else 0.40f)
+            if (dark) Color(0xFF0C0E14).copy(alpha = 0.58f) else Color(0xFFF6F7FB).copy(alpha = 0.72f)
+        com.prism.music.data.prefs.NavBarFill.LIGHT -> scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.56f else 0.52f)
         com.prism.music.data.prefs.NavBarFill.SOLID -> scheme.surfaceContainerHigh
     }
 }

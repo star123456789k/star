@@ -950,8 +950,24 @@ fun CanvasLyricLine(state: LyricsState, isPlaying: Boolean, modifier: Modifier =
             when {
                 line == null || line.isGap -> Spacer(Modifier.fillMaxWidth().height(1.dp))
                 line.isWordSynced || !look.plainWhenLineTimed ->
-                    SungLine(line, clock, style.copy(shadow = look.shadow), look, null, Modifier.fillMaxWidth(), maxLines = CANVAS_LYRIC_ROWS, strip = true)
-                else -> Text(line.text, style = style, color = Color.White, maxLines = CANVAS_LYRIC_ROWS, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
+                    SungLine(
+                        line,
+                        clock,
+                        com.prism.music.custom.CustomScriptLocale.applyScriptLocale(style.copy(shadow = look.shadow), line.text),
+                        look,
+                        null,
+                        Modifier.fillMaxWidth(),
+                        maxLines = CANVAS_LYRIC_ROWS,
+                        strip = true,
+                    )
+                else -> Text(
+                    line.text,
+                    style = com.prism.music.custom.CustomScriptLocale.applyScriptLocale(style, line.text),
+                    color = Color.White,
+                    maxLines = CANVAS_LYRIC_ROWS,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
@@ -969,6 +985,7 @@ fun FullscreenVideoLyricsOverlay(
     isPlaying: Boolean,
     showLyrics: Boolean,
     showTranslation: Boolean,
+    translationOnly: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     if (!showLyrics || state.song.isEpisode) return
@@ -1006,14 +1023,17 @@ fun FullscreenVideoLyricsOverlay(
     }
     val baseFontSize = 18.sp * fsOrigScale
     val transFontSize = 18.sp * fsTransScale
-    val origStyle = MaterialTheme.typography.titleMedium.copy(
-        fontSize = baseFontSize,
-        lineHeight = baseFontSize * 1.32f,
-        fontWeight = FontWeight.SemiBold,
-        shadow = look.shadow ?: subtitleShadow,
-        textAlign = TextAlign.Center,
-        textDirection = androidx.compose.ui.text.style.TextDirection.Content
-    ).withLyricsFont()
+    val origStyle = com.prism.music.custom.CustomScriptLocale.applyScriptLocale(
+        MaterialTheme.typography.titleMedium.copy(
+            fontSize = baseFontSize,
+            lineHeight = baseFontSize * 1.32f,
+            fontWeight = FontWeight.SemiBold,
+            shadow = look.shadow ?: subtitleShadow,
+            textAlign = TextAlign.Center,
+            textDirection = androidx.compose.ui.text.style.TextDirection.Content
+        ).withLyricsFont(),
+        rawText,
+    )
 
     val extendedGlass = com.prism.music.custom.CustomSettings.rememberExtendedLiquidGlass()
     val useGlassPill = extendedGlass && (settings.liquidGlass || settings.frostedGlass)
@@ -1066,43 +1086,46 @@ fun FullscreenVideoLyricsOverlay(
                         .padding(horizontal = 22.dp, vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    if (line.isWordSynced || !look.plainWhenLineTimed) {
-                        SungLine(
-                            line = line,
-                            clock = clock,
-                            style = origStyle,
-                            look = look,
-                            axis = null,
-                            modifier = Modifier.wrapContentWidth(),
-                            maxLines = 2,
-                            strip = true,
-                            fillWidth = false,
-                        )
-                    } else {
-                        Text(
-                            text = text,
-                            style = origStyle,
-                            color = Color.White,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.wrapContentWidth(),
-                        )
+                    val hideOriginal = translationOnly && !trans.isNullOrBlank()
+                    if (!hideOriginal) {
+                        if (line.isWordSynced || !look.plainWhenLineTimed) {
+                            SungLine(
+                                line = line,
+                                clock = clock,
+                                style = origStyle,
+                                look = look,
+                                axis = null,
+                                modifier = Modifier.wrapContentWidth(),
+                                maxLines = 2,
+                                strip = true,
+                                fillWidth = false,
+                            )
+                        } else {
+                            Text(
+                                text = text,
+                                style = origStyle,
+                                color = Color.White,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.wrapContentWidth(),
+                            )
+                        }
                     }
 
                     if (!trans.isNullOrBlank()) {
                         Text(
                             text = trans,
                             style = origStyle.copy(
-                                fontSize = transFontSize,
-                                lineHeight = transFontSize * 1.28f,
-                                fontWeight = FontWeight.Medium,
+                                fontSize = if (hideOriginal) baseFontSize else transFontSize,
+                                lineHeight = (if (hideOriginal) baseFontSize else transFontSize) * 1.28f,
+                                fontWeight = if (hideOriginal) FontWeight.SemiBold else FontWeight.Medium,
                             ),
-                            color = Color.White.copy(alpha = transBrightness),
+                            color = Color.White.copy(alpha = if (hideOriginal) 0.96f else transBrightness),
                             textAlign = TextAlign.Center,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.wrapContentWidth().padding(top = 2.dp)
+                            modifier = Modifier.wrapContentWidth().padding(top = if (hideOriginal) 0.dp else 2.dp),
                         )
                     }
                 }
@@ -1702,6 +1725,8 @@ fun LyricsPanel(
     onChangeSource: (() -> Unit)? = null,
     /** 보컬 성량 연동 에너지 리더 (Draw Phase 전용, 0f..1f). */
     vocalEnergy: (() -> Float)? = null,
+    /** 전체화면 가사 모드 우하단 AI 가사 해석 단축 버튼 콜백 */
+    onAnalyze: (() -> Unit)? = null,
 ) {
     val c = LocalContainer.current
     val settings by c.settings.flow.collectAsState()
@@ -1815,10 +1840,13 @@ fun LyricsPanel(
         delay(LYRIC_RESETTLE_MS)
         if (synced && !browsing && placed && lead >= 0) listState.settleLine(lead, look.position > 0f, animate = true)
     }
+    val bottomFadeStart = if (controlsOpen) 0.85f else 0.72f
+    val bottomFadeEnd = if (controlsOpen) 1.0f else 0.90f
     LazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
+            .padding(bottom = if (controlsOpen) 0.dp else 36.dp)
             .nestedScroll(controlsOnScroll)
             .pointerInput(controlsOpen) { if (!controlsOpen) detectTapGestures { onRevealControls() } }
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -1828,14 +1856,14 @@ fun LyricsPanel(
                     Brush.verticalGradient(
                         0f to Color.Transparent,
                         0.11f to Color.Black,
-                        0.85f to Color.Black,
-                        1f to Color.Transparent,
+                        bottomFadeStart to Color.Black,
+                        bottomFadeEnd to Color.Transparent,
                     ),
                     blendMode = BlendMode.DstIn,
                 )
             },
         // Lower down, room for the last line to settle (lifted, #341, it needs a little more than the rest of the page).
-        contentPadding = PaddingValues(top = settleAt, bottom = if (look.position == 0f) 400.dp else maxOf(400.dp, maxHeight)),
+        contentPadding = PaddingValues(top = settleAt, bottom = if (look.position == 0f) 420.dp else maxOf(420.dp, maxHeight)),
     ) {
         itemsIndexed(lines) { index, line ->
             if (!synced && line.text.startsWith("[") && line.text.endsWith("]")) {
@@ -1886,7 +1914,7 @@ fun LyricsPanel(
                     fontFamily = com.prism.music.ui.theme.LocalLyricsFont.current ?: MaterialTheme.typography.bodyLarge.fontFamily,
                     textAlign = when { line.alignEnd -> TextAlign.End; centred -> TextAlign.Center; else -> TextAlign.Start },
                     textDirection = androidx.compose.ui.text.style.TextDirection.Content,
-                )
+                ).let { com.prism.music.custom.CustomScriptLocale.applyScriptLocale(it, line.text) }
             // No animation holds every line at its size; with one, the others breathe back a little.
             val lineScale by animateFloatAsState(
                 if (isActive || !synced || look.motion == com.prism.music.data.prefs.LyricsMotion.NONE) 1f else 0.98f, tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING), label = "scale",
@@ -2035,16 +2063,23 @@ fun LyricsPanel(
         }
     }
     // Full-screen lyrics: the bottom of the screen brings the controls back (tap or swipe up).
-    if (!controlsOpen) ControlsReveal(Modifier.align(Alignment.BottomCenter), onRevealControls)
+    if (!controlsOpen) ControlsReveal(Modifier.align(Alignment.BottomCenter), onRevealControls, onAnalyze = onAnalyze)
     }
 }
 
 @Composable
-private fun ControlsReveal(modifier: Modifier, onReveal: () -> Unit) {
+private fun ControlsReveal(modifier: Modifier, onReveal: () -> Unit, onAnalyze: (() -> Unit)? = null) {
     Box(
         modifier
             .fillMaxWidth()
-            .height(120.dp)
+            .height(92.dp)
+            .background(
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.55f to Color.Black.copy(alpha = 0.24f),
+                    1f to Color.Black.copy(alpha = 0.44f),
+                ),
+            )
             .pointerInput(Unit) { detectTapGestures { onReveal() } }
             .pointerInput(Unit) {
                 var pulled = 0f
@@ -2054,11 +2089,36 @@ private fun ControlsReveal(modifier: Modifier, onReveal: () -> Unit) {
                     if (pulled < -24f) { onReveal(); pulled = 0f }
                 }
             },
-        contentAlignment = Alignment.BottomCenter,
     ) {
         Box(
-            Modifier.padding(bottom = 18.dp).size(38.dp, 5.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.35f)),
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 14.dp)
+                .size(40.dp, 4.5.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.42f)),
         )
+        if (onAnalyze != null) {
+            com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 18.dp, bottom = 10.dp)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(onClickLabel = "AI 가사 해석") { onAnalyze() },
+                shape = CircleShape,
+                elevation = 6.dp,
+                fallbackBg = Color.White.copy(alpha = 0.14f),
+                fallbackBorder = Color.White.copy(alpha = 0.24f),
+            ) {
+                Icon(
+                    imageVector = com.prism.music.custom.CustomCommentIcons.Sparkle,
+                    contentDescription = "AI 가사 해석",
+                    tint = Color.White.copy(alpha = 0.92f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
     }
 }
 

@@ -340,7 +340,7 @@ fun SongRowLayout(
         Column(Modifier.weight(1f)) {
             Text(
                 song.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = titleStyle,
+                style = com.prism.music.custom.CustomScriptLocale.applyScriptLocale(titleStyle, song.title),
                 color = titleColor,
             )
             val hasBadges = song.explicit || liked || videoSaved
@@ -553,11 +553,33 @@ fun ItemCard(item: BrowseItem, modifier: Modifier = Modifier, width: Dp = Dp.Uns
                     },
                 )
                 Spacer(Modifier.height(8.dp))
+                val cardTranslatedTitle = when (item) {
+                    is SongItem -> com.prism.music.custom.CustomTitleTranslator.rememberListTranslatedTitle(item.song)
+                    is AlbumItem -> com.prism.music.custom.CustomTitleTranslator.rememberListTranslatedLabel(
+                        id = "album:${item.id}",
+                        title = item.title,
+                        artist = item.subtitle,
+                    )
+                    else -> null
+                }
                 Text(
-                    item.title, maxLines = if (video) 1 else 2, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleSmall.copy(lineHeight = MaterialTheme.typography.titleSmall.fontSize * 1.25f),
+                    item.title, maxLines = if (video || !cardTranslatedTitle.isNullOrBlank()) 1 else 2, overflow = TextOverflow.Ellipsis,
+                    style = com.prism.music.custom.CustomScriptLocale.applyScriptLocale(
+                        MaterialTheme.typography.titleSmall.copy(lineHeight = MaterialTheme.typography.titleSmall.fontSize * 1.25f),
+                        item.title,
+                    ),
                     modifier = if (round) Modifier.align(Alignment.CenterHorizontally) else Modifier,
                 )
+                if (!cardTranslatedTitle.isNullOrBlank()) {
+                    Text(
+                        cardTranslatedTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                        modifier = if (round) Modifier.align(Alignment.CenterHorizontally) else Modifier,
+                    )
+                }
                 if (item.subtitle.isNotBlank()) Text(
                     com.prism.music.data.model.shownKinds(item.subtitle), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -744,6 +744,52 @@ private fun VisualizerModeQuickCard(
                 valueRange = com.prism.music.custom.CustomSettings.MIN_BASS_HAPTIC_SYNC_MS.toFloat()..com.prism.music.custom.CustomSettings.MAX_BASS_HAPTIC_SYNC_MS.toFloat(),
                 modifier = Modifier.fillMaxWidth(),
             )
+            val btCtx = androidx.compose.ui.platform.LocalContext.current
+            val btAutoEnabled = com.prism.music.custom.CustomSettings.rememberBassHapticBtAutoDelayEnabled()
+            val btDelayMs = com.prism.music.custom.CustomSettings.rememberBassHapticBtDelayMs()
+            HorizontalDivider(Modifier.padding(vertical = 10.dp), color = dividerColor)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "블루투스 지연 자동 보정",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurface,
+                    )
+                    Text(
+                        text = if (btAutoEnabled) "BT 연결 시 +${btDelayMs}ms 자동 지연" else "사용 안 함",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+                androidx.compose.material3.Switch(
+                    checked = btAutoEnabled,
+                    onCheckedChange = { com.prism.music.custom.CustomSettings.setBassHapticBtAutoDelayEnabled(btCtx, it) },
+                )
+            }
+            if (btAutoEnabled) {
+                var btSlider by remember { mutableStateOf(btDelayMs.toFloat()) }
+                androidx.compose.runtime.LaunchedEffect(btDelayMs) {
+                    if (kotlin.math.abs(btSlider - btDelayMs) > 6f) btSlider = btDelayMs.toFloat()
+                }
+                com.prism.music.ui.components.PrismSlider(
+                    value = btSlider,
+                    onValueChange = { raw ->
+                        btSlider = raw
+                        com.prism.music.custom.CustomSettings.setBassHapticBtDelayMs(btCtx, (kotlin.math.round(raw / 10f) * 10f).toInt())
+                    },
+                    onValueChangeFinished = {
+                        val clean = (kotlin.math.round(btSlider / 10f) * 10f).toInt()
+                        btSlider = clean.toFloat()
+                        com.prism.music.custom.CustomSettings.setBassHapticBtDelayMs(btCtx, clean)
+                    },
+                    valueRange = com.prism.music.custom.CustomSettings.MIN_BASS_HAPTIC_BT_DELAY_MS.toFloat()..com.prism.music.custom.CustomSettings.MAX_BASS_HAPTIC_BT_DELAY_MS.toFloat(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 

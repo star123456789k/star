@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -61,6 +62,8 @@ import coil3.compose.AsyncImage
 import com.prism.music.R
 import com.prism.music.ui.theme.LocalContainer
 import com.prism.music.ui.theme.PrismIcons
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -95,8 +98,52 @@ fun YouTubeCommentsSheet(
     var summaryError by remember(videoId) { mutableStateOf<String?>(null) }
     var summarizedCount by remember(videoId) { mutableIntStateOf(0) }
 
+    // 전체 댓글 번역 & 로컬 정렬 fallback 상태
+    var translateAllEnabled by remember(videoId) { mutableStateOf(false) }
+    var isTranslatingAll by remember(videoId) { mutableStateOf(false) }
+    var bulkTranslationVersion by remember(videoId) { mutableIntStateOf(0) }
+    var localSortByLikes by remember(videoId) { mutableStateOf(true) }
+
     val activeSortKey = sortOptions.firstOrNull { it.isSelected }?.title ?: "default"
     val summaryCacheKey = "v2_${videoId}_${activeSortKey}_$configKey"
+
+    // 전체 번역 ON 상태에서 현재/추가 로드된 외국어 댓글 일괄 번역
+    LaunchedEffect(videoId, sessionVersion, translateAllEnabled, comments.size) {
+        if (!translateAllEnabled || comments.isEmpty()) {
+            isTranslatingAll = false
+            return@LaunchedEffect
+        }
+        val toTranslate = comments.filter { c ->
+            c.text.isNotBlank() &&
+                !CustomTranslationManager.isKorean(c.text) &&
+                CustomTranslationManager.getCachedCommentTranslation(c.id) == null
+        }
+        if (toTranslate.isEmpty()) {
+            isTranslatingAll = false
+            return@LaunchedEffect
+        }
+        val ver = sessionVersion
+        isTranslatingAll = true
+        try {
+            toTranslate.chunked(4).forEach { chunk ->
+                if (sessionVersion != ver || !translateAllEnabled) return@LaunchedEffect
+                chunk.map { item ->
+                    async {
+                        runCatching {
+                            CustomTranslationManager.translateComment(context, http, item.id, item.text)
+                        }
+                    }
+                }.awaitAll()
+                if (sessionVersion == ver) {
+                    bulkTranslationVersion++
+                }
+            }
+        } finally {
+            if (sessionVersion == ver) {
+                isTranslatingAll = false
+            }
+        }
+    }
 
     suspend fun fetchNextPage(ver: Int) {
         val tok = nextToken ?: return
@@ -252,15 +299,21 @@ fun YouTubeCommentsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 16.dp)
+                .navigationBarsPadding()
+                .padding(bottom = 12.dp)
         ) {
             // 헤더 바
             CommentsHeader(
                 totalCount = totalCountText,
                 sortOptions = sortOptions,
+                localSortByLikes = localSortByLikes,
+                onSelectLocalSort = { byLikes -> localSortByLikes = byLikes },
                 canSummarize = state is CommentsState.Success && comments.isNotEmpty(),
                 summaryExpanded = summaryExpanded,
                 isSummarizing = isSummarizing,
+                translateAllEnabled = translateAllEnabled,
+                isTranslatingAll = isTranslatingAll,
+                onToggleTranslateAll = { translateAllEnabled = !translateAllEnabled },
                 onToggleSummary = {
                     if (summaryExpanded) {
                         summaryExpanded = false
@@ -448,20 +501,35 @@ fun YouTubeCommentsSheet(
                         }
                     }
 
+                    val displayedComments = remember(comments.toList(), sortOptions, localSortByLikes) {
+                        if (sortOptions.isNotEmpty()) {
+                            comments.toList()
+                        } else if (localSortByLikes) {
+                            comments.sortedWith(
+                                compareByDescending<YouTubeComment> { it.isPinned }
+                                    .thenByDescending { parseCommentLikesCount(it.likeCount) }
+                            )
+                        } else {
+                            comments.toList()
+                        }
+                    }
+
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f, fill = false),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         itemsIndexed(
-                            items = comments,
+                            items = displayedComments,
                             key = { _, item -> item.id }
                         ) { _, comment ->
                             CommentRow(
                                 comment = comment,
+                                translateAllActive = translateAllEnabled,
+                                bulkTranslationVersion = bulkTranslationVersion,
                                 onTimestampClick = onTimestampClick,
                                 onToggleReplies = {
                                     val idx = comments.indexOfFirst { it.id == comment.id }
@@ -683,13 +751,34 @@ private fun CommentsSummaryCard(
     }
 }
 
+internal fun parseCommentLikesCount(raw: String?): Long {
+    if (raw.isNullOrBlank()) return 0L
+    val cleaned = raw.trim().replace(",", "").replace(" ", "")
+    val koMan = Regex("""^([0-9]+(?:\.[0-9]+)?)만$""").matchEntire(cleaned)
+    if (koMan != null) return ((koMan.groupValues[1].toDoubleOrNull() ?: 0.0) * 10_000.0).toLong()
+    val koCheon = Regex("""^([0-9]+(?:\.[0-9]+)?)천$""").matchEntire(cleaned)
+    if (koCheon != null) return ((koCheon.groupValues[1].toDoubleOrNull() ?: 0.0) * 1_000.0).toLong()
+    val suffix = cleaned.lastOrNull()?.uppercaseChar()
+    val numPart = cleaned.dropLast(1).toDoubleOrNull()
+    return when {
+        suffix == 'K' && numPart != null -> (numPart * 1_000.0).toLong()
+        suffix == 'M' && numPart != null -> (numPart * 1_000_000.0).toLong()
+        else -> cleaned.filter { it.isDigit() }.toLongOrNull() ?: 0L
+    }
+}
+
 @Composable
 private fun CommentsHeader(
     totalCount: String?,
     sortOptions: List<CommentsSortOption>,
+    localSortByLikes: Boolean,
+    onSelectLocalSort: (Boolean) -> Unit,
     canSummarize: Boolean,
     summaryExpanded: Boolean,
     isSummarizing: Boolean,
+    translateAllEnabled: Boolean,
+    isTranslatingAll: Boolean,
+    onToggleTranslateAll: () -> Unit,
     onToggleSummary: () -> Unit,
     onSelectSort: (CommentsSortOption) -> Unit,
     onClose: () -> Unit
@@ -726,12 +815,50 @@ private fun CommentsHeader(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (canSummarize) {
+                    // 전체 번역 토글 필
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(CircleShape)
+                            .background(
+                                if (translateAllEnabled) MaterialTheme.colorScheme.secondary
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                            )
+                            .clickable(onClick = onToggleTranslateAll)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (isTranslatingAll) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(12.dp),
+                                strokeWidth = 1.5.dp,
+                                color = if (translateAllEnabled) MaterialTheme.colorScheme.onSecondary
+                                else MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            Icon(
+                                imageVector = PrismIcons.Translate,
+                                contentDescription = "전체 번역",
+                                modifier = Modifier.size(14.dp),
+                                tint = if (translateAllEnabled) MaterialTheme.colorScheme.onSecondary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = if (translateAllEnabled) "원문" else "전체 번역",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (translateAllEnabled) MaterialTheme.colorScheme.onSecondary
+                            else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
                             .background(
                                 if (summaryExpanded) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
@@ -777,7 +904,7 @@ private fun CommentsHeader(
             }
         }
 
-        // 정렬 옵션 칩 (인기순 / 최신순)
+        // 정렬 옵션 칩 (YouTube API 토큰 우선, 없을 시 로컬 인기순/최신순 fallback 제공)
         if (sortOptions.isNotEmpty()) {
             Row(
                 modifier = Modifier
@@ -790,16 +917,50 @@ private fun CommentsHeader(
                         selected = opt.isSelected,
                         onClick = { if (!opt.isSelected) onSelectSort(opt) },
                         label = { Text(opt.title, fontSize = 12.sp, fontWeight = if (opt.isSelected) FontWeight.SemiBold else FontWeight.Normal) },
-                        shape = RoundedCornerShape(8.dp),
+                        shape = CircleShape,
                         border = null,
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.onSurface,
                             selectedLabelColor = MaterialTheme.colorScheme.surface,
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                             labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     )
                 }
+            }
+        } else if (canSummarize) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = localSortByLikes,
+                    onClick = { onSelectLocalSort(true) },
+                    label = { Text("인기순", fontSize = 12.sp, fontWeight = if (localSortByLikes) FontWeight.SemiBold else FontWeight.Normal) },
+                    shape = CircleShape,
+                    border = null,
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.onSurface,
+                        selectedLabelColor = MaterialTheme.colorScheme.surface,
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                )
+                FilterChip(
+                    selected = !localSortByLikes,
+                    onClick = { onSelectLocalSort(false) },
+                    label = { Text("최신순", fontSize = 12.sp, fontWeight = if (!localSortByLikes) FontWeight.SemiBold else FontWeight.Normal) },
+                    shape = CircleShape,
+                    border = null,
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.onSurface,
+                        selectedLabelColor = MaterialTheme.colorScheme.surface,
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                )
             }
         }
     }
@@ -808,6 +969,8 @@ private fun CommentsHeader(
 @Composable
 private fun CommentRow(
     comment: YouTubeComment,
+    translateAllActive: Boolean,
+    bulkTranslationVersion: Int,
     onTimestampClick: (Long, String) -> Unit,
     onToggleReplies: () -> Unit,
     onLoadMoreReplies: () -> Unit
@@ -900,17 +1063,30 @@ private fun CommentRow(
             val http = LocalContainer.current.http
             val scope = rememberCoroutineScope()
             var isTranslated by remember(comment.id) {
-                mutableStateOf(CustomTranslationManager.getCachedCommentTranslation(comment.id) != null)
+                mutableStateOf(translateAllActive && CustomTranslationManager.getCachedCommentTranslation(comment.id) != null)
             }
             var translatedText by remember(comment.id) {
                 mutableStateOf(CustomTranslationManager.getCachedCommentTranslation(comment.id))
             }
             var isTranslating by remember(comment.id) { mutableStateOf(false) }
 
+            LaunchedEffect(comment.id, translateAllActive, bulkTranslationVersion) {
+                val cached = CustomTranslationManager.getCachedCommentTranslation(comment.id)
+                if (cached != null) {
+                    translatedText = cached
+                }
+                if (translateAllActive) {
+                    if (cached != null) isTranslated = true
+                } else {
+                    isTranslated = false
+                }
+            }
+
             // 댓글 텍스트 (타임스탬프 2:30 등 자동 감지 및 클릭 시 즉시 이동)
+            val displayedText = if (isTranslated && translatedText != null) translatedText!! else comment.text
             TimestampClickableText(
-                text = if (isTranslated && translatedText != null) translatedText!! else comment.text,
-                style = MaterialTheme.typography.bodyMedium,
+                text = displayedText,
+                style = CustomScriptLocale.applyScriptLocale(MaterialTheme.typography.bodyMedium, displayedText),
                 color = MaterialTheme.colorScheme.onSurface,
                 linkColor = MaterialTheme.colorScheme.primary,
                 onTimestampClick = onTimestampClick,

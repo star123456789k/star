@@ -51,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -293,7 +294,14 @@ fun <T> ChipRow(
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
     onSelect: (T) -> Unit,
 ) {
-    LazyRow(modifier, contentPadding = contentPadding, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val rowState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val selectedIndex = options.indexOfFirst(selected)
+    LaunchedEffect(selectedIndex, options.size) {
+        if (selectedIndex >= 0) {
+            rowState.animateScrollToItem((selectedIndex - 1).coerceAtLeast(0))
+        }
+    }
+    LazyRow(modifier, state = rowState, contentPadding = contentPadding, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(options.size) { i -> val o = options[i]; PrismChip(selected(o), { onSelect(o) }, label(o)) }
     }
 }

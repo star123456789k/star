@@ -1,7 +1,5 @@
 <div align="center">
 
-<img src="docs/screenshots/icon.png" width="96" alt="Prism app icon">
-
 # Prism (Custom Fork)
 
 **Your music, refracted — enhanced with Liquid Glass, AI Lyrics Analysis, and Studio Audio Tools.**<br>
@@ -21,21 +19,22 @@ An independent Android YouTube Music client forked from [Yigder/Prism](https://g
 In addition to everything in upstream Prism (word-by-word lyrics, offline downloads, Sing vocal removal, Replay & Rewind, DJ mode, Listen Together), this fork adds:
 
 ### AI-Powered Lyrics, Translation & Comments (BYOK)
-- **AI Deep Lyrics Analysis (`AI 가사 해석`)**: Interactive monotone Cubic Bezier emotion arc synced to real playback timestamps, live-following section cards (`따라가기`), one-tap timestamp jumps, and separated pronunciation (`readingNative` / `readingKo`) + nuance expression cards.
-- **AI Lyrics & Title Translation**: Bring-your-own-key support for **Google Gemini** and **OpenAI-compatible** endpoints (API keys are encrypted at rest via Android Keystore AES-256-GCM), automatic smart title translation (optional English title translation, duplicate subtitle cleanup), and one-tap literary refinement.
+- **AI Deep Lyrics Analysis (`AI 가사 해석`)**: Unified section-driven Cubic Bezier emotion arc synced to real playback timestamps, live-following section cards (`따라가기`), one-tap timestamp jumps, separated pronunciation (`readingNative` / `readingKo`) + nuance cards, and shareable PNG image cards.
+- **AI Lyrics & Title Translation**: Bring-your-own-key support for **Google Gemini** and **OpenAI-compatible** endpoints (API keys are encrypted at rest via Android Keystore AES-256-GCM), smart batched list/title translation with Japanese kanji locale rendering (`ja` Han unification fix), and one-tap literary refinement.
 - **YouTube Embedded Captions**: Automatically imports official video subtitles with timestamps as synced karaoke lyrics and translates them seamlessly.
-- **YouTube Comments & AI Summary**: Browse song/MV comments directly in the player and summarize top liked reactions with AI.
+- **YouTube Comments, Batch Translate & AI Summary**: Browse song/MV comments with Top/Newest sorting, one-tap translate-all, and AI summaries of top-liked reactions.
 
 ### Visual Craft & Liquid Glass UI
 - **Liquid Glass Design System**: Frosted translucent surfaces, concentric corner radii (`AppCorners`), floating navigation bar, card-style mini player, and readable high-opacity reading sheets.
 - **60 Automatic Mood Effects**: AI + multilingual keyword-matched dynamic mood backdrops (rain, cherry blossom, aurora, neon city, ocean, starry night, etc.) with soft central readability attenuation and automatic pause when reading modals open.
 - **Dual App Identity**: Switch app name and launcher icon between **Prism** and **YT Music**, with crisp official-style notification icons.
 
-### Audio, Playback & Network Enhancements
+### Audio, Playback, Charts & Network Enhancements
 - **5ms Lookahead True-Peak Limiter Loudness Normalization**: Smoothly normalizes quiet and loud tracks without clipping distortion, accurately handling YouTube loudness metadata.
-- **Subwoofer Bass Haptics**: Real-time low-frequency audio haptic feedback with Bluetooth sync offset adjustment.
+- **Subwoofer Bass Haptics**: Real-time low-frequency audio haptic feedback with automatic Bluetooth A2DP/BLE audio latency compensation.
 - **DRC Bypass (`DRC 해제`)**: Optionally deprioritizes dynamic-range-compressed (`drc=1`) streams in favor of full-dynamic audio tracks.
 - **SponsorBlock Integration**: Automatically skips non-music segments (intros, outros, sponsor reads, intermissions) in music videos.
+- **Apple Music Charts with Scored YTM Matching**: Browse real-time Apple Music country charts with scored YouTube Music candidate matching (prioritizing official/Topic tracks and filtering out covers/karaoke/live variants).
 - **Built-in Browse/Search Proxy**: Configure a custom HTTP/SOCKS proxy exclusively for YouTube Music browsing and search while keeping audio streaming direct, complete with a built-in connection test.
 
 ## Privacy & Security

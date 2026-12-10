@@ -48,7 +48,7 @@ enum class SettingsPageId(
         { tr(R.string.color_colors_colour_accent_split_light) + " " + tr(R.string.blur_backgrounds_motion) },
     ),
     TEXT_ICONS(
-        "text_icons", SettingsRootGroup.MAKE_IT_YOURS, R.string.root_text_icons, PrismIcons.Signature,
+        "text_icons", SettingsRootGroup.MAKE_IT_YOURS, R.string.root_text_icons, com.prism.music.custom.CustomCommentIcons.TypographyAa,
         { listOf(R.string.customize_prism, R.string.text, R.string.icons_shapes).joinToString(" ") { tr(it) } },
         { tr(R.string.font_typeface_size) + " " + tr(R.string.icon_pack_app_icon_corners) },
     ),

@@ -229,27 +229,31 @@ object CustomAppleMusicCharts {
 
         for (q in queries) {
             val candidates = runCatching {
-                ytm.search(q, SearchFilter.SONGS).items.filterIsInstance<SongItem>().map { it.song }
+                ytm.search(q, SearchFilter.SONGS).items.filterIsInstance<SongItem>()
             }.getOrDefault(emptyList())
-            for ((idx, s) in candidates.take(8).withIndex()) {
-                val score = scoreSongCandidate(track, s, idx)
+            for ((idx, item) in candidates.take(10).withIndex()) {
+                val score = scoreSongCandidate(track, item.song, item.plays, idx)
                 if (score > bestScore) {
                     bestScore = score
-                    best = s
+                    best = item.song
                 }
             }
-            if (best != null && bestScore >= 70) break
+            if (best != null && bestScore >= 95) break
         }
 
-        // 곡 검색에서 못 찾은 경우 뮤직비디오 검색 폴백
-        if (best == null) {
-            val fallback = runCatching {
+        // 곡 검색에서 적절한 후보를 못 찾은 경우 뮤직비디오 검색 후보도 동일하게 점수화해 선택
+        if (best == null || bestScore < 35) {
+            val videoCandidates = runCatching {
                 ytm.search("${track.title} ${track.artist}".trim(), SearchFilter.VIDEOS).items
                     .filterIsInstance<SongItem>()
-                    .firstOrNull()
-                    ?.song
-            }.getOrNull()
-            best = fallback
+            }.getOrDefault(emptyList())
+            for ((idx, item) in videoCandidates.take(8).withIndex()) {
+                val score = scoreSongCandidate(track, item.song, item.plays, idx)
+                if (score > bestScore) {
+                    bestScore = score
+                    best = item.song
+                }
+            }
         }
 
         best?.let { resolvedSongs[track.id] = it }
@@ -265,48 +269,155 @@ object CustomAppleMusicCharts {
         }.getOrDefault(emptyList())
         val normTitle = norm(stripParens(album.title))
         val normArtist = norm(album.artist)
-        val picked = candidates.maxByOrNull { c ->
-            var sc = 0
+        val picked = candidates.withIndex().maxByOrNull { (idx, c) ->
+            var sc = (10 - idx * 2).coerceAtLeast(0)
             val ct = norm(stripParens(c.title))
             val cs = norm(c.subtitle)
-            if (ct == normTitle) sc += 60
-            else if (ct.contains(normTitle) || normTitle.contains(ct)) sc += 35
-            if (normArtist.isNotBlank() && cs.contains(normArtist)) sc += 30
+            if (normTitle.isNotEmpty() && ct == normTitle) sc += 65
+            else if (normTitle.isNotEmpty() && (ct.contains(normTitle) || normTitle.contains(ct))) sc += 38
+            if (normArtist.isNotBlank() && cs.contains(normArtist)) sc += 35
             sc
-        } ?: candidates.firstOrNull()
+        }?.value ?: candidates.firstOrNull()
         picked?.let { resolvedAlbums[album.id] = it }
         picked
     }
 
-    private fun scoreSongCandidate(track: AppleChartSong, candidate: Song, rankIndex: Int): Int {
-        var score = 20 - rankIndex * 3
-        val targetTitle = norm(stripParens(track.title))
-        val candTitle = norm(stripParens(candidate.title))
-        val targetArtist = norm(track.artist)
-        val candArtist = norm(candidate.artistText)
+    private fun scoreSongCandidate(
+        track: AppleChartSong,
+        candidate: Song,
+        plays: Long?,
+        rankIndex: Int,
+    ): Int = scoreYouTubeMatchCandidate(
+        targetTitle = track.title,
+        targetArtist = track.artist,
+        targetExplicit = track.explicit,
+        targetDurationSec = null,
+        candidateTitle = candidate.title,
+        candidateArtist = candidate.artistText,
+        candidateDurationSec = candidate.durationSec,
+        candidateIsVideo = candidate.isVideo,
+        candidateHasAlbum = candidate.album != null,
+        candidateExplicit = candidate.explicit,
+        candidatePlays = plays,
+        rankIndex = rankIndex,
+    )
 
-        if (targetTitle.isNotEmpty() && candTitle == targetTitle) score += 60
-        else if (targetTitle.isNotEmpty() && (candTitle.contains(targetTitle) || targetTitle.contains(candTitle))) score += 38
+    private val UNWANTED_VARIANT_TOKENS = listOf(
+        "karaoke", "instrumental", "nightcore", "slowed", "sped up", "8d",
+        "cover", "live", "remix", "acoustic", "piano ver", "concert", "fancam",
+        "mr", "off vocal", "1 hour", "1시간", "노래방", "반주", "커버",
+        "라이브", "직캠", "피아노", "리믹스", "어쿠스틱", "떼창", "inst.",
+    )
 
-        if (targetArtist.isNotEmpty()) {
-            if (candArtist == targetArtist) score += 45
-            else if (candArtist.contains(targetArtist) || targetArtist.contains(candArtist)) score += 32
-            else {
-                val words = track.artist.lowercase(Locale.US).split(Regex("[\\s,&]+")).filter { it.length >= 2 }
-                val hits = words.count { w -> candidate.artistText.lowercase(Locale.US).contains(w) }
-                score += hits * 14
+    private val ASCII_BOUNDARY_VARIANTS = setOf(
+        "mr", "8d", "live", "cover", "remix", "acoustic", "concert", "fancam", "karaoke", "nightcore",
+    )
+
+    private fun containsVariantToken(haystackLower: String, token: String): Boolean {
+        if (token in ASCII_BOUNDARY_VARIANTS) {
+            return Regex("(?<![a-z0-9])${Regex.escape(token)}(?![a-z0-9])").containsMatchIn(haystackLower)
+        }
+        return token in haystackLower
+    }
+
+    /**
+     * Apple Music 차트 곡과 YouTube Music 검색 후보 간의 적합도 점수를 계산합니다.
+     * - 제목/아티스트 정규화 일치도, 공식 음원/Topic 채널/앨범 메타데이터 여부, 재생 길이 오차(±5초 우대),
+     *   원곡에 없는 커버·라이브·노래방·MR·리믹스·배속 변형 페널티를 종합 평가합니다.
+     */
+    internal fun scoreYouTubeMatchCandidate(
+        targetTitle: String,
+        targetArtist: String,
+        targetExplicit: Boolean = false,
+        targetDurationSec: Int? = null,
+        candidateTitle: String,
+        candidateArtist: String,
+        candidateDurationSec: Int = 0,
+        candidateIsVideo: Boolean = false,
+        candidateHasAlbum: Boolean = false,
+        candidateExplicit: Boolean = false,
+        candidatePlays: Long? = null,
+        rankIndex: Int = 0,
+    ): Int {
+        var score = (18 - rankIndex * 2).coerceAtLeast(0)
+        val normTargetTitle = norm(stripParens(targetTitle))
+        val normCandTitle = norm(stripParens(candidateTitle))
+        val normTargetArtist = norm(targetArtist)
+        val normCandArtist = norm(candidateArtist)
+
+        // 1. 제목 일치도
+        if (normTargetTitle.isNotEmpty() && normCandTitle == normTargetTitle) {
+            score += 65
+        } else if (normTargetTitle.isNotEmpty() && (normCandTitle.contains(normTargetTitle) || normTargetTitle.contains(normCandTitle))) {
+            score += 40
+        } else if (normTargetTitle.isNotEmpty()) {
+            val targetWords = stripParens(targetTitle).lowercase(Locale.US)
+                .split(Regex("[\\s\\-_,/&()\\[\\]]+")).filter { it.length >= 2 }.distinct()
+            val candLowForWords = candidateTitle.lowercase(Locale.US)
+            val wordHits = targetWords.count { w -> candLowForWords.contains(w) }
+            score += (wordHits * 12).coerceAtMost(30)
+        }
+
+        // 2. 아티스트 일치도
+        if (normTargetArtist.isNotEmpty()) {
+            if (normCandArtist == normTargetArtist) {
+                score += 48
+            } else if (normCandArtist.contains(normTargetArtist) || normTargetArtist.contains(normCandArtist)) {
+                score += 34
+            } else {
+                val words = targetArtist.lowercase(Locale.US)
+                    .split(Regex("[\\s,&]+")).filter { it.length >= 2 }.distinct()
+                val candArtistLow = candidateArtist.lowercase(Locale.US)
+                val hits = words.count { w -> candArtistLow.contains(w) }
+                score += (hits * 15).coerceAtMost(30)
             }
         }
 
-        if (!candidate.isVideo) score += 14
+        // 3. 공식 음원·채널·앨범·재생수 보너스
+        if (!candidateIsVideo) score += 18
+        if (candidateHasAlbum) score += 12
 
-        // 원곡 제목에 없는 커버/MR/속도조절 버전 페널티
-        val origLow = track.title.lowercase(Locale.US)
-        val candLow = candidate.title.lowercase(Locale.US)
-        val unwanted = listOf("karaoke", "instrumental", "nightcore", "slowed", "sped up", "8d", "cover", "노래방", "반주", "커버")
-        for (tag in unwanted) {
-            if (tag in candLow && tag !in origLow) score -= 50
+        val candArtistLow = candidateArtist.lowercase(Locale.US)
+        if ("- topic" in candArtistLow || "official" in candArtistLow || "vevo" in candArtistLow) {
+            score += 14
         }
+        if (targetExplicit && candidateExplicit) score += 6
+        if (candidatePlays != null) {
+            if (candidatePlays >= 1_000_000L) score += 8
+            else if (candidatePlays >= 100_000L) score += 4
+        }
+
+        // 4. 재생 길이 검증 (기준 길이가 있으면 ±5초 우대, >20초 페널티 / 기준 없으면 쇼츠·1시간 루프 페널티)
+        if (targetDurationSec != null && targetDurationSec > 0 && candidateDurationSec > 0) {
+            val delta = kotlin.math.abs(candidateDurationSec - targetDurationSec)
+            score += when {
+                delta <= 5 -> 26
+                delta <= 12 -> 14
+                delta > 45 -> -65
+                delta > 20 -> -35
+                else -> 0
+            }
+        } else if (candidateDurationSec > 0) {
+            if (candidateDurationSec < 45) score -= 45
+            else if (candidateDurationSec > 720) score -= 45
+        }
+
+        // 5. 원곡에 없는 변형(커버/라이브/노래방/MR/속도조절/리믹스 등) 페널티
+        // 반대로 원곡 제목 자체가 해당 변형(예: Live, Remix)을 명시한 경우 우대
+        val origLow = targetTitle.lowercase(Locale.US)
+        val candLow = candidateTitle.lowercase(Locale.US)
+        for (tag in UNWANTED_VARIANT_TOKENS) {
+            val inTarget = containsVariantToken(origLow, tag)
+            val inCandTitle = containsVariantToken(candLow, tag)
+            val inCandArtist = containsVariantToken(candArtistLow, tag)
+            if (inTarget) {
+                if (inCandTitle) score += 14
+            } else {
+                if (inCandTitle) score -= 55
+                else if (inCandArtist) score -= 35
+            }
+        }
+
         return score
     }
 

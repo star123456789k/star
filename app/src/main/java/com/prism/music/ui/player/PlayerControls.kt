@@ -430,64 +430,57 @@ fun ThinSlider(
             Canvas(barMod) {
                 val r = CornerRadius(size.height / 2f)
                 val filled = size.width * value.coerceIn(0f, 1f)
-                drawRoundRect(Color.White.copy(alpha = 0.14f), cornerRadius = r)
-                val grooveAlpha = (0.07f * glassScale).coerceAtMost(0.14f)
-                drawLine(
-                    Color.White.copy(alpha = grooveAlpha),
-                    Offset(r.x * 0.6f, 0.45.dp.toPx()),
-                    Offset((size.width - r.x * 0.6f).coerceAtLeast(r.x), 0.45.dp.toPx()),
-                    strokeWidth = 0.6.dp.toPx(),
-                    cap = StrokeCap.Round,
-                )
+                // 남은 구간(미재생 트랙)은 어둡고 은은하게 유지하여 재생 구간과의 명도 대비를 직관적으로 확보
+                drawRoundRect(Color.White.copy(alpha = 0.16f), cornerRadius = r)
                 if (secondary > 0f) {
-                    drawRoundRect(Color.White.copy(alpha = 0.10f), size = Size(size.width * secondary.coerceIn(0f, 1f), size.height), cornerRadius = r)
+                    drawRoundRect(
+                        Color.White.copy(alpha = 0.08f),
+                        size = Size(size.width * secondary.coerceIn(0f, 1f), size.height),
+                        cornerRadius = r,
+                    )
                 }
                 if (filled > 0f) {
+                    val playedW = filled.coerceAtLeast(size.height).coerceAtMost(size.width)
                     val beat = pulse?.invoke()?.coerceIn(0f, 1f) ?: 0f
                     if (beat > 0.02f) {
-                        val grow = size.height * 1.6f * beat
+                        val grow = size.height * 1.5f * beat
                         val glowColor = if (crystalGlassOn) Color(0xFFE0F2FE) else Color.White
-                        val playedW = filled.coerceAtLeast(size.height).coerceAtMost(size.width)
                         drawRoundRect(
                             androidx.compose.ui.graphics.SolidColor(glowColor),
                             Offset(0f, -grow),
                             Size(playedW, size.height + 2 * grow),
                             CornerRadius(size.height / 2 + grow),
-                            alpha = 0.22f * beat,
+                            alpha = 0.24f * beat,
                         )
                     }
-                }
-            }
-            if (value > 0.0005f) {
-                Box(barMod, contentAlignment = Alignment.CenterStart) {
-                    com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
-                        modifier = Modifier.layout { measurable, constraints ->
-                            if (!constraints.hasBoundedWidth || !constraints.hasBoundedHeight) {
-                                val p = measurable.measure(constraints)
-                                return@layout layout(p.width, p.height) { p.place(0, 0) }
-                            }
-                            val maxW = constraints.maxWidth.coerceAtLeast(1)
-                            val barH = constraints.maxHeight.coerceAtLeast(1)
-                            val playedW = (maxW * value.coerceIn(0f, 1f)).roundToInt()
-                                .coerceAtLeast(barH)
-                                .coerceAtMost(maxW)
-                            val placeable = measurable.measure(Constraints.fixed(playedW, barH))
-                            layout(playedW, barH) { placeable.place(0, 0) }
-                        },
-                        shape = CircleShape,
-                        active = false,
-                        pressed = dragging,
-                        elevation = 6.dp,
-                        fallbackBg = Color.White.copy(alpha = 0.22f),
-                        fallbackBorder = Color.White.copy(alpha = 0.34f),
-                        glassTint = Color.Unspecified,
-                        accentTint = Color.Unspecified,
-                    ) {}
-                }
-            }
-            Canvas(barMod) {
-                val filled = size.width * value.coerceIn(0f, 1f)
-                if (filled > 0f) {
+                    // 재생 완료 구간은 항상 밝은 유리광 채움(명암 반전 방지)
+                    val playedBrush = if (crystalGlassOn) {
+                        Brush.horizontalGradient(
+                            0.0f to Color(0xFFE0F2FE).copy(alpha = 0.86f),
+                            0.72f to Color.White.copy(alpha = 0.94f),
+                            1.0f to Color.White.copy(alpha = 0.98f),
+                            startX = 0f,
+                            endX = playedW.coerceAtLeast(1f),
+                        )
+                    } else {
+                        Brush.horizontalGradient(
+                            0.0f to Color.White.copy(alpha = 0.82f),
+                            1.0f to Color.White.copy(alpha = 0.96f),
+                            startX = 0f,
+                            endX = playedW.coerceAtLeast(1f),
+                        )
+                    }
+                    drawRoundRect(playedBrush, size = Size(playedW, size.height), cornerRadius = r)
+                    // 상단 곡면 스페큘러 하이라이트
+                    if (playedW > size.height * 1.2f) {
+                        drawLine(
+                            Color.White.copy(alpha = (0.48f * glassScale).coerceIn(0.28f, 0.65f)),
+                            Offset(r.x * 0.6f, 0.5.dp.toPx()),
+                            Offset((playedW - r.x * 0.6f).coerceAtLeast(r.x), 0.5.dp.toPx()),
+                            strokeWidth = 0.8.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                    }
                     ribbons?.let { drawRibbonStrands(strands, filled, it(), brush = null) }
                 }
                 drawForegroundMarkers(filled)
@@ -1719,8 +1712,12 @@ fun OutputCaption() {
     val away = castLabel != null
     Row(
         Modifier.clip(CircleShape)
-            .then(if (away) Modifier.background(Color.White.copy(alpha = 0.12f)).border(1.dp, com.prism.music.ui.theme.PrismTokens.spectrum, CircleShape) else Modifier)
-            .clickable { picking = true }.padding(horizontal = if (away) 12.dp else 4.dp, vertical = if (away) 5.dp else 2.dp),
+            .then(
+                if (away) Modifier.background(Color.White.copy(alpha = 0.12f)).border(1.dp, com.prism.music.ui.theme.PrismTokens.spectrum, CircleShape)
+                else Modifier.background(Color.White.copy(alpha = 0.08f)).border(0.6.dp, Color.White.copy(alpha = 0.14f), CircleShape),
+            )
+            .clickable { picking = true }
+            .padding(horizontal = if (away) 12.dp else 10.dp, vertical = if (away) 5.dp else 4.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
         if (away) Icon(PrismIcons.Cast, null, Modifier.size(14.dp), tint = Color.White)
@@ -1729,16 +1726,14 @@ fun OutputCaption() {
         Text(
             castLabel ?: current?.let { outputLabel(it, phoneName) } ?: phoneName,
             style = MaterialTheme.typography.labelMedium,
-            color = Color.White.copy(alpha = if (away) 0.95f else 0.62f),
+            color = Color.White.copy(alpha = if (away) 0.95f else 0.78f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
         )
-        // The cast mark says the line opens speakers and TVs (Reddit 1.7: "where's the cast button?"). 1.8.0: no longer a
-        // choice of its own (#149's switch is gone): the line itself can be hidden in What's on the player.
         if (!away) {
-            Spacer(Modifier.width(7.dp))
-            Icon(PrismIcons.Cast, tr(R.string.play_on_a_speaker_or_tv), Modifier.size(14.dp), tint = Color.White.copy(alpha = 0.62f))
+            Spacer(Modifier.width(6.dp))
+            Icon(PrismIcons.Cast, tr(R.string.play_on_a_speaker_or_tv), Modifier.size(13.dp), tint = Color.White.copy(alpha = 0.72f))
         }
     }
     if (picking) OutputPickerSheet(phoneName) { picking = false }

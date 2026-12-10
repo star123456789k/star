@@ -82,8 +82,8 @@ object CustomTitleTranslator {
     private const val MANUAL_FILE = "manual_titles.json"
     private const val MAX_PERSISTED_ENTRIES = 10_000
     private const val SAME_LANG_SENTINEL = "\u0000"
-    private const val LIST_BATCH_DELAY_MS = 120L
-    private const val LIST_BATCH_MAX_SIZE = 25
+    internal const val LIST_BATCH_DELAY_MS = 280L
+    internal const val LIST_BATCH_MAX_SIZE = 20
 
     private val memoryCache = ConcurrentHashMap<String, String>()
     private val manualCache = ConcurrentHashMap<String, String>()
@@ -95,10 +95,14 @@ object CustomTitleTranslator {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private data class PendingTitle(
+        val songId: String,
         val baseKey: String,
         val rawTitle: String,
         val targetLang: String,
     )
+
+    internal fun shouldPreserveManualOverride(hasManual: Boolean, clearManual: Boolean): Boolean =
+        hasManual && !clearManual
 
     private val pendingQueue = LinkedHashMap<String, PendingTitle>()
     private val inFlightKeys = HashSet<String>()
@@ -836,7 +840,7 @@ Rules:
         val appContext = context.applicationContext
         synchronized(queueLock) {
             if (manualCache.containsKey(song.id) || memoryCache.containsKey(key) || key in inFlightKeys || pendingQueue.containsKey(key)) return
-            pendingQueue[key] = PendingTitle(key, rawTitle, targetLang)
+            pendingQueue[key] = PendingTitle(song.id, key, rawTitle, targetLang)
             if (flushJob == null || flushJob?.isActive != true) {
                 flushJob = batchScope.launch {
                     drainBatchLoop(appContext, translator)
@@ -886,6 +890,7 @@ Rules:
                     titleToTranslated[orig] = cleaned
                 }
                 for (item in batch) {
+                    if (shouldPreserveManualOverride(manualCache.containsKey(item.songId), clearManual = false)) continue
                     val primary = extractPrimaryTitleForTranslation(item.rawTitle)
                     val cleaned = cleanTranslatedTitle(item.rawTitle, titleToTranslated[primary])
                     memoryCache[item.baseKey] = cleaned ?: SAME_LANG_SENTINEL
@@ -987,6 +992,21 @@ Rules:
         }
 
         return translated
+    }
+
+    /** 앨범/신보/카드 등 Song 객체가 없는 항목용 경량 고속 배치 제목 번역 */
+    @Composable
+    fun rememberListTranslatedLabel(id: String, title: String, artist: String = ""): String? {
+        val enabled = CustomSettings.rememberTitleTranslationEnabled()
+        if (!enabled || title.isBlank()) return null
+        val syntheticSong = remember(id, title, artist) {
+            Song(
+                id = id,
+                title = title,
+                artists = if (artist.isNotBlank()) listOf(com.prism.music.data.model.ArtistRef(artist)) else emptyList(),
+            )
+        }
+        return rememberListTranslatedTitle(syntheticSong)
     }
 }
 

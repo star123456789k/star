@@ -111,7 +111,7 @@ object LyricSectionTimelineMatcher {
         }
 
         val sections = matchSections(analysis.sections, indexed, totalDurationMs)
-        val emotionNodes = matchEmotionArc(analysis.emotionArc, analysis.sections, sections, totalDurationMs)
+        val emotionNodes = matchEmotionArc(analysis.resolvedEmotionArc(), analysis.sections, sections, totalDurationMs)
         val exprTimes = matchExpressions(analysis.expressionCards, indexed)
 
         return MatchedAnalysisTimeline(
@@ -138,8 +138,9 @@ object LyricSectionTimelineMatcher {
                 matched = false,
             )
         }
-        val arcCount = analysis.emotionArc.size
-        val nodes = analysis.emotionArc.mapIndexed { i, pt ->
+        val resolvedArc = analysis.resolvedEmotionArc()
+        val arcCount = resolvedArc.size
+        val nodes = resolvedArc.mapIndexed { i, pt ->
             val frac = if (arcCount <= 1) 0.5f else i.toFloat() / (arcCount - 1)
             val secIdx = if (secCount > 0) {
                 ((frac) * (secCount - 1)).roundToInt().coerceIn(0, secCount - 1)

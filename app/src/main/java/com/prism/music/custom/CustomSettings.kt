@@ -19,6 +19,7 @@ object CustomSettings {
     private const val KEY_STRIP_TOP_GAP = "strip_top_gap_dp"
     private const val KEY_FS_VIDEO_LYRICS = "fs_video_lyrics_enabled"
     private const val KEY_FS_VIDEO_TRANSLATION = "fs_video_translation_enabled"
+    private const val KEY_FS_VIDEO_TRANSLATION_ONLY = "fs_video_translation_only"
     private const val KEY_FS_VIDEO_ORIG_SCALE = "fs_video_orig_scale"
     private const val KEY_FS_VIDEO_TRANS_SCALE = "fs_video_trans_scale"
     private const val KEY_TITLE_TRANSLATION_ENABLED = "title_translation_enabled"
@@ -30,6 +31,8 @@ object CustomSettings {
     private const val KEY_MELODY_VARIANT = "melody_visualizer_variant"
     private const val KEY_BASS_HAPTIC_LEVEL = "bass_haptic_level"
     private const val KEY_BASS_HAPTIC_SYNC_MS = "bass_haptic_sync_ms"
+    private const val KEY_BASS_HAPTIC_BT_AUTO = "bass_haptic_bt_auto_delay"
+    private const val KEY_BASS_HAPTIC_BT_DELAY_MS = "bass_haptic_bt_delay_ms"
     private const val KEY_VOCAL_REACTIVE_LYRICS = "vocal_reactive_lyrics"
     private const val KEY_SCRUBBER_HEATMAP_ENABLED = "scrubber_heatmap_enabled"
     private const val KEY_SCRUBBER_HIGHLIGHT_ENABLED = "scrubber_highlight_enabled"
@@ -82,6 +85,10 @@ object CustomSettings {
     const val MAX_BASS_HAPTIC_SYNC_MS = 250
     const val DEFAULT_BASS_HAPTIC_SYNC_MS = 0
 
+    const val MIN_BASS_HAPTIC_BT_DELAY_MS = 0
+    const val MAX_BASS_HAPTIC_BT_DELAY_MS = 350
+    const val DEFAULT_BASS_HAPTIC_BT_DELAY_MS = 180
+
     const val DEFAULT_MOOD_EFFECT_INTENSITY = 1 // 0: 은은하게, 1: 보통, 2: 화려하게
     val MOOD_EFFECT_INTENSITY_LABELS = listOf("은은하게", "보통", "화려하게")
 
@@ -98,6 +105,7 @@ object CustomSettings {
     private var _stripTopGapFlow: MutableStateFlow<Float>? = null
     private var _fsVideoLyricsFlow: MutableStateFlow<Boolean>? = null
     private var _fsVideoTranslationFlow: MutableStateFlow<Boolean>? = null
+    private var _fsVideoTranslationOnlyFlow: MutableStateFlow<Boolean>? = null
     private var _fsVideoOrigScaleFlow: MutableStateFlow<Float>? = null
     private var _fsVideoTransScaleFlow: MutableStateFlow<Float>? = null
     private var _titleTranslationFlow: MutableStateFlow<Boolean>? = null
@@ -109,6 +117,8 @@ object CustomSettings {
     private var _melodyVariantFlow: MutableStateFlow<Int>? = null
     private var _bassHapticLevelFlow: MutableStateFlow<Int>? = null
     private var _bassHapticSyncMsFlow: MutableStateFlow<Int>? = null
+    private var _bassHapticBtAutoFlow: MutableStateFlow<Boolean>? = null
+    private var _bassHapticBtDelayMsFlow: MutableStateFlow<Int>? = null
     private var _vocalReactiveLyricsFlow: MutableStateFlow<Boolean>? = null
     private var _scrubberHeatmapFlow: MutableStateFlow<Boolean>? = null
     private var _scrubberHighlightFlow: MutableStateFlow<Boolean>? = null
@@ -331,6 +341,68 @@ object CustomSettings {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putBoolean(KEY_FS_VIDEO_TRANSLATION, enabled).apply()
         getFsVideoTranslationFlow(context).value = enabled
+    }
+
+    private fun getFsVideoTranslationOnlyFlow(context: Context): MutableStateFlow<Boolean> =
+        _fsVideoTranslationOnlyFlow ?: synchronized(this) {
+            _fsVideoTranslationOnlyFlow ?: MutableStateFlow(isFullscreenVideoTranslationOnly(context)).also {
+                _fsVideoTranslationOnlyFlow = it
+            }
+        }
+
+    fun isFullscreenVideoTranslationOnly(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_FS_VIDEO_TRANSLATION_ONLY, false)
+    }
+
+    fun setFullscreenVideoTranslationOnly(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_FS_VIDEO_TRANSLATION_ONLY, enabled).apply()
+        getFsVideoTranslationOnlyFlow(context).value = enabled
+    }
+
+    private fun getBassHapticBtAutoFlow(context: Context): MutableStateFlow<Boolean> =
+        _bassHapticBtAutoFlow ?: synchronized(this) {
+            _bassHapticBtAutoFlow ?: MutableStateFlow(isBassHapticBtAutoDelayEnabled(context)).also {
+                _bassHapticBtAutoFlow = it
+            }
+        }
+
+    fun observeBassHapticBtAutoDelayEnabled(context: Context): kotlinx.coroutines.flow.StateFlow<Boolean> =
+        getBassHapticBtAutoFlow(context.applicationContext)
+
+    fun isBassHapticBtAutoDelayEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_BASS_HAPTIC_BT_AUTO, true)
+    }
+
+    fun setBassHapticBtAutoDelayEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_BASS_HAPTIC_BT_AUTO, enabled).apply()
+        getBassHapticBtAutoFlow(context).value = enabled
+    }
+
+    private fun getBassHapticBtDelayMsFlow(context: Context): MutableStateFlow<Int> =
+        _bassHapticBtDelayMsFlow ?: synchronized(this) {
+            _bassHapticBtDelayMsFlow ?: MutableStateFlow(getBassHapticBtDelayMs(context)).also {
+                _bassHapticBtDelayMsFlow = it
+            }
+        }
+
+    fun observeBassHapticBtDelayMs(context: Context): kotlinx.coroutines.flow.StateFlow<Int> =
+        getBassHapticBtDelayMsFlow(context.applicationContext)
+
+    fun getBassHapticBtDelayMs(context: Context): Int {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getInt(KEY_BASS_HAPTIC_BT_DELAY_MS, DEFAULT_BASS_HAPTIC_BT_DELAY_MS)
+            .coerceIn(MIN_BASS_HAPTIC_BT_DELAY_MS, MAX_BASS_HAPTIC_BT_DELAY_MS)
+    }
+
+    fun setBassHapticBtDelayMs(context: Context, delayMs: Int) {
+        val clamped = delayMs.coerceIn(MIN_BASS_HAPTIC_BT_DELAY_MS, MAX_BASS_HAPTIC_BT_DELAY_MS)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putInt(KEY_BASS_HAPTIC_BT_DELAY_MS, clamped).apply()
+        getBassHapticBtDelayMsFlow(context).value = clamped
     }
 
     fun getFullscreenVideoOrigScale(context: Context): Float {
@@ -763,6 +835,7 @@ object CustomSettings {
         _stripTopGapFlow?.value = getStripTopGap(context)
         _fsVideoLyricsFlow?.value = isFullscreenVideoLyricsEnabled(context)
         _fsVideoTranslationFlow?.value = isFullscreenVideoTranslationEnabled(context)
+        _fsVideoTranslationOnlyFlow?.value = isFullscreenVideoTranslationOnly(context)
         _fsVideoOrigScaleFlow?.value = getFullscreenVideoOrigScale(context)
         _fsVideoTransScaleFlow?.value = getFullscreenVideoTransScale(context)
         _titleTranslationFlow?.value = isTitleTranslationEnabled(context)
@@ -774,6 +847,8 @@ object CustomSettings {
         _melodyVariantFlow?.value = getMelodyVariant(context)
         _bassHapticLevelFlow?.value = getBassHapticLevel(context)
         _bassHapticSyncMsFlow?.value = getBassHapticSyncMs(context)
+        _bassHapticBtAutoFlow?.value = isBassHapticBtAutoDelayEnabled(context)
+        _bassHapticBtDelayMsFlow?.value = getBassHapticBtDelayMs(context)
         _vocalReactiveLyricsFlow?.value = isVocalReactiveLyricsEnabled(context)
         _scrubberHeatmapFlow?.value = isScrubberHeatmapEnabled(context)
         _scrubberHighlightFlow?.value = isScrubberHighlightEnabled(context)
@@ -835,6 +910,30 @@ object CustomSettings {
     fun rememberFullscreenVideoTranslationEnabled(): Boolean {
         val context = LocalContext.current
         val flow = remember(context) { getFsVideoTranslationFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberFullscreenVideoTranslationOnly(): Boolean {
+        val context = LocalContext.current
+        val flow = remember(context) { getFsVideoTranslationOnlyFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberBassHapticBtAutoDelayEnabled(): Boolean {
+        val context = LocalContext.current
+        val flow = remember(context) { getBassHapticBtAutoFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberBassHapticBtDelayMs(): Int {
+        val context = LocalContext.current
+        val flow = remember(context) { getBassHapticBtDelayMsFlow(context) }
         val state by flow.collectAsState()
         return state
     }

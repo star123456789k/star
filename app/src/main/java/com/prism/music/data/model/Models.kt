@@ -435,7 +435,11 @@ fun cleanLibraryPlaylistSubtitle(subtitle: String, omitOwner: Boolean = true): S
  * it ([com.prism.music.data.innertube.Parser] turns the listener's language back into it), shown in their language.
  */
 fun shownKinds(subtitle: String): String {
-    val first = subtitle.substringBefore(" • ")
+    val sepIndex = listOf(" • ", " · ")
+        .map { subtitle.indexOf(it) }
+        .filter { it >= 0 }
+        .minOrNull()
+    val first = if (sepIndex != null) subtitle.substring(0, sepIndex) else subtitle
     val name = kindName(first) ?: return subtitle
     return name + subtitle.substring(first.length)
 }

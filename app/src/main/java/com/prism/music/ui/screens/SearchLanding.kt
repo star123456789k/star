@@ -140,21 +140,70 @@ object SearchMemory {
  * Recent searches as chips (#477): the newest [RecentSearches.SHOWN] first, the rest of the kept ones behind "Show all";
  * a long press takes one away, "Clear all" every one.
  */
+internal fun cleanRecentArtistSubtitle(subtitle: String): String {
+    if (subtitle.isBlank()) return subtitle
+    return subtitle
+        .replace(Regex("""^(?:Artist|아티스트)\s*[•·]\s*""", RegexOption.IGNORE_CASE), "")
+        .trim()
+}
+
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun RecentSearchChips(recents: List<String>, onPick: (String) -> Unit, onRemove: (String) -> Unit, onClearAll: () -> Unit) {
     var all by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
     androidx.compose.foundation.layout.Column {
-    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        (if (all) recents else recents.take(RecentSearches.SHOWN)).forEach { r ->
-            // The chip takes the long press itself: wrapped in another clickable, its own click ate it.
-            PrismChip(false, { onPick(r) }, r, icon = PrismIcons.History, onLongClick = { onRemove(r) }, onLongClickLabel = tr(R.string.remove))
+        FlowRow(
+            Modifier.padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            (if (all) recents else recents.take(RecentSearches.SHOWN)).forEach { r ->
+                Row(
+                    modifier = Modifier
+                        .height(36.dp)
+                        .clip(CircleShape)
+                        .background(com.prism.music.ui.components.glassFill(1.35f))
+                        .combinedClickable(
+                            onClick = { onPick(r) },
+                            onLongClick = { onRemove(r) },
+                            onLongClickLabel = tr(R.string.remove),
+                        )
+                        .padding(start = 12.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(PrismIcons.History, null, Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = r,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .clickable(onClickLabel = tr(R.string.remove)) { onRemove(r) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            PrismIcons.Close,
+                            contentDescription = tr(R.string.remove),
+                            modifier = Modifier.size(14.dp),
+                            tint = scheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        )
+                    }
+                }
+            }
         }
-    }
-    androidx.compose.foundation.layout.Row(Modifier.padding(horizontal = 8.dp)) {
-        if (!all && recents.size > RecentSearches.SHOWN) com.prism.music.ui.components.PrismTextButton({ all = true }) { Text(tr(R.string.show_all)) }
-        com.prism.music.ui.components.PrismTextButton(onClearAll) { Text(tr(R.string.clear_all)) }
-    }
+        if (!all && recents.size > RecentSearches.SHOWN) {
+            androidx.compose.foundation.layout.Row(Modifier.padding(horizontal = 8.dp)) {
+                com.prism.music.ui.components.PrismTextButton({ all = true }) { Text(tr(R.string.show_all)) }
+            }
+        }
     }
 }
 
@@ -193,13 +242,39 @@ internal fun SearchLanding(
                         item(key = "opened") {
                             LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 items(items, key = { (o, _) -> o.kind + o.id }) { (o, item) ->
-                                    ItemCard(item, width = 128.dp, onLongClick = { onForget(o) }) { onOpen(item) }
+                                    val displayItem = if (item is ArtistItem) {
+                                        item.copy(subtitle = cleanRecentArtistSubtitle(item.subtitle))
+                                    } else {
+                                        item
+                                    }
+                                    ItemCard(displayItem, width = 128.dp, onLongClick = { onForget(o) }) { onOpen(item) }
                                 }
                             }
                         }
                     }
                     if (recents.isNotEmpty()) {
-                        item(key = "recents-h") { SectionHeader(tr(R.string.recent_searches)) }
+                        item(key = "recents-h") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = tr(R.string.recent_searches),
+                                    style = com.prism.music.ui.components.sectionTitleStyle(),
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                PrismTextButton(
+                                    onClick = onClearAll,
+                                    modifier = Modifier.testTag("clear_all_recent_searches"),
+                                ) {
+                                    Text(tr(R.string.clear_all))
+                                }
+                            }
+                        }
                         item(key = "recents") { RecentSearchChips(recents, onPick, onRemove, onClearAll) }
                     }
                 }

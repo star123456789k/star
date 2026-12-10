@@ -1344,7 +1344,14 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                 },
                         ) {
                             // One video view at a time: full-bleed, it's drawn behind the player (see videoBehind).
-                            if (!videoBehind) MusicVideoSurface(Modifier.fillMaxSize(), fill = videoFill)
+                            if (!videoBehind) MusicVideoSurface(
+                                Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 10.dp)
+                                    .clip(RoundedCornerShape(20.dp)),
+                                fill = videoFill,
+                                bottomFade = 0.14f,
+                            )
                             val chipsShown = if (videoHidesDeck) coverDeck else videoChips
                             val chipsAlpha by animateFloatAsState(if (chipsShown) 1f else 0f, tween(200), label = "videoChips")
                             if (chipsShown || chipsAlpha > 0f) Row(
@@ -1568,7 +1575,10 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                             @Suppress("NAME_SHADOWING") val song = com.prism.music.data.SongVersions.shownOf(song)
                             if (inHeader(PlayerPart.TITLE)) PlayerMarquee(
                                 // The title leads, the artist under it a size smaller (#41). Spectrum: large and light.
-                                song.title, titleStyle, Color.White, scrolls,
+                                song.title,
+                                com.prism.music.custom.CustomScriptLocale.applyScriptLocale(titleStyle, song.title),
+                                Color.White,
+                                scrolls,
                                 Modifier.testTag("playerTitle").combinedClickable(enabled = song.album?.id != null || menuHeld != null, onLongClick = menuHeld) {
                                     song.album?.id?.let { onCollapse(); nav.go(Routes.album(it)) }
                                 },
@@ -1700,6 +1710,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                             modifier = Modifier.fillMaxSize().padding(top = HEADER_HEIGHT).graphicsLayer { alpha = panelFade },
                             onChangeSource = { showProviders = true },
                             vocalEnergy = vocalEnergyReader,
+                            onAnalyze = { showAnalysis = true },
                         )
                     }
                     if (statsOpen && panelsSettled) {
@@ -2101,6 +2112,7 @@ private fun FullscreenVideo(
     var controlsTick by remember { mutableIntStateOf(0) }
     val showVideoLyrics = com.prism.music.custom.CustomSettings.rememberFullscreenVideoLyricsEnabled()
     val showVideoTranslation = com.prism.music.custom.CustomSettings.rememberFullscreenVideoTranslationEnabled()
+    val videoTranslationOnly = com.prism.music.custom.CustomSettings.rememberFullscreenVideoTranslationOnly()
     val position = rememberPositionState(fast = false)
     val prefs = LocalContainer.current.settings
     DisposableEffect(forceLandscape) {
@@ -2150,7 +2162,7 @@ private fun FullscreenVideo(
                         Text(
                             song.title,
                             color = Color.White,
-                            style = MaterialTheme.typography.titleLarge,
+                            style = com.prism.music.custom.CustomScriptLocale.applyScriptLocale(MaterialTheme.typography.titleLarge, song.title),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -2195,6 +2207,13 @@ private fun FullscreenVideo(
                     ) {
                         val hasSyncedLyrics = lyricsState.lines.any { it.timeMs >= 0 }
                         if (!song.isEpisode && (hasSyncedLyrics || lyricsState.loading)) {
+                            // 3단 자막 토글: 원문+번역 -> 번역만 -> 끄기
+                            val captionModeLabel = when {
+                                !showVideoLyrics -> "자막 끄기"
+                                videoTranslationOnly -> "번역만"
+                                showVideoTranslation -> "원문+번역"
+                                else -> "원문만"
+                            }
                             Row(
                                 modifier = Modifier
                                     .clip(CircleShape)
@@ -2202,38 +2221,37 @@ private fun FullscreenVideo(
                                     .extendedGlassRim(CircleShape, dark = true, active = showVideoLyrics)
                                     .clickable {
                                         controlsTick++
-                                        com.prism.music.custom.CustomSettings.setFullscreenVideoLyricsEnabled(context, !showVideoLyrics)
+                                        when {
+                                            !showVideoLyrics -> {
+                                                com.prism.music.custom.CustomSettings.setFullscreenVideoLyricsEnabled(context, true)
+                                                com.prism.music.custom.CustomSettings.setFullscreenVideoTranslationEnabled(context, true)
+                                                com.prism.music.custom.CustomSettings.setFullscreenVideoTranslationOnly(context, false)
+                                            }
+                                            !videoTranslationOnly -> {
+                                                com.prism.music.custom.CustomSettings.setFullscreenVideoLyricsEnabled(context, true)
+                                                com.prism.music.custom.CustomSettings.setFullscreenVideoTranslationEnabled(context, true)
+                                                com.prism.music.custom.CustomSettings.setFullscreenVideoTranslationOnly(context, true)
+                                            }
+                                            else -> {
+                                                com.prism.music.custom.CustomSettings.setFullscreenVideoLyricsEnabled(context, false)
+                                                com.prism.music.custom.CustomSettings.setFullscreenVideoTranslationOnly(context, false)
+                                            }
+                                        }
                                     }
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 if (lyricsState.loading && !hasSyncedLyrics) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(14.dp),
                                         strokeWidth = 1.8.dp,
-                                        color = Color.White
+                                        color = Color.White,
                                     )
                                 } else {
-                                    Icon(PrismIcons.Lyrics, "가사 표시", tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Icon(PrismIcons.Lyrics, "자막 모드", tint = Color.White, modifier = Modifier.size(17.dp))
                                 }
-                                Text("가사", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                            }
-                            if (showVideoLyrics && hasSyncedLyrics) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(if (showVideoTranslation) Color.White.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.45f))
-                                        .extendedGlassRim(CircleShape, dark = true, active = showVideoTranslation)
-                                        .clickable {
-                                            controlsTick++
-                                            com.prism.music.custom.CustomSettings.setFullscreenVideoTranslationEnabled(context, !showVideoTranslation)
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text("번역", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                                }
+                                Text(captionModeLabel, color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                             }
                         }
                         Box(
@@ -2260,12 +2278,13 @@ private fun FullscreenVideo(
                 state = lyricsState,
                 isPlaying = isPlaying,
                 showLyrics = showVideoLyrics,
-                showTranslation = showVideoTranslation,
+                showTranslation = showVideoTranslation || videoTranslationOnly,
+                translationOnly = videoTranslationOnly,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .displayCutoutPadding()
                     .padding(horizontal = 24.dp)
-                    .padding(bottom = lyricsBottomPad)
+                    .padding(bottom = lyricsBottomPad),
             )
         }
     }

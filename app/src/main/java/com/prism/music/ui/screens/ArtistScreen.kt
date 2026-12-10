@@ -538,16 +538,56 @@ private fun Hero(
             }
         }
         Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             HeroButton(PrismIcons.Info, tr(R.string.about, page.name), onClick = onInfo)
             PlayCapsule(onPlay)
             HeroButton(PrismIcons.Shuffle, tr(R.string.shuffle_2, page.name), onClick = onShuffle)
-            HeroButton(
-                if (favorite) PrismIcons.StarFilled else PrismIcons.Star, if (favorite) tr(R.string.remove_from_favorites) else tr(R.string.add_to_favorites),
-                tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, onClick = onFavorite,
-            )
+            HeroFollowPill(following = favorite, onClick = onFavorite)
         }
         Spacer(Modifier.height(6.dp))
+    }
+}
+
+/** Clear '팔로우' / '팔로우 중' pill replacing the ambiguous star button. */
+@Composable
+private fun HeroFollowPill(following: Boolean, onClick: () -> Unit) {
+    val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+    val scheme = MaterialTheme.colorScheme
+    val label = if (following) "팔로우 중" else "팔로우"
+    val bg = if (following) scheme.primary.copy(alpha = 0.24f) else frostFill(if (extended) 1.65f else 1.5f)
+    val fg = if (following) scheme.primary else scheme.onSurface
+    Row(
+        modifier = Modifier
+            .height(50.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .then(
+                if (following) Modifier.border(1.dp, scheme.primary.copy(alpha = 0.55f), CircleShape)
+                else if (extended) Modifier.extendedGlassRim(CircleShape)
+                else Modifier.border(0.7.dp, Color.White.copy(alpha = if (LocalIsDark.current) 0.14f else 0.6f), CircleShape),
+            )
+            .clickable(onClickLabel = label, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(
+            if (following) PrismIcons.Check else PrismIcons.Add,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = fg,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = fg,
+            maxLines = 1,
+        )
     }
 }
 
@@ -556,14 +596,14 @@ private fun Hero(
 private fun HeroButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, tint: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) {
     val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     Box(
-        Modifier.size(50.dp).clip(CircleShape).background(frostFill(if (extended) 1.65f else 1.5f))
+        Modifier.size(48.dp).clip(CircleShape).background(frostFill(if (extended) 1.65f else 1.5f))
             .then(
                 if (extended) Modifier.extendedGlassRim(CircleShape)
                 else Modifier.border(0.7.dp, Color.White.copy(alpha = if (LocalIsDark.current) 0.14f else 0.6f), CircleShape),
             )
             .clickable(onClickLabel = description, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, description, Modifier.size(24.dp), tint = tint) }
+    ) { Icon(icon, description, Modifier.size(22.dp), tint = tint) }
 }
 
 /** The big Play: white on dark pages, ink on light ones, like Apple's. */
@@ -573,10 +613,10 @@ private fun PlayCapsule(onClick: () -> Unit) {
     val bg = if (dark) Color.White else MaterialTheme.colorScheme.onSurface
     val fg = if (dark) Color.Black else MaterialTheme.colorScheme.surface
     Row(
-        Modifier.height(50.dp).width(146.dp).clip(RoundedCornerShape(25.dp)).background(bg).clickable(onClick = onClick),
+        Modifier.height(50.dp).width(120.dp).clip(RoundedCornerShape(25.dp)).background(bg).clickable(onClick = onClick),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(PrismIcons.Play, null, Modifier.size(26.dp), tint = fg)
+        Icon(PrismIcons.Play, null, Modifier.size(24.dp), tint = fg)
         Spacer(Modifier.width(4.dp))
         Text(tr(R.string.widget_play), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = fg)
     }

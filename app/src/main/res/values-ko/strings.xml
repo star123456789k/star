@@ -5302,7 +5302,7 @@
     <string name="ms_and_more">(+%1$d개 더)</string>
     <string name="ms_song_plays">%1$s을(를) %2$d번 재생했어요</string>
     <string name="ms_hours">음악 %1$d시간</string>
-    <string name="ms_songs">서로 다른 곡 %1$d개</string>
+    <string name="ms_songs">서로 다른 %1$d곡</string>
     <string name="ms_streak">%1$d일 연속</string>
     <string name="ms_top_artist">%1$s, %2$d년 나의 최애 아티스트</string>
     <string name="listening_clock">감상 시계</string>

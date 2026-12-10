@@ -1,0 +1,6 @@
+# Supplemental Baseline Profile rules for custom fork hot-path classes.
+# Merged automatically by AGP alongside app/src/release/generated/baselineProfiles/baseline-prof.txt
+# so Liquid Glass, Mood Effects, Script Locale, Title Translation, Bass Haptics, AI Analysis,
+# Comments, and Apple Music Charts are AOT-compiled on install/update instead of interpreted.
+HSPLcom/prism/music/custom/**;->*(**)
+Lcom/prism/music/custom/**;

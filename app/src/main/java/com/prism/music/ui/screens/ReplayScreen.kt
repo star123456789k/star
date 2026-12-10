@@ -445,10 +445,12 @@ internal fun ReplayContent(
                 val songs = remember(d) { d.top250.map { it.toSong() } }
                 val replaySource = QueueSource(QueueKind.REPLAY, tr(R.string.replay_3, period.label))
                 PrismButton(onClick = { c.player.playQueue(songs, 0, replaySource) }, Modifier.weight(1f).height(48.dp)) {
-                    Icon(PrismIcons.Play, null); Spacer(Modifier.width(6.dp)); Text(tr(R.string.widget_play))
+                    Icon(PrismIcons.Play, null); Spacer(Modifier.width(6.dp))
+                    Text("최애곡 재생", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 PrismFilledTonalButton(onClick = { c.player.playQueue(songs, 0, replaySource, shuffle = true) }, Modifier.weight(1f).height(48.dp)) {
-                    Icon(PrismIcons.Shuffle, null); Spacer(Modifier.width(6.dp)); Text(tr(R.string.shuffle))
+                    Icon(PrismIcons.Shuffle, null); Spacer(Modifier.width(6.dp))
+                    Text("최애곡 셔플", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (c.settings.current.isLoggedIn) androidx.compose.material3.FilledTonalIconButton(
                     onClick = {
@@ -526,7 +528,8 @@ internal fun ReplayContent(
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 d.genres.forEachIndexed { i, (g, ms) ->
                     val anim = remember(g, period) { Animatable(0f) }
-                    LaunchedEffect(g, period) { anim.animateTo(ms / max.toFloat(), tween(900, delayMillis = i * 90)) }
+                    val targetFraction = genreBarFraction(ms, max)
+                    LaunchedEffect(g, period, targetFraction) { anim.animateTo(targetFraction, tween(900, delayMillis = i * 90)) }
                     Box(Modifier.fillMaxWidth().height(40.dp).clip(com.prism.music.ui.theme.LocalUi.current.shape(12.dp)).background(com.prism.music.ui.components.quietFill())) {
                         Box(Modifier.fillMaxWidth(anim.value).height(40.dp).background(Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary))))
                         // The labels twice: in the page's ink, then in the bar's ink clipped to the bar, so a name
@@ -617,10 +620,20 @@ private fun HeroCard(d: ReplayData, period: Period, notYet: Boolean, loading: Bo
                 ) {
                     Artwork(top.thumbnail, Modifier.size(52.dp), com.prism.music.ui.theme.AppCorners.SmallShape, size = 226)
                     Spacer(Modifier.width(12.dp))
+                    val topTranslated = com.prism.music.custom.CustomTitleTranslator.rememberListTranslatedTitle(top.toSong())
                     Column {
                         Text(tr(R.string.your_1_song), color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.labelMedium)
-                        Text(top.title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${minutes(top.ms)} · ${top.artistName}", color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                        Text(
+                            top.title,
+                            color = Color.White,
+                            style = com.prism.music.custom.CustomScriptLocale.applyScriptLocale(MaterialTheme.typography.titleMedium, top.title),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!topTranslated.isNullOrBlank()) {
+                            Text(topTranslated, color = Color.White.copy(alpha = 0.86f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text("${minutes(top.ms)} · ${top.artistName}", color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -726,10 +739,18 @@ private fun Stat(value: String, label: String) {
     }
 }
 
+internal fun genreBarFraction(ms: Long, maxMs: Long): Float {
+    if (ms <= 0L || maxMs <= 0L) return 0f
+    val raw = (ms.toDouble() / maxMs.toDouble()).coerceIn(0.0, 1.0)
+    val visual = raw * 0.70 + kotlin.math.sqrt(raw) * 0.30
+    return visual.toFloat().coerceIn(0.08f, 1.0f)
+}
+
 /** A song in one of Replay's lists: its place, cover, title, artist, time and plays. */
 @Composable
 private fun ReplaySongRow(i: Int, s: SongPlays, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val ui = com.prism.music.ui.theme.LocalUi.current
+    val translatedTitle = com.prism.music.custom.CustomTitleTranslator.rememberListTranslatedTitle(s.toSong())
     Row(
         modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = ui.gap(6.dp)),
         verticalAlignment = Alignment.CenterVertically,
@@ -741,7 +762,21 @@ private fun ReplaySongRow(i: Int, s: SongPlays, modifier: Modifier = Modifier, o
         Artwork(s.thumbnail, Modifier.size(52.dp), ui.smallArt, size = 226)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                s.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = com.prism.music.custom.CustomScriptLocale.applyScriptLocale(MaterialTheme.typography.bodyLarge, s.title),
+            )
+            if (!translatedTitle.isNullOrBlank()) {
+                Text(
+                    translatedTitle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                )
+            }
             Text(s.artistName, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Column(horizontalAlignment = Alignment.End) {

@@ -640,7 +640,7 @@ data class LyricsPrefs(
 /** The player's layout, background, title, times, buttons and handle (1.8.7: moved out of [AppSettings] into a group of their own). */
 data class PlayerPrefs(
     /** Shuffle and repeat buttons either side of the player's transport, always (not only with the queue up). */
-    val shuffleRepeat: Boolean = false,
+    val shuffleRepeat: Boolean = true,
     val background: PlayerBackground = PlayerBackground.MESH,
     /**
      * 0..1: how much of the player's background shows through its darkening (blurred cover and your background); below

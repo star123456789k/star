@@ -206,7 +206,10 @@ fun MadeForYouSection(cfg: HomeSectionConfig, offline: Boolean = false, yours: L
 
 // ---------------------------------------------------------------------------- New releases
 
-private fun ReleaseEntity.asItem() = AlbumItem(id, title, "$kind · $artistName", thumbnail, playlistId)
+private fun ReleaseEntity.asItem(): AlbumItem {
+    val localizedKind = com.prism.music.data.model.kindName(kind) ?: kind
+    return AlbumItem(id, title, "$localizedKind · $artistName", thumbnail, playlistId)
+}
 
 private fun ReleaseEntity.dateText(today: LocalDate): String {
     val date = releaseDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return year.toString()
@@ -388,6 +391,12 @@ private fun ReleaseFilters(
 
 @Composable
 private fun ReleaseRow(r: ReleaseEntity, today: LocalDate, onClick: () -> Unit) {
+    val translated = com.prism.music.custom.CustomTitleTranslator.rememberListTranslatedLabel(
+        id = "release:${r.id}",
+        title = r.title,
+        artist = r.artistName,
+    )
+    val localizedKind = com.prism.music.data.model.kindName(r.kind) ?: r.kind
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -395,8 +404,22 @@ private fun ReleaseRow(r: ReleaseEntity, today: LocalDate, onClick: () -> Unit) 
         Artwork(r.thumbnail, Modifier.size(60.dp), LocalUi.current.albumArt, placeholderIcon = PrismIcons.Album)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(r.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${r.kind} · ${r.artistName}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                r.title,
+                style = with(com.prism.music.custom.CustomScriptLocale) { applyScriptLocale(MaterialTheme.typography.titleMedium, r.title) },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!translated.isNullOrBlank()) {
+                Text(
+                    translated,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text("$localizedKind · ${r.artistName}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text(r.dateText(today), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

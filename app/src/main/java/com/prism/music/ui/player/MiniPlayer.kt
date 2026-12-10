@@ -277,38 +277,26 @@ fun MiniPlayer(
                 val song = com.prism.music.data.SongVersions.shownOf(playing)
                 val miniTranslated = com.prism.music.custom.CustomTitleTranslator.rememberListTranslatedTitle(song)
                 Column(Modifier.fillMaxWidth()) {
-                    Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        song.title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = com.prism.music.custom.CustomScriptLocale.applyScriptLocale(MaterialTheme.typography.titleSmall, song.title),
+                    )
                     if (style != MiniPlayerStyle.SLIM || song.artistText.isNotBlank() || !miniTranslated.isNullOrBlank()) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (!miniTranslated.isNullOrBlank()) {
-                                Text(
-                                    miniTranslated,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.onSurface.copy(alpha = 0.78f),
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Spacer(Modifier.width(8.dp))
-                            } else {
-                                Spacer(Modifier.weight(1f))
-                            }
-                            if (song.artistText.isNotBlank()) {
-                                Text(
-                                    song.artistText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.onSurfaceVariant,
-                                    modifier = Modifier.widthIn(
-                                        max = if (!miniTranslated.isNullOrBlank()) 110.dp else 200.dp,
-                                    ),
-                                )
-                            }
+                        val subline = buildString {
+                            if (!miniTranslated.isNullOrBlank()) append(miniTranslated)
+                            if (!miniTranslated.isNullOrBlank() && song.artistText.isNotBlank()) append(" · ")
+                            if (song.artistText.isNotBlank()) append(song.artistText)
+                        }
+                        if (subline.isNotBlank()) {
+                            Text(
+                                text = subline,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (!miniTranslated.isNullOrBlank()) scheme.onSurface.copy(alpha = 0.78f) else scheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }

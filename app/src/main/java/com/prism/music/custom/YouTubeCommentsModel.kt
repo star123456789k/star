@@ -2,6 +2,8 @@ package com.prism.music.custom
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
@@ -204,6 +206,48 @@ object CustomCommentIcons {
                 lineTo(15.5f, 5.5f)
                 lineTo(18.1f, 4.6f)
                 close()
+            }
+        }.build()
+    }
+
+    /** Crisp 'Aa' typography icon for Text & Icons settings (replaces squiggly Signature line). */
+    val TypographyAa: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "TypographyAa",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            // Capital 'A'
+            path(
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(2.6f, 18.2f)
+                lineTo(7.4f, 5.8f)
+                lineTo(12.2f, 18.2f)
+                moveTo(4.3f, 14.3f)
+                lineTo(10.5f, 14.3f)
+            }
+            // Lowercase 'a'
+            path(
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(14.6f, 11.4f)
+                curveTo(15.4f, 10.3f, 16.7f, 9.8f, 18.0f, 9.8f)
+                curveTo(19.8f, 9.8f, 20.9f, 10.9f, 20.9f, 12.6f)
+                lineTo(20.9f, 18.2f)
+                moveTo(20.9f, 13.7f)
+                lineTo(17.4f, 13.7f)
+                curveTo(15.6f, 13.7f, 14.3f, 14.7f, 14.3f, 16.0f)
+                curveTo(14.3f, 17.3f, 15.4f, 18.3f, 17.0f, 18.3f)
+                curveTo(18.7f, 18.3f, 20.0f, 17.5f, 20.9f, 16.2f)
             }
         }.build()
     }
