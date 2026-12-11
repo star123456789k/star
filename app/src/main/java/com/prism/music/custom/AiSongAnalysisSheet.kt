@@ -273,6 +273,7 @@ fun AiSongAnalysisSheet(
         sheetState = sheetState,
         containerColor = CustomLiquidGlass.glassReadingSheetContainerColor(MaterialTheme.colorScheme.surface),
         contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 0.dp,
         scrimColor = CustomLiquidGlass.readingSheetScrimColor(),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = { CustomLiquidGlass.GlassDragHandle() },
@@ -580,23 +581,22 @@ fun AiSongAnalysisSheet(
                             // 1. 한 줄 요약
                             if (data.oneLineSummary.isNotBlank()) {
                                 item(key = "summary") {
+                                    val sumDark = com.prism.music.ui.theme.LocalIsDark.current
+                                    val sumAccent = CustomLiquidGlass.harmonizeAccentForGlass(MaterialTheme.colorScheme.primary, sumDark)
+                                    val sumShape = RoundedCornerShape(20.dp)
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(20.dp))
-                                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f))
-                                            .border(
-                                                1.dp,
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.34f),
-                                                RoundedCornerShape(20.dp),
-                                            )
+                                            .clip(sumShape)
+                                            .background(sumAccent.copy(alpha = if (sumDark) 0.14f else 0.10f))
+                                            .then(with(CustomLiquidGlass) { Modifier.specularGlassBorder(sumShape, dark = sumDark, width = 1.dp, accentTint = sumAccent) })
                                             .padding(14.dp),
                                     ) {
                                         Text(
                                             text = "한 줄 핵심 요약",
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary,
+                                            color = sumAccent,
                                         )
                                         Spacer(Modifier.height(6.dp))
                                         Text(
@@ -849,28 +849,32 @@ private fun LiveSectionCard(
     onToggleCollapse: () -> Unit,
     onJump: () -> Unit,
 ) {
-    val primary = MaterialTheme.colorScheme.primary
-    val borderColor by animateColorAsState(
-        targetValue = if (isActive) primary.copy(alpha = 0.62f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-        animationSpec = tween(260),
-        label = "secBorder",
-    )
+    val dark = com.prism.music.ui.theme.LocalIsDark.current
+    val primary = CustomLiquidGlass.harmonizeAccentForGlass(MaterialTheme.colorScheme.primary, dark)
+    val secondary = CustomLiquidGlass.harmonizeAccentForGlass(MaterialTheme.colorScheme.secondary, dark)
     val bgColor by animateColorAsState(
-        targetValue = if (isActive) primary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        targetValue = if (isActive) primary.copy(alpha = if (dark) 0.13f else 0.09f)
+        else CustomLiquidGlass.recessedGlassFill(dark, MaterialTheme.colorScheme.surfaceContainerHigh, alpha = if (dark) 0.36f else 0.62f),
         animationSpec = tween(260),
         label = "secBg",
     )
     val shape = RoundedCornerShape(20.dp)
+    val innerQuoteRadius = CustomLiquidGlass.concentricRadius(20.dp, 14.dp, min = 10.dp)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(bgColor)
-            .border(
-                width = if (isActive) 1.35.dp else 1.dp,
-                color = borderColor,
-                shape = shape,
+            .then(
+                with(CustomLiquidGlass) {
+                    Modifier.specularGlassBorder(
+                        shape = shape,
+                        dark = dark,
+                        width = if (isActive) 1.25.dp else 1.dp,
+                        accentTint = if (isActive) primary else Color.Unspecified,
+                    )
+                }
             )
             .clickable { onToggleCollapse() },
     ) {
@@ -899,17 +903,18 @@ private fun LiveSectionCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (section.emotionTag.isNotBlank()) {
+                        val tagShape = RoundedCornerShape(8.dp)
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(primary.copy(alpha = if (isActive) 0.22f else 0.14f))
+                                .clip(tagShape)
+                                .background(secondary.copy(alpha = if (isActive) 0.22f else 0.14f))
                                 .padding(horizontal = 7.dp, vertical = 2.dp),
                         ) {
                             Text(
                                 text = section.emotionTag,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = primary,
+                                color = secondary,
                                 maxLines = 1,
                             )
                         }
@@ -969,11 +974,13 @@ private fun LiveSectionCard(
                 Column {
                     if (section.lyricExcerpt.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
+                        val quoteShape = RoundedCornerShape(innerQuoteRadius)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.65f))
+                                .clip(quoteShape)
+                                .background(CustomLiquidGlass.recessedGlassFill(dark, MaterialTheme.colorScheme.surface, alpha = if (dark) 0.52f else 0.72f))
+                                .then(with(CustomLiquidGlass) { Modifier.specularGlassBorder(quoteShape, dark = dark, width = 0.75.dp) })
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -1047,17 +1054,15 @@ private fun ExpressionCardItem(
     matchedTimeMs: Long?,
     onJump: (Long) -> Unit,
 ) {
-    val primary = MaterialTheme.colorScheme.primary
+    val dark = com.prism.music.ui.theme.LocalIsDark.current
+    val primary = CustomLiquidGlass.harmonizeAccentForGlass(MaterialTheme.colorScheme.primary, dark)
+    val exprShape = RoundedCornerShape(CustomLiquidGlass.concentricRadius(20.dp, 8.dp))
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.58f))
-            .border(
-                0.75.dp,
-                primary.copy(alpha = 0.18f),
-                RoundedCornerShape(14.dp),
-            )
+            .clip(exprShape)
+            .background(CustomLiquidGlass.recessedGlassFill(dark, MaterialTheme.colorScheme.surface, alpha = if (dark) 0.44f else 0.68f))
+            .then(with(CustomLiquidGlass) { Modifier.specularGlassBorder(exprShape, dark = dark, width = 0.85.dp) })
             .padding(11.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -1178,7 +1183,10 @@ private fun EmotionArcCard(
     positionFractionProvider: () -> Float,
     onNodeClick: (LyricSectionTimelineMatcher.MatchedEmotionNode) -> Unit,
 ) {
-    val primary = MaterialTheme.colorScheme.primary
+    val dark = com.prism.music.ui.theme.LocalIsDark.current
+    val primary = CustomLiquidGlass.harmonizeAccentForGlass(MaterialTheme.colorScheme.primary, dark)
+    val secondary = CustomLiquidGlass.harmonizeAccentForGlass(MaterialTheme.colorScheme.secondary, dark)
+    val tertiary = CustomLiquidGlass.harmonizeAccentForGlass(MaterialTheme.colorScheme.tertiary, dark)
     val surfaceColor = MaterialTheme.colorScheme.surface
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -1325,20 +1333,25 @@ private fun EmotionArcCard(
                     close()
                 }
 
-                // 곡선 아래 은은한 그라데이션 채우기
+                // 곡선 아래 멀티톤 조화 그라데이션 채우기
                 drawPath(
                     path = fillPath,
                     brush = Brush.verticalGradient(
                         colors = listOf(
                             primary.copy(alpha = 0.26f),
-                            primary.copy(alpha = 0.08f),
+                            tertiary.copy(alpha = 0.09f),
                             Color.Transparent,
                         ),
                         startY = padTop,
                         endY = maxY + 6.dp.toPx(),
                     ),
                 )
-                // 외곽 글로우 + 메인 곡선
+                // 외곽 글로우 + 동적 멀티톤(Primary → Secondary) 메인 곡선
+                val curveGradient = Brush.horizontalGradient(
+                    colors = listOf(primary, secondary, tertiary),
+                    startX = padX,
+                    endX = size.width - padX,
+                )
                 drawPath(
                     path = curvePath,
                     color = primary.copy(alpha = 0.20f),
@@ -1346,7 +1359,7 @@ private fun EmotionArcCard(
                 )
                 drawPath(
                     path = curvePath,
-                    color = primary,
+                    brush = curveGradient,
                     style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
 
@@ -1412,20 +1425,26 @@ private fun EmotionArcCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
+                val nodeChipShape = RoundedCornerShape(CustomLiquidGlass.concentricRadius(20.dp, 14.dp, min = 10.dp))
                 nodes.forEachIndexed { idx, node ->
                     val isCurrent = idx == activeNodeIndex
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(nodeChipShape)
                             .background(
                                 if (isCurrent) primary.copy(alpha = 0.16f)
-                                else surfaceColor.copy(alpha = 0.45f),
+                                else CustomLiquidGlass.recessedGlassFill(dark, surfaceColor, alpha = if (dark) 0.42f else 0.62f),
                             )
-                            .border(
-                                width = if (isCurrent) 1.dp else 0.6.dp,
-                                color = if (isCurrent) primary.copy(alpha = 0.55f) else onSurfaceVariant.copy(alpha = 0.14f),
-                                shape = RoundedCornerShape(10.dp),
+                            .then(
+                                with(CustomLiquidGlass) {
+                                    Modifier.specularGlassBorder(
+                                        shape = nodeChipShape,
+                                        dark = dark,
+                                        width = if (isCurrent) 1.dp else 0.75.dp,
+                                        accentTint = if (isCurrent) primary else Color.Unspecified,
+                                    )
+                                }
                             )
                             .clickable(enabled = hasSyncedTimeline || node.sectionIndex != null) { onNodeClick(node) }
                             .padding(horizontal = 4.dp, vertical = 5.dp),
@@ -1480,23 +1499,22 @@ private fun AnalysisSectionCard(
     title: String,
     content: @Composable () -> Unit,
 ) {
+    val dark = com.prism.music.ui.theme.LocalIsDark.current
+    val primary = CustomLiquidGlass.harmonizeAccentForGlass(MaterialTheme.colorScheme.primary, dark)
+    val cardShape = RoundedCornerShape(20.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-            .border(
-                1.dp,
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                RoundedCornerShape(20.dp),
-            )
+            .clip(cardShape)
+            .background(CustomLiquidGlass.recessedGlassFill(dark, MaterialTheme.colorScheme.surfaceContainerHigh, alpha = if (dark) 0.36f else 0.62f))
+            .then(with(CustomLiquidGlass) { Modifier.specularGlassBorder(cardShape, dark = dark, width = 1.dp) })
             .padding(14.dp),
     ) {
         Text(
             text = title,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
+            color = primary,
         )
         Spacer(Modifier.height(7.dp))
         content()

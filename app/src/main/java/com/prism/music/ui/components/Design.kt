@@ -269,7 +269,7 @@ fun PrismChip(
                 when {
                     selected -> Modifier.spectrumRing(CircleShape)
                     extended -> Modifier.extendedGlassRim(CircleShape, dark = dark, active = pressed)
-                    else -> Modifier.border(1.dp, glassEdge(), CircleShape)
+                    else -> with(CustomLiquidGlass) { Modifier.specularGlassBorder(CircleShape, dark = dark, width = 1.dp) }
                 },
             )
             .semantics { this.selected = selected }

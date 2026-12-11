@@ -292,6 +292,7 @@ fun YouTubeCommentsSheet(
         sheetState = sheetState,
         containerColor = CustomLiquidGlass.glassReadingSheetContainerColor(MaterialTheme.colorScheme.surface),
         contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 0.dp,
         scrimColor = CustomLiquidGlass.readingSheetScrimColor(),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = { CustomLiquidGlass.GlassDragHandle() },
@@ -657,14 +658,17 @@ private fun CommentsSummaryCard(
     onRefresh: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val dark = com.prism.music.ui.theme.LocalIsDark.current
+    val accent = CustomLiquidGlass.harmonizeAccentForGlass(MaterialTheme.colorScheme.primary, dark)
+    val cardShape = RoundedCornerShape(20.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f))
-            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
-            .padding(12.dp)
+            .clip(cardShape)
+            .background(accent.copy(alpha = if (dark) 0.14f else 0.10f))
+            .then(with(CustomLiquidGlass) { Modifier.specularGlassBorder(cardShape, dark = dark, width = 1.dp, accentTint = accent) })
+            .padding(14.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -679,13 +683,13 @@ private fun CommentsSummaryCard(
                     imageVector = CustomCommentIcons.Sparkle,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.primary
+                    tint = accent
                 )
                 Text(
                     text = if (analyzedCount > 0) "AI 댓글 요약 (${analyzedCount}개 · 인기 우선)" else "AI 댓글 요약",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                    color = accent
                 )
             }
 
@@ -979,7 +983,45 @@ private fun CommentsHeader(
             }
         }
 
-        // 정렬 옵션 칩 (리퀴드 글래스 반투명 + 액센트 테두리 톤으로 통일)
+        // 정렬 옵션 칩 (순백색 채우기 배제 → 은은한 반투명 틴트 + 상단 스펙큘러 유리 테두리로 AI 요약 버튼과 위계 분리)
+        val sortDark = com.prism.music.ui.theme.LocalIsDark.current
+        val sortAccent = CustomLiquidGlass.harmonizeAccentForGlass(MaterialTheme.colorScheme.primary, sortDark)
+        @Composable
+        fun CommentGlassSortChip(
+            label: String,
+            selected: Boolean,
+            onClick: () -> Unit,
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(
+                        if (selected) sortAccent.copy(alpha = if (sortDark) 0.22f else 0.16f)
+                        else MaterialTheme.colorScheme.onSurface.copy(alpha = if (sortDark) 0.06f else 0.05f),
+                    )
+                    .then(
+                        with(CustomLiquidGlass) {
+                            Modifier.specularGlassBorder(
+                                shape = CircleShape,
+                                dark = sortDark,
+                                width = 1.dp,
+                                accentTint = if (selected) sortAccent else Color.Unspecified,
+                            )
+                        }
+                    )
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 12.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (selected) sortAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
         if (sortOptions.isNotEmpty()) {
             Row(
                 modifier = Modifier
@@ -988,25 +1030,10 @@ private fun CommentsHeader(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 sortOptions.forEach { opt ->
-                    FilterChip(
+                    CommentGlassSortChip(
+                        label = opt.title,
                         selected = opt.isSelected,
                         onClick = { if (!opt.isSelected) onSelectSort(opt) },
-                        label = { Text(opt.title, fontSize = 12.sp, fontWeight = if (opt.isSelected) FontWeight.SemiBold else FontWeight.Normal) },
-                        shape = CircleShape,
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = opt.isSelected,
-                            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f),
-                            selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.58f),
-                            borderWidth = 1.dp,
-                            selectedBorderWidth = 1.dp,
-                        ),
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
-                            selectedLabelColor = MaterialTheme.colorScheme.primary,
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f),
-                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     )
                 }
             }
@@ -1017,45 +1044,15 @@ private fun CommentsHeader(
                     .padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(
+                CommentGlassSortChip(
+                    label = "인기순",
                     selected = localSortByLikes,
                     onClick = { onSelectLocalSort(true) },
-                    label = { Text("인기순", fontSize = 12.sp, fontWeight = if (localSortByLikes) FontWeight.SemiBold else FontWeight.Normal) },
-                    shape = CircleShape,
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = localSortByLikes,
-                        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f),
-                        selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.58f),
-                        borderWidth = 1.dp,
-                        selectedBorderWidth = 1.dp,
-                    ),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
-                        selectedLabelColor = MaterialTheme.colorScheme.primary,
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f),
-                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 )
-                FilterChip(
+                CommentGlassSortChip(
+                    label = "최신순",
                     selected = !localSortByLikes,
                     onClick = { onSelectLocalSort(false) },
-                    label = { Text("최신순", fontSize = 12.sp, fontWeight = if (!localSortByLikes) FontWeight.SemiBold else FontWeight.Normal) },
-                    shape = CircleShape,
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = !localSortByLikes,
-                        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f),
-                        selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.58f),
-                        borderWidth = 1.dp,
-                        selectedBorderWidth = 1.dp,
-                    ),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
-                        selectedLabelColor = MaterialTheme.colorScheme.primary,
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f),
-                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 )
             }
         }

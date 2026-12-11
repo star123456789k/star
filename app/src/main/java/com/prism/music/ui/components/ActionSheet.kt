@@ -119,8 +119,12 @@ fun ActionSheet(
                             Modifier
                                 .matchParentSize()
                                 .background(
-                                    if (dark) Color(0xFF0E1015).copy(alpha = 0.62f)
-                                    else scheme.surface.copy(alpha = 0.46f),
+                                    if (dark) com.prism.music.custom.CustomLiquidGlass.recessedGlassFill(
+                                        dark = true,
+                                        surfaceHint = scheme.surfaceContainerHigh,
+                                        alpha = 0.52f,
+                                    )
+                                    else scheme.surface.copy(alpha = 0.44f),
                                 ),
                         )
                     }
@@ -267,28 +271,46 @@ fun QuickActions(items: List<ActionItem>, unifiedTone: Boolean = false, onPick: 
 fun ActionGroup(title: String?, items: List<ActionItem>, onPick: (ActionItem) -> Unit) {
     if (items.isEmpty()) return
     val ui = LocalUi.current
+    val dark = com.prism.music.ui.theme.LocalIsDark.current
+    val scheme = MaterialTheme.colorScheme
+    val cardShape = ui.card as? androidx.compose.foundation.shape.RoundedCornerShape
+        ?: com.prism.music.ui.theme.AppCorners.LargeShape
+    val recessedTint = com.prism.music.custom.CustomLiquidGlass.recessedGlassFill(
+        dark = dark,
+        surfaceHint = scheme.surfaceContainerHigh,
+        alpha = if (dark) 0.46f else 0.72f,
+    )
     Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp)) {
         if (title != null) Eyebrow(title, Modifier.padding(start = 8.dp, bottom = 8.dp))
         if (com.prism.music.custom.CustomLiquidGlass.isHazeReady()) {
-            val cardShape = ui.card as? androidx.compose.foundation.shape.RoundedCornerShape
-                ?: com.prism.music.ui.theme.AppCorners.LargeShape
             com.prism.music.custom.CustomLiquidGlass.SurfaceGlassBox(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape,
+                tint = recessedTint,
                 elevation = 4.dp,
                 contentAlignment = Alignment.TopStart,
             ) {
                 Column(Modifier.fillMaxWidth()) {
                     items.forEachIndexed { i, a ->
-                        if (i > 0) HorizontalDivider(Modifier.padding(start = 54.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f))
+                        if (i > 0) HorizontalDivider(Modifier.padding(start = 54.dp), color = scheme.onSurface.copy(alpha = 0.07f))
                         ActionRow(a) { onPick(a) }
                     }
                 }
             }
         } else {
-            Column(Modifier.fillMaxWidth().pane(ui.card).extendedGlassRim(ui.card)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(cardShape)
+                    .background(recessedTint)
+                    .then(
+                        with(com.prism.music.custom.CustomLiquidGlass) {
+                            Modifier.specularGlassBorder(shape = cardShape, dark = dark, width = 1.dp)
+                        }
+                    ),
+            ) {
                 items.forEachIndexed { i, a ->
-                    if (i > 0) HorizontalDivider(Modifier.padding(start = 54.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f))
+                    if (i > 0) HorizontalDivider(Modifier.padding(start = 54.dp), color = scheme.onSurface.copy(alpha = 0.07f))
                     ActionRow(a) { onPick(a) }
                 }
             }

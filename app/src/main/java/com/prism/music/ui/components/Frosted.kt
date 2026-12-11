@@ -523,12 +523,21 @@ fun Modifier.pane(shape: Shape, fallback: Color = Color.Unspecified): Modifier {
         return clip(shape).background(frostFill())
             .border(0.7.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) 0.16f else 0.7f), Color.White.copy(alpha = 0.02f))), shape)
     }
-    // On a plain page (frosted pages off): a soft card with the same light top edge.
+    // On a plain page (frosted pages off): recessed translucent glass card with unified top-bright specular edge.
     val scheme = MaterialTheme.colorScheme
-    return clip(shape).background(if (fallback != Color.Unspecified) fallback else scheme.surfaceContainerHigh)
+    val cardFill = if (fallback != Color.Unspecified) fallback
+    else com.prism.music.custom.CustomLiquidGlass.recessedGlassFill(
+        dark = dark,
+        surfaceHint = scheme.surfaceContainerHigh,
+        alpha = if (dark) 0.56f else 0.86f,
+    )
+    return clip(shape)
+        .background(cardFill)
         .let { m ->
-            if (extended) m.border(0.85.dp, com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = dark, intensity = scale * 0.72f), shape)
-            else m.border(1.dp, glassEdge(), shape)
+            if (extended) m.border(0.9.dp, com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = dark, intensity = scale * 0.72f), shape)
+            else with(com.prism.music.custom.CustomLiquidGlass) {
+                m.specularGlassBorder(shape = shape, dark = dark, width = 1.dp)
+            }
         }
 }
 

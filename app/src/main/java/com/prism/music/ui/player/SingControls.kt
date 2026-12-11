@@ -249,30 +249,42 @@ private fun LyricsTranslateMenuButton(
                 onDismissRequest = { menuOpen = false },
                 properties = androidx.compose.ui.window.PopupProperties(focusable = true),
             ) {
-                val popupShape = RoundedCornerShape(16.dp)
+                val popupShape = RoundedCornerShape(18.dp)
+                val itemShape = RoundedCornerShape(com.prism.music.custom.CustomLiquidGlass.concentricRadius(18.dp, 6.dp))
                 com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
                     modifier = Modifier
-                        .widthIn(min = 188.dp)
+                        .widthIn(min = 192.dp)
                         .testTag("lyrics_translate_glass_menu"),
                     shape = popupShape,
                     elevation = 12.dp,
-                    fallbackBg = Color(0xCC161820),
+                    fallbackBg = com.prism.music.custom.CustomLiquidGlass.recessedGlassFill(dark = true, alpha = 0.70f),
                     fallbackBorder = Color.White.copy(alpha = 0.24f),
                 ) {
                     Column(
                         modifier = Modifier
-                            .background(Color.Black.copy(alpha = 0.34f))
-                            .padding(vertical = 6.dp),
+                            .background(Color.Black.copy(alpha = 0.14f), popupShape)
+                            .then(
+                                with(com.prism.music.custom.CustomLiquidGlass) {
+                                    Modifier.specularGlassBorder(
+                                        shape = popupShape,
+                                        dark = true,
+                                        width = 1.dp,
+                                        elevated = true,
+                                    )
+                                }
+                            )
+                            .padding(6.dp),
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(itemShape)
                                 .clickable {
                                     menuOpen = false
                                     haptics.tick()
                                     onRefine()
                                 }
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -294,12 +306,13 @@ private fun LyricsTranslateMenuButton(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(itemShape)
                                 .clickable {
                                     menuOpen = false
                                     haptics.tick()
                                     onRetranslate()
                                 }
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {

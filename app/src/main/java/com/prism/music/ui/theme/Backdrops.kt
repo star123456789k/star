@@ -11,7 +11,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
@@ -359,6 +361,12 @@ fun ScreenBackdrop(screen: BackdropScreen, content: @Composable BoxScope.() -> U
         if (style != Backdrop.DEFAULT) draw(Modifier.fillMaxSize())
         else if (frosted && liveLiquidAmbient && motion) draw(Modifier.fillMaxSize())
         else if (frosted) draw(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen })
+        if (solid == null && screen != BackdropScreen.SETTINGS) {
+            TopAmbientAuroraGlow(
+                modifier = Modifier.fillMaxWidth().fillMaxHeight(0.40f),
+                dark = LocalIsDark.current,
+            )
+        }
         com.prism.music.custom.GlobalAppMoodBackdrop(
             modifier = Modifier.fillMaxSize(),
             darkSurface = if (solid != null) solidIsDark(solid) else LocalIsDark.current,
@@ -371,6 +379,68 @@ fun ScreenBackdrop(screen: BackdropScreen, content: @Composable BoxScope.() -> U
                 if (solid != null) SolidInk(solid, bars = true) { content() } else content()
             }
         }
+    }
+}
+
+/**
+ * 홈·보관함·탐색·리플레이 상단 30~40% 영역에 현재 재생 중인 곡 커버 팔레트(또는 테마 멀티톤) 기반의
+ * 은은한 오로라 글로우를 깔아 상단 유리 아이콘·칩이 빛을 머금을 수 있게 합니다.
+ * 순백색 커버에서도 흰 글씨 가독성을 해치지 않도록 휘도를 안전하게 제한합니다.
+ */
+@Composable
+private fun TopAmbientAuroraGlow(
+    modifier: Modifier,
+    dark: Boolean,
+) {
+    val c = LocalContainer.current
+    val current by c.player.currentSong.collectAsState()
+    val palette = com.prism.music.ui.components.rememberArtPalette(current?.thumbnail)
+    val scheme = MaterialTheme.colorScheme
+    val rawPrimary = palette?.vibrant ?: scheme.primary
+    val rawSecondary = palette?.dominant ?: scheme.secondary
+    val orbA = com.prism.music.custom.CustomLiquidGlass.harmonizeAccentForGlass(rawPrimary, dark)
+    val orbB = com.prism.music.custom.CustomLiquidGlass.harmonizeAccentForGlass(rawSecondary, dark)
+    val orbC = com.prism.music.custom.CustomLiquidGlass.harmonizeAccentForGlass(scheme.tertiary, dark)
+    val alphaA = if (dark) 0.19f else 0.10f
+    val alphaB = if (dark) 0.14f else 0.08f
+    val alphaC = if (dark) 0.10f else 0.06f
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+        drawRect(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to orbA.copy(alpha = alphaA),
+                    0.55f to orbA.copy(alpha = alphaA * 0.34f),
+                    1.0f to Color.Transparent,
+                ),
+                center = Offset(w * 0.22f, h * 0.16f),
+                radius = maxOf(w * 0.62f, h * 0.95f),
+            ),
+        )
+        drawRect(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to orbB.copy(alpha = alphaB),
+                    0.58f to orbB.copy(alpha = alphaB * 0.30f),
+                    1.0f to Color.Transparent,
+                ),
+                center = Offset(w * 0.82f, h * 0.14f),
+                radius = maxOf(w * 0.56f, h * 0.88f),
+            ),
+        )
+        drawRect(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to orbC.copy(alpha = alphaC),
+                    0.60f to orbC.copy(alpha = alphaC * 0.25f),
+                    1.0f to Color.Transparent,
+                ),
+                center = Offset(w * 0.50f, h * 0.42f),
+                radius = maxOf(w * 0.52f, h * 0.72f),
+            ),
+        )
     }
 }
 

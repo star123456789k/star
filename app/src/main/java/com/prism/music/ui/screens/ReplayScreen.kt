@@ -442,14 +442,49 @@ internal fun ReplayContent(
             item { EmptyState(PrismIcons.ReplayFilled, tr(R.string.nothing_to_replay_yet), tr(R.string.listen_for_a_while_songs_you)) }
             return@LazyColumn
         }
-        item(key = "hero") { HeroCard(d, period, period.isYear && !c.rewind.isOpen(period.year), storyLoading, openStory) }
+        val hasHeroPrimaryCta = !(period.isYear && !c.rewind.isOpen(period.year))
+        item(key = "hero") { HeroCard(d, period, !hasHeroPrimaryCta, storyLoading, openStory) }
         item {
+            val dark = com.prism.music.ui.theme.LocalIsDark.current
+            val glassAccent = com.prism.music.custom.CustomLiquidGlass.harmonizeAccentForGlass(MaterialTheme.colorScheme.primary, dark)
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val songs = remember(d) { d.top250.map { it.toSong() } }
                 val replaySource = QueueSource(QueueKind.REPLAY, tr(R.string.replay_3, period.label))
-                PrismButton(onClick = { c.player.playQueue(songs, 0, replaySource) }, Modifier.weight(1f).height(48.dp)) {
-                    Icon(PrismIcons.Play, null); Spacer(Modifier.width(6.dp))
-                    Text("최애곡 재생", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (hasHeroPrimaryCta) {
+                    // 상단 HeroCard의 'Rewind/Replay 보기' 순백색 CTA를 유일한 앵커로 유지하고, '최애곡 재생'은 밝은 반투명 유리 버튼으로 위계를 분리합니다.
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(CircleShape)
+                            .background(glassAccent.copy(alpha = if (dark) 0.22f else 0.16f))
+                            .then(
+                                with(com.prism.music.custom.CustomLiquidGlass) {
+                                    Modifier.specularGlassBorder(CircleShape, dark = dark, width = 1.dp, accentTint = glassAccent)
+                                }
+                            )
+                            .clickable { c.player.playQueue(songs, 0, replaySource) }
+                            .padding(horizontal = 14.dp)
+                            .testTag("replay_play_top_glass_cta"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(PrismIcons.Play, null, tint = glassAccent, modifier = Modifier.size(19.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "최애곡 재생",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
+                    PrismButton(onClick = { c.player.playQueue(songs, 0, replaySource) }, Modifier.weight(1f).height(48.dp)) {
+                        Icon(PrismIcons.Play, null); Spacer(Modifier.width(6.dp))
+                        Text("최애곡 재생", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 PrismFilledTonalButton(onClick = { c.player.playQueue(songs, 0, replaySource, shuffle = true) }, Modifier.weight(1f).height(48.dp)) {
                     Icon(PrismIcons.Shuffle, null); Spacer(Modifier.width(6.dp))
@@ -1410,8 +1445,9 @@ internal fun padMonthlyChartSlots(months: List<MonthTotal>, minSlots: Int = 6): 
 
 @Composable
 private fun MonthChart(months: List<MonthTotal>, modifier: Modifier) {
-    val primary = MaterialTheme.colorScheme.primary
-    val tertiary = MaterialTheme.colorScheme.tertiary
+    val dark = com.prism.music.ui.theme.LocalIsDark.current
+    val primary = com.prism.music.custom.CustomLiquidGlass.harmonizeAccentForGlass(MaterialTheme.colorScheme.primary, dark)
+    val tertiary = com.prism.music.custom.CustomLiquidGlass.harmonizeAccentForGlass(MaterialTheme.colorScheme.tertiary, dark)
     val label = MaterialTheme.colorScheme.onSurfaceVariant
     val emptyStub = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     val slots = remember(months) { padMonthlyChartSlots(months, minSlots = 6) }
@@ -1433,7 +1469,7 @@ private fun MonthChart(months: List<MonthTotal>, modifier: Modifier) {
             val barW = minOf(slotW, 40.dp.toPx())
             val room = (values.maxOfOrNull { it.size.height } ?: 0) + 6.dp.toPx()
             val full = (size.height - room).coerceAtLeast(0f)
-            val radius = CornerRadius(minOf(8.dp.toPx(), barW / 2f))
+            val radius = CornerRadius(minOf(10.dp.toPx(), barW / 2f))
             slots.forEachIndexed { i, m ->
                 val slotLeft = i * (slotW + gap)
                 val barLeft = slotLeft + (slotW - barW) / 2f
@@ -1447,15 +1483,54 @@ private fun MonthChart(months: List<MonthTotal>, modifier: Modifier) {
                     )
                 } else {
                     val h = (full * (m.ms / max.toFloat()) * anim.value).coerceAtLeast(6.dp.toPx())
+                    val barTop = size.height - h
+                    val topAlpha = if (dark) 0.44f else 0.36f
+                    val botAlpha = if (dark) 0.18f else 0.14f
+                    // 1. 반투명 멀티톤 리퀴드 글래스 막대 본체
                     drawRoundRect(
-                        Brush.verticalGradient(listOf(tertiary, primary), startY = size.height - h, endY = size.height),
-                        topLeft = Offset(barLeft, size.height - h),
+                        Brush.verticalGradient(
+                            colors = listOf(tertiary.copy(alpha = topAlpha), primary.copy(alpha = botAlpha)),
+                            startY = barTop,
+                            endY = size.height,
+                        ),
+                        topLeft = Offset(barLeft, barTop),
                         size = Size(barW, h),
                         cornerRadius = radius,
                     )
+                    // 2. 상단 유리 메니스커스 하이라이트
+                    drawRoundRect(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.White.copy(alpha = if (dark) 0.22f else 0.44f),
+                                0.42f to Color.Transparent,
+                                1.0f to Color.Transparent,
+                            ),
+                            startY = barTop,
+                            endY = size.height,
+                        ),
+                        topLeft = Offset(barLeft, barTop),
+                        size = Size(barW, h),
+                        cornerRadius = radius,
+                    )
+                    // 3. 방향성 상단 밝은 스펙큘러 림 테두리
+                    drawRoundRect(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.White.copy(alpha = if (dark) 0.34f else 0.72f),
+                                0.48f to Color.White.copy(alpha = if (dark) 0.08f else 0.22f),
+                                1.0f to primary.copy(alpha = if (dark) 0.22f else 0.18f),
+                            ),
+                            startY = barTop,
+                            endY = size.height,
+                        ),
+                        topLeft = Offset(barLeft, barTop),
+                        size = Size(barW, h),
+                        cornerRadius = radius,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()),
+                    )
                     val text = values[i]
                     val x = (barLeft + (barW - text.size.width) / 2f).coerceIn(0f, (size.width - text.size.width).coerceAtLeast(0f))
-                    drawText(text, topLeft = Offset(x, (size.height - h - text.size.height - 3.dp.toPx()).coerceAtLeast(0f)), alpha = anim.value)
+                    drawText(text, topLeft = Offset(x, (barTop - text.size.height - 3.dp.toPx()).coerceAtLeast(0f)), alpha = anim.value)
                 }
             }
         }

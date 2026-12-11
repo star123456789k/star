@@ -477,7 +477,8 @@ private fun PlayerOptionsTabBar(
     onSelectTab: (Int) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val accent = onDark(scheme.primary)
+    val dark = com.prism.music.ui.theme.LocalIsDark.current
+    val accent = com.prism.music.custom.CustomLiquidGlass.harmonizeAccentForGlass(scheme.primary, dark)
     val haptics = com.prism.music.ui.theme.rememberHaptics()
     val containerShape = CircleShape
     Row(
@@ -485,8 +486,8 @@ private fun PlayerOptionsTabBar(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .clip(containerShape)
-            .background(scheme.onSurface.copy(alpha = 0.06f))
-            .border(0.75.dp, scheme.onSurface.copy(alpha = 0.10f), containerShape)
+            .background(com.prism.music.custom.CustomLiquidGlass.recessedGlassFill(dark, scheme.surfaceContainerHigh, alpha = if (dark) 0.44f else 0.72f))
+            .then(with(com.prism.music.custom.CustomLiquidGlass) { Modifier.specularGlassBorder(containerShape, dark = dark, width = 0.9.dp) })
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -498,8 +499,9 @@ private fun PlayerOptionsTabBar(
                     .clip(containerShape)
                     .background(if (selected) accent.copy(alpha = 0.22f) else Color.Transparent)
                     .then(
-                        if (selected) Modifier.border(1.dp, accent.copy(alpha = 0.65f), containerShape)
-                        else Modifier,
+                        if (selected) with(com.prism.music.custom.CustomLiquidGlass) {
+                            Modifier.specularGlassBorder(containerShape, dark = dark, width = 1.dp, accentTint = accent)
+                        } else Modifier,
                     )
                     .clickable {
                         if (!selected) {
@@ -541,9 +543,10 @@ private fun VisualizerModeQuickCard(
 ) {
     val ui = LocalUi.current
     val scheme = MaterialTheme.colorScheme
-    val accent = onDark(scheme.primary)
+    val dark = com.prism.music.ui.theme.LocalIsDark.current
+    val accent = com.prism.music.custom.CustomLiquidGlass.harmonizeAccentForGlass(scheme.primary, dark)
     val haptics = com.prism.music.ui.theme.rememberHaptics()
-    val innerButtonShape = ui.shape(com.prism.music.ui.theme.AppCorners.concentric(com.prism.music.ui.theme.AppCorners.Large, 10.dp))
+    val innerButtonShape = ui.shape(com.prism.music.custom.CustomLiquidGlass.concentricRadius(com.prism.music.ui.theme.AppCorners.Large, 10.dp))
     val pillShape = innerButtonShape
     val speedPillShape = innerButtonShape
 
@@ -557,6 +560,7 @@ private fun VisualizerModeQuickCard(
 
     val cardShape = ui.card as? RoundedCornerShape ?: com.prism.music.ui.theme.AppCorners.LargeShape
     val useGlassCard = com.prism.music.custom.CustomLiquidGlass.isHazeReady()
+    val cardTint = com.prism.music.custom.CustomLiquidGlass.recessedGlassFill(dark, scheme.surfaceContainerHigh, alpha = if (dark) 0.46f else 0.72f)
     val dividerColor = scheme.onSurface.copy(alpha = 0.08f)
 
     @Composable
@@ -567,13 +571,20 @@ private fun VisualizerModeQuickCard(
                 com.prism.music.custom.CustomLiquidGlass.SurfaceGlassBox(
                     modifier = Modifier.fillMaxWidth(),
                     shape = cardShape,
+                    tint = cardTint,
                     elevation = 4.dp,
                     contentAlignment = Alignment.TopStart,
                 ) {
                     Column(Modifier.fillMaxWidth().padding(10.dp), content = body)
                 }
             } else {
-                Box(Modifier.fillMaxWidth().pane(ui.card).extendedGlassRim(ui.card)) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(cardTint)
+                        .then(with(com.prism.music.custom.CustomLiquidGlass) { Modifier.specularGlassBorder(cardShape, dark = dark, width = 1.dp) }),
+                ) {
                     Column(Modifier.fillMaxWidth().padding(10.dp), content = body)
                 }
             }
@@ -596,11 +607,15 @@ private fun VisualizerModeQuickCard(
                             if (isSelected) accent.copy(alpha = 0.24f)
                             else scheme.onSurface.copy(alpha = 0.05f),
                         )
-                        .border(
-                            width = if (isSelected) 1.25.dp else 0.75.dp,
-                            color = if (isSelected) accent.copy(alpha = 0.80f)
-                            else scheme.onSurface.copy(alpha = 0.10f),
-                            shape = pillShape,
+                        .then(
+                            with(com.prism.music.custom.CustomLiquidGlass) {
+                                Modifier.specularGlassBorder(
+                                    shape = pillShape,
+                                    dark = dark,
+                                    width = if (isSelected) 1.15.dp else 0.85.dp,
+                                    accentTint = if (isSelected) accent else Color.Unspecified,
+                                )
+                            }
                         )
                         .clickable {
                             if (!isSelected) {
@@ -676,11 +691,15 @@ private fun VisualizerModeQuickCard(
                             if (active) accent.copy(alpha = 0.24f)
                             else scheme.onSurface.copy(alpha = 0.05f),
                         )
-                        .border(
-                            width = if (active) 1.dp else 0.75.dp,
-                            color = if (active) accent.copy(alpha = 0.78f)
-                            else scheme.onSurface.copy(alpha = 0.10f),
-                            shape = speedPillShape,
+                        .then(
+                            with(com.prism.music.custom.CustomLiquidGlass) {
+                                Modifier.specularGlassBorder(
+                                    shape = speedPillShape,
+                                    dark = dark,
+                                    width = if (active) 1.dp else 0.85.dp,
+                                    accentTint = if (active) accent else Color.Unspecified,
+                                )
+                            }
                         )
                         .clickable {
                             if (!active) {
@@ -832,11 +851,15 @@ private fun VisualizerModeQuickCard(
                             if (active) accent.copy(alpha = 0.24f)
                             else scheme.onSurface.copy(alpha = 0.05f),
                         )
-                        .border(
-                            width = if (active) 1.dp else 0.75.dp,
-                            color = if (active) accent.copy(alpha = 0.78f)
-                            else scheme.onSurface.copy(alpha = 0.10f),
-                            shape = speedPillShape,
+                        .then(
+                            with(com.prism.music.custom.CustomLiquidGlass) {
+                                Modifier.specularGlassBorder(
+                                    shape = speedPillShape,
+                                    dark = dark,
+                                    width = if (active) 1.dp else 0.85.dp,
+                                    accentTint = if (active) accent else Color.Unspecified,
+                                )
+                            }
                         )
                         .clickable {
                             if (!active) {
@@ -874,11 +897,15 @@ private fun VisualizerModeQuickCard(
                                 if (isAuto) accent.copy(alpha = 0.24f)
                                 else scheme.onSurface.copy(alpha = 0.05f),
                             )
-                            .border(
-                                width = if (isAuto) 1.dp else 0.75.dp,
-                                color = if (isAuto) accent.copy(alpha = 0.78f)
-                                else scheme.onSurface.copy(alpha = 0.10f),
-                                shape = chipShape,
+                            .then(
+                                with(com.prism.music.custom.CustomLiquidGlass) {
+                                    Modifier.specularGlassBorder(
+                                        shape = chipShape,
+                                        dark = dark,
+                                        width = if (isAuto) 1.dp else 0.85.dp,
+                                        accentTint = if (isAuto) accent else Color.Unspecified,
+                                    )
+                                }
                             )
                             .clickable {
                                 if (!isAuto) {
@@ -906,11 +933,15 @@ private fun VisualizerModeQuickCard(
                                 if (active) accent.copy(alpha = 0.24f)
                                 else scheme.onSurface.copy(alpha = 0.05f),
                             )
-                            .border(
-                                width = if (active) 1.dp else 0.75.dp,
-                                color = if (active) accent.copy(alpha = 0.78f)
-                                else scheme.onSurface.copy(alpha = 0.10f),
-                                shape = chipShape,
+                            .then(
+                                with(com.prism.music.custom.CustomLiquidGlass) {
+                                    Modifier.specularGlassBorder(
+                                        shape = chipShape,
+                                        dark = dark,
+                                        width = if (active) 1.dp else 0.85.dp,
+                                        accentTint = if (active) accent else Color.Unspecified,
+                                    )
+                                }
                             )
                             .clickable {
                                 haptics.click()
