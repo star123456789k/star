@@ -356,6 +356,24 @@ private fun AppleChartSongRow(
                     if (track.explicit) {
                         Icon(PrismIcons.Explicit, tr(R.string.explicit), Modifier.size(13.dp).padding(end = 3.dp), tint = scheme.onSurfaceVariant)
                     }
+                    if (track.artist.isNotBlank()) {
+                        Text(
+                            track.artist,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (hasTranslation) scheme.onSurfaceVariant.copy(alpha = 0.72f) else scheme.onSurfaceVariant,
+                            modifier = if (hasTranslation) Modifier.widthIn(max = 124.dp) else Modifier.weight(1f),
+                        )
+                        if (hasTranslation) {
+                            Text(
+                                " · ",
+                                maxLines = 1,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant.copy(alpha = 0.55f),
+                            )
+                        }
+                    }
                     if (hasTranslation) {
                         val listTransSize = (12.5f * titleTransScale.coerceIn(0.75f, 1.35f)).sp
                         Text(
@@ -367,22 +385,8 @@ private fun AppleChartSongRow(
                                 lineHeight = listTransSize * 1.25f,
                                 fontWeight = FontWeight.Medium,
                             ),
-                            color = scheme.onSurface.copy(alpha = 0.78f),
+                            color = scheme.onSurface.copy(alpha = 0.92f),
                             modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
-                    if (track.artist.isNotBlank()) {
-                        if (hasTranslation) Spacer(Modifier.width(8.dp))
-                        Text(
-                            track.artist,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.End,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                            modifier = Modifier.widthIn(max = if (hasTranslation) 128.dp else 220.dp),
                         )
                     }
                 }

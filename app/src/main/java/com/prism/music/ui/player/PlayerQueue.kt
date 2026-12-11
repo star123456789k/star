@@ -60,6 +60,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -804,28 +805,33 @@ internal fun QueueRow(
             val translatedTitle = com.prism.music.custom.CustomTitleTranslator.rememberListTranslatedTitle(shown)
             Text(shown.title, style = MaterialTheme.typography.titleMedium, color = if (isCurrent) Color.White else Color.White.copy(alpha = 0.92f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(Modifier.fillMaxWidth().padding(top = 1.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (!translatedTitle.isNullOrBlank()) {
-                    Text(
-                        translatedTitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.78f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                } else {
-                    Spacer(Modifier.weight(1f))
-                }
+                val hasTrans = !translatedTitle.isNullOrBlank()
                 if (shown.artistText.isNotBlank()) {
                     Text(
                         shown.artistText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.55f),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        style = if (hasTrans) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.56f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = if (!translatedTitle.isNullOrBlank()) 128.dp else 220.dp),
+                        modifier = if (hasTrans) Modifier.widthIn(max = 124.dp) else Modifier.weight(1f),
+                    )
+                    if (hasTrans) {
+                        Text(
+                            " · ",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.45f),
+                            maxLines = 1,
+                        )
+                    }
+                }
+                if (hasTrans) {
+                    Text(
+                        translatedTitle!!,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = Color.White.copy(alpha = 0.90f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }

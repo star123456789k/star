@@ -1500,6 +1500,7 @@ private fun HeaderDetails(page: CollectionPage, centred: Boolean, privacy: Strin
         Modifier.fillMaxWidth().padding(horizontal = if (centred) 24.dp else 20.dp, vertical = 2.dp),
         horizontalAlignment = if (centred) Alignment.CenterHorizontally else Alignment.Start,
     ) {
+        val privacyLabel = when (privacy) { "PRIVATE" -> tr(R.string.private_text); "UNLISTED" -> tr(R.string.unlisted); "PUBLIC" -> tr(R.string.public_text); else -> null }
         val linked = page.artists.filter { it.id != null }
         if (linked.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1515,18 +1516,23 @@ private fun HeaderDetails(page: CollectionPage, centred: Boolean, privacy: Strin
                     )
                 }
             }
-        } else if (page.subtitle.isNotBlank()) Text(
-            page.subtitle.removePrefix("Playlist • "), style = MaterialTheme.typography.titleSmall, color = scheme.primary,
-            fontWeight = FontWeight.Medium, textAlign = align, maxLines = 2, overflow = TextOverflow.Ellipsis,
-        )
+        } else {
+            val cleanedSubtitle = cleanPlaylistHeaderSubtitle(page.subtitle, privacyLabel)
+            if (cleanedSubtitle.isNotBlank()) Text(
+                cleanedSubtitle, style = MaterialTheme.typography.titleSmall, color = scheme.primary,
+                fontWeight = FontWeight.Medium, textAlign = align, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+        }
         val facts = buildList {
             if (page.kind == CollectionKind.ALBUM) {
                 page.releaseKind?.let(::add)
                 page.year?.let { add(it.toString()) }
                 if (page.explicit) add(tr(R.string.explicit))
-            } else if (page.secondSubtitle.isNotBlank()) add(page.secondSubtitle.replace(" • ", " · "))
+            } else {
+                val cleanedSecond = cleanPlaylistHeaderSubtitle(page.secondSubtitle, privacyLabel, separator = " · ")
+                if (cleanedSecond.isNotBlank()) add(cleanedSecond)
+            }
         }
-        val privacyLabel = when (privacy) { "PRIVATE" -> tr(R.string.private_text); "UNLISTED" -> tr(R.string.unlisted); "PUBLIC" -> tr(R.string.public_text); else -> null }
         if (facts.isNotEmpty() || privacyLabel != null) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
             if (privacyLabel != null) {
                 Icon(if (privacy == "PUBLIC") PrismIcons.Globe else if (privacy == "UNLISTED") PrismIcons.Link else PrismIcons.Lock, null, Modifier.size(14.dp), tint = scheme.onSurfaceVariant)
@@ -1551,6 +1557,36 @@ private fun HeaderDetails(page: CollectionPage, centred: Boolean, privacy: Strin
             }
         }
     }
+}
+
+private val playlistSubtitleSplitRegex = Regex("""\s*[•·]\s*""")
+private val playlistPrivacyTokens = setOf("비공개", "공개", "일부 공개", "private", "public", "unlisted")
+
+/**
+ * 플레이리스트 상단에 별도 공개 상태 행(🔒 비공개 · ...)이 표시될 때,
+ * `page.subtitle` / `page.secondSubtitle` 안의 중복 공개 상태 토큰("비공개", "Private" 등)을 제거한다.
+ */
+internal fun cleanPlaylistHeaderSubtitle(
+    subtitle: String,
+    privacyLabel: String?,
+    separator: String = " • ",
+): String {
+    val base = subtitle.removePrefix("Playlist • ").trim()
+    if (base.isEmpty()) return ""
+    val normalizedPrivacy = privacyLabel?.trim()?.lowercase(java.util.Locale.ROOT)?.takeIf { it.isNotEmpty() }
+    val parts = base.split(playlistSubtitleSplitRegex).mapNotNull { rawPart ->
+        val part = rawPart.trim()
+        if (part.isEmpty()) return@mapNotNull null
+        if (normalizedPrivacy == null) return@mapNotNull part
+        val lower = part.lowercase(java.util.Locale.ROOT)
+        when {
+            lower == normalizedPrivacy || lower in playlistPrivacyTokens -> null
+            lower == "비공개 재생목록" -> "재생목록"
+            lower == "private playlist" -> null
+            else -> part
+        }
+    }
+    return parts.joinToString(separator)
 }
 
 /**

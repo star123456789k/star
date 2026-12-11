@@ -63,6 +63,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -423,48 +424,85 @@ internal fun PlayerCredits(song: Song, onMore: () -> Unit, onCollapse: () -> Uni
         val showTranslatedLine = settings.shows(PlayerPart.TITLE) && !translatedTitle.isNullOrBlank()
         if (showTranslatedLine || settings.shows(PlayerPart.ARTIST)) {
             val transSize = (14f * titleTransScale).sp
-            Row(
-                Modifier.fillMaxWidth().padding(top = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (showTranslatedLine) {
-                    PlayerMarquee(
-                        translatedTitle!!,
-                        MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = transSize,
-                            lineHeight = transSize * 1.28f,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        Color.White.copy(alpha = 0.86f),
-                        scrolls,
-                        Modifier.weight(1f),
-                        delayMs = 4500,
+            val showArtistText = settings.shows(PlayerPart.ARTIST) && shown.artistText.isNotBlank()
+            val artistRowClickable = settings.shows(PlayerPart.ARTIST) && (linked.isNotEmpty() || menuHeld != null)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .then(
+                        if (settings.shows(PlayerPart.ARTIST)) {
+                            Modifier.combinedClickable(enabled = artistRowClickable, onLongClick = menuHeld) {
+                                if (linked.size > 1) pickArtist = true else linked.firstOrNull()?.let { onCollapse(); nav.go(Routes.artist(it)) }
+                            }
+                        } else Modifier,
                     )
-                } else {
-                    Spacer(Modifier.weight(1f))
+                    .padding(top = 2.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (showArtistText) {
+                        val artistLine = artistLinkText(shown.artistText, linked, settings.view.artistLinks) { a -> onCollapse(); nav.go(Routes.artist(a)) }
+                        if (showTranslatedLine) {
+                            Text(
+                                artistLine,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontWeight = FontWeight.W500,
+                                    fontSize = 15.sp,
+                                    lineHeight = 20.sp,
+                                    textAlign = TextAlign.Start,
+                                ),
+                                color = Color.White.copy(alpha = 0.60f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 160.dp),
+                            )
+                            Text(
+                                " · ",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = transSize,
+                                    lineHeight = transSize * 1.28f,
+                                ),
+                                color = Color.White.copy(alpha = 0.50f),
+                                maxLines = 1,
+                            )
+                        } else {
+                            PlayerMarquee(
+                                artistLine,
+                                MaterialTheme.typography.titleLarge.copy(
+                                    fontWeight = FontWeight.W500,
+                                    fontSize = 17.sp,
+                                    lineHeight = 22.sp,
+                                    textAlign = TextAlign.Start,
+                                ),
+                                Color.White.copy(alpha = 0.62f),
+                                scrolls,
+                                Modifier.weight(1f),
+                                delayMs = 5500,
+                            )
+                        }
+                    }
+                    if (showTranslatedLine) {
+                        PlayerMarquee(
+                            translatedTitle!!,
+                            MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = transSize,
+                                lineHeight = transSize * 1.28f,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            Color.White.copy(alpha = 0.92f),
+                            scrolls,
+                            Modifier.weight(1f),
+                            delayMs = 4500,
+                        )
+                    }
                 }
                 if (settings.shows(PlayerPart.ARTIST)) {
-                    if (showTranslatedLine) Spacer(Modifier.width(12.dp))
-                    Box(Modifier.widthIn(max = if (showTranslatedLine) 150.dp else 260.dp)) {
-                        PlayerMarquee(
-                            // #289: each name its own link, if asked for.
-                            artistLinkText(shown.artistText, linked, settings.view.artistLinks) { a -> onCollapse(); nav.go(Routes.artist(a)) },
-                            MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.W500,
-                                fontSize = if (showTranslatedLine) 15.sp else 17.sp,
-                                lineHeight = if (showTranslatedLine) 20.sp else 22.sp,
-                                textAlign = TextAlign.End,
-                            ),
-                            Color.White.copy(alpha = 0.62f), scrolls,
-                            Modifier.combinedClickable(enabled = linked.isNotEmpty() || menuHeld != null, onLongClick = menuHeld) {
-                                if (linked.size > 1) pickArtist = true else linked.firstOrNull()?.let { onCollapse(); nav.go(Routes.artist(it)) }
-                            },
-                            delayMs = 5500,
-                        )
-                        DropdownMenu(pickArtist, { pickArtist = false }) {
-                            linked.forEach { a ->
-                                DropdownMenuItem({ Text(a.name) }, { pickArtist = false; onCollapse(); nav.go(Routes.artist(a)) }, leadingIcon = { Icon(PrismIcons.Person, null) })
-                            }
+                    DropdownMenu(pickArtist, { pickArtist = false }) {
+                        linked.forEach { a ->
+                            DropdownMenuItem({ Text(a.name) }, { pickArtist = false; onCollapse(); nav.go(Routes.artist(a)) }, leadingIcon = { Icon(PrismIcons.Person, null) })
                         }
                     }
                 }

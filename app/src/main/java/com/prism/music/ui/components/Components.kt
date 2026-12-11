@@ -240,14 +240,14 @@ fun SongRow(
 
 /**
  * 빠른 선곡 보조 텍스트 포맷:
- * - 번역 제목이 있으면 "번역된 제목 · 아티스트명"
+ * - 번역 제목이 있으면 "아티스트명 · 번역된 제목"
  * - 번역 제목이 없으면 "아티스트명"만 표시 (앨범명 제외)
  */
 internal fun formatQuickPickSubtitle(translatedTitle: String?, artistText: String): String {
     val translated = translatedTitle?.trim().orEmpty()
     val artist = artistText.trim()
     return when {
-        translated.isNotEmpty() && artist.isNotEmpty() -> "$translated · $artist"
+        artist.isNotEmpty() && translated.isNotEmpty() -> "$artist · $translated"
         translated.isNotEmpty() -> translated
         else -> artist
     }
@@ -388,7 +388,7 @@ fun SongRowLayout(
                                         lineHeight = listTransSize * 1.25f,
                                         fontWeight = FontWeight.Medium,
                                     ),
-                                    color = scheme.onSurface.copy(alpha = 0.78f),
+                                    color = scheme.onSurface.copy(alpha = 0.92f),
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -430,7 +430,7 @@ fun SongRowLayout(
                             lineHeight = listTransSize * 1.22f,
                             fontWeight = FontWeight.Medium,
                         ),
-                        color = scheme.onSurface.copy(alpha = 0.78f),
+                        color = scheme.onSurface.copy(alpha = 0.92f),
                         modifier = Modifier.padding(top = 1.dp),
                     )
                 }
@@ -490,42 +490,25 @@ fun SongRowLayout(
                         if (song.explicit) Icon(PrismIcons.Explicit, tr(R.string.explicit), mark, tint = scheme.ink3)
                         if (liked) Icon(PrismIcons.HeartFilled, tr(R.string.liked), mark, tint = scheme.ink3)
                         if (videoSaved) Icon(PrismIcons.Video, tr(R.string.video_saved), mark, tint = scheme.ink3)
-                        if (hasTranslation && inlineTranslatedSubtitle) {
-                            val inlineText = androidx.compose.ui.text.buildAnnotatedString {
-                                withStyle(
-                                    androidx.compose.ui.text.SpanStyle(
-                                        color = scheme.onSurface.copy(alpha = 0.80f),
-                                        fontSize = listTransSize,
-                                        fontWeight = FontWeight.Medium,
-                                    ),
-                                ) {
-                                    append(translatedTitle!!.trim())
-                                }
-                                if (subtitleLabel.isNotBlank()) {
-                                    withStyle(
-                                        androidx.compose.ui.text.SpanStyle(
-                                            color = scheme.onSurfaceVariant,
-                                            fontSize = MaterialTheme.typography.bodySmall.fontSize,
-                                            fontWeight = FontWeight.Normal,
-                                        ),
-                                    ) {
-                                        append(" · ")
-                                        append(subtitleLabel)
-                                    }
-                                }
+                        if (hasTranslation) {
+                            if (subtitleLabel.isNotBlank()) {
+                                Text(
+                                    subtitleLabel,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                    modifier = Modifier.widthIn(max = 124.dp),
+                                )
+                                Text(
+                                    " · ",
+                                    maxLines = 1,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                )
                             }
                             Text(
-                                inlineText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    lineHeight = listTransSize * 1.25f,
-                                ),
-                                modifier = Modifier.weight(1f),
-                            )
-                        } else if (hasTranslation) {
-                            Text(
-                                translatedTitle!!,
+                                translatedTitle!!.trim(),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodySmall.copy(
@@ -533,21 +516,9 @@ fun SongRowLayout(
                                     lineHeight = listTransSize * 1.25f,
                                     fontWeight = FontWeight.Medium,
                                 ),
-                                color = scheme.onSurface.copy(alpha = 0.78f),
+                                color = scheme.onSurface.copy(alpha = 0.92f),
                                 modifier = Modifier.weight(1f),
                             )
-                            if (subtitleLabel.isNotBlank()) {
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    subtitleLabel,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.End,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.onSurfaceVariant,
-                                    modifier = Modifier.widthIn(max = 128.dp),
-                                )
-                            }
                         } else if (subtitleLabel.isNotBlank()) {
                             Text(
                                 subtitleLabel,
@@ -682,14 +653,15 @@ fun ItemCard(item: BrowseItem, modifier: Modifier = Modifier, width: Dp = Dp.Uns
                         cardTranslatedTitle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
                         modifier = if (round) Modifier.align(Alignment.CenterHorizontally) else Modifier,
                     )
                 }
                 if (item.subtitle.isNotBlank()) Text(
                     com.prism.music.data.model.shownKinds(item.subtitle), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (!cardTranslatedTitle.isNullOrBlank()) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = if (round) Modifier.align(Alignment.CenterHorizontally) else Modifier,
                 )
             }

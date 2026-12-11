@@ -1613,43 +1613,9 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                     if (linked.size > 1) pickArtist = true
                                     else linked.firstOrNull()?.let { onCollapse(); nav.go(Routes.artist(it)) }
                                 }
-                                if (collapsePastHalf && showTranslatedLine && inHeader(PlayerPart.ARTIST) && song.artistText.isNotBlank()) {
-                                    // 축소 헤더(가사·대기열·통계): 번역 제목과 아티스트를 미니플레이어처럼 좌측 결합해 4글자 잘림 방지
-                                    val joined = "${translatedTitle!!} · ${song.artistText}"
-                                    Box(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .testTag("playerArtist")
-                                            .combinedClickable(
-                                                enabled = artistRowClickable,
-                                                onLongClick = menuHeld,
-                                                onClick = onArtistRowClick,
-                                            )
-                                            .padding(top = 2.dp, bottom = 2.dp),
-                                    ) {
-                                        PlayerMarquee(
-                                            joined,
-                                            MaterialTheme.typography.bodyMedium.copy(
-                                                fontSize = transSize,
-                                                lineHeight = transSize * 1.28f,
-                                                fontWeight = FontWeight.Medium,
-                                            ),
-                                            Color.White.copy(alpha = 0.78f),
-                                            scrolls,
-                                            Modifier.fillMaxWidth(),
-                                            delayMs = 4500,
-                                        )
-                                        DropdownMenu(pickArtist, { pickArtist = false }) {
-                                            linked.forEach { a ->
-                                                DropdownMenuItem(
-                                                    { Text(a.name) }, { pickArtist = false; onCollapse(); nav.go(Routes.artist(a)) },
-                                                    leadingIcon = { Icon(PrismIcons.Person, null) },
-                                                )
-                                            }
-                                        }
-                                    }
-                                } else Box(
+                                val showArtistText = inHeader(PlayerPart.ARTIST) && song.artistText.isNotBlank()
+                                val artistMaxWidth = if (collapsePastHalf) 108.dp else 152.dp
+                                Box(
                                     Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(8.dp))
@@ -1670,38 +1636,31 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                         Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        if (showTranslatedLine) {
-                                            PlayerMarquee(
-                                                translatedTitle!!,
-                                                MaterialTheme.typography.bodyMedium.copy(
-                                                    fontSize = transSize,
-                                                    lineHeight = transSize * 1.28f,
-                                                    fontWeight = FontWeight.Medium,
-                                                ),
-                                                Color.White.copy(alpha = 0.86f),
-                                                scrolls,
-                                                Modifier.weight(1f),
-                                                delayMs = 4500,
-                                            )
-                                        }
-                                        if (inHeader(PlayerPart.ARTIST)) {
-                                            if (showTranslatedLine) Spacer(Modifier.width(12.dp))
+                                        if (showArtistText) {
                                             // #289 (1.8.1): each name its own link, if asked for; a tap between them still asks.
                                             val artistLine = artistLinkText(song.artistText, linked, settings.view.artistLinks) { a -> onCollapse(); nav.go(Routes.artist(a)) }
                                             if (showTranslatedLine) {
-                                                Box(Modifier.widthIn(max = 150.dp)) {
-                                                    PlayerMarquee(
-                                                        artistLine,
-                                                        artistStyle.copy(
-                                                            fontSize = pairedArtistSize,
-                                                            lineHeight = pairedArtistSize * 1.28f,
-                                                            textAlign = TextAlign.End,
-                                                        ),
-                                                        Color.White.copy(alpha = 0.62f),
-                                                        scrolls,
-                                                        delayMs = 5500,
-                                                    )
-                                                }
+                                                Text(
+                                                    artistLine,
+                                                    style = artistStyle.copy(
+                                                        fontSize = pairedArtistSize,
+                                                        lineHeight = pairedArtistSize * 1.28f,
+                                                        textAlign = TextAlign.Start,
+                                                    ),
+                                                    color = Color.White.copy(alpha = 0.60f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.widthIn(max = artistMaxWidth),
+                                                )
+                                                Text(
+                                                    " · ",
+                                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                                        fontSize = transSize,
+                                                        lineHeight = transSize * 1.28f,
+                                                    ),
+                                                    color = Color.White.copy(alpha = 0.50f),
+                                                    maxLines = 1,
+                                                )
                                             } else {
                                                 // 제목 번역이 없는 곡은 아티스트명을 좌측 정렬하고 가로줄 전체에서 클릭에 반응
                                                 PlayerMarquee(
@@ -1713,6 +1672,20 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                                     delayMs = 5500,
                                                 )
                                             }
+                                        }
+                                        if (showTranslatedLine) {
+                                            PlayerMarquee(
+                                                translatedTitle!!,
+                                                MaterialTheme.typography.bodyMedium.copy(
+                                                    fontSize = transSize,
+                                                    lineHeight = transSize * 1.28f,
+                                                    fontWeight = FontWeight.Medium,
+                                                ),
+                                                Color.White.copy(alpha = 0.92f),
+                                                scrolls,
+                                                Modifier.weight(1f),
+                                                delayMs = 4500,
+                                            )
                                         }
                                     }
                                     if (inHeader(PlayerPart.ARTIST)) {
@@ -2250,11 +2223,31 @@ private fun FullscreenVideo(
                             modifier = Modifier.fillMaxWidth().padding(top = 1.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (!fsTranslatedTitle.isNullOrBlank()) {
+                            val hasFsTrans = !fsTranslatedTitle.isNullOrBlank()
+                            if (song.artistText.isNotBlank()) {
+                                Text(
+                                    song.artistText,
+                                    color = Color.White.copy(alpha = 0.60f),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    textAlign = TextAlign.Start,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = if (hasFsTrans) Modifier.widthIn(max = 180.dp) else Modifier.weight(1f),
+                                )
+                                if (hasFsTrans) {
+                                    Text(
+                                        " · ",
+                                        color = Color.White.copy(alpha = 0.50f),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                            if (hasFsTrans) {
                                 val transSize = (13.5f * fsTitleTransScale).sp
                                 Text(
-                                    fsTranslatedTitle,
-                                    color = Color.White.copy(alpha = 0.85f),
+                                    fsTranslatedTitle!!,
+                                    color = Color.White.copy(alpha = 0.92f),
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontSize = transSize,
                                         lineHeight = transSize * 1.25f,
@@ -2264,19 +2257,7 @@ private fun FullscreenVideo(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
-                                Spacer(Modifier.width(12.dp))
-                            } else {
-                                Spacer(Modifier.weight(1f))
                             }
-                            Text(
-                                song.artistText,
-                                color = Color.White.copy(alpha = 0.72f),
-                                style = MaterialTheme.typography.bodyMedium,
-                                textAlign = TextAlign.End,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = if (!fsTranslatedTitle.isNullOrBlank()) 180.dp else 280.dp),
-                            )
                         }
                     }
                     Row(

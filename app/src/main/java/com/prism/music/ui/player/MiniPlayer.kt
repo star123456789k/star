@@ -284,19 +284,41 @@ fun MiniPlayer(
                         style = com.prism.music.custom.CustomScriptLocale.applyScriptLocale(MaterialTheme.typography.titleSmall, song.title),
                     )
                     if (style != MiniPlayerStyle.SLIM || song.artistText.isNotBlank() || !miniTranslated.isNullOrBlank()) {
-                        val subline = buildString {
-                            if (!miniTranslated.isNullOrBlank()) append(miniTranslated)
-                            if (!miniTranslated.isNullOrBlank() && song.artistText.isNotBlank()) append(" · ")
-                            if (song.artistText.isNotBlank()) append(song.artistText)
-                        }
-                        if (subline.isNotBlank()) {
-                            Text(
-                                text = subline,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (!miniTranslated.isNullOrBlank()) scheme.onSurface.copy(alpha = 0.78f) else scheme.onSurfaceVariant,
-                            )
+                        val hasMiniTrans = !miniTranslated.isNullOrBlank()
+                        if (hasMiniTrans || song.artistText.isNotBlank()) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (song.artistText.isNotBlank()) {
+                                    Text(
+                                        text = song.artistText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (hasMiniTrans) scheme.onSurfaceVariant.copy(alpha = 0.72f) else scheme.onSurfaceVariant,
+                                        modifier = if (hasMiniTrans) Modifier.widthIn(max = 112.dp) else Modifier.weight(1f),
+                                    )
+                                    if (hasMiniTrans) {
+                                        Text(
+                                            text = " · ",
+                                            maxLines = 1,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = scheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                        )
+                                    }
+                                }
+                                if (hasMiniTrans) {
+                                    Text(
+                                        text = miniTranslated!!,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                        color = scheme.onSurface.copy(alpha = 0.92f),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
                         }
                     }
                 }

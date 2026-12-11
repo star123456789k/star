@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.widget.Toast
+import java.util.Locale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -213,7 +214,11 @@ object CustomTitleTranslator {
 
     private val nonLatinLetterRegex = Regex("[\\u3040-\\u30FF\\u4E00-\\u9FFF\\uAC00-\\uD7A3\\u0400-\\u04FF\\u0600-\\u06FF\\u0E00-\\u0E7F\\u0370-\\u03FF]")
     private val latinLetterRegex = Regex("[A-Za-z]")
-    private val latinSubtitleSepRegex = Regex("""\s+[-–—/]\s+""")
+    private val hangulRegex = Regex("[\\uAC00-\\uD7A3\\u1100-\\u11FF\\u3130-\\u318F]")
+    private val kanaRegex = Regex("[\\u3040-\\u30FF]")
+    private val cjkRegex = Regex("[\\u4E00-\\u9FFF]")
+    // 공백이 양쪽에 포함된 하이픈(" - ")만 이중 언어 제목 구분자로 인식 ("Anti-Hero" 같은 공백 없는 "-"는 제외)
+    private val bilingualSpacedDashRegex = Regex("""\s+[-–—]\s+""")
 
     /**
      * Returns true when the title is exclusively Latin/ASCII letters (e.g. "GO!", "Heavy Serenade", "NEON")
@@ -225,85 +230,140 @@ object CustomTitleTranslator {
         return latinLetterRegex.containsMatchIn(trimmed) && !nonLatinLetterRegex.containsMatchIn(trimmed)
     }
 
+    private fun isBilingualPair(left: String, right: String): Boolean {
+        val leftHasNonLatin = nonLatinLetterRegex.containsMatchIn(left)
+        val rightHasNonLatin = nonLatinLetterRegex.containsMatchIn(right)
+        val leftIsPureLatin = latinLetterRegex.containsMatchIn(left) && !leftHasNonLatin
+        val rightIsPureLatin = latinLetterRegex.containsMatchIn(right) && !rightHasNonLatin
+        if ((leftHasNonLatin && rightIsPureLatin) || (leftIsPureLatin && rightHasNonLatin)) {
+            return true
+        }
+        if (leftHasNonLatin && rightHasNonLatin) {
+            val leftHasHangul = hangulRegex.containsMatchIn(left)
+            val rightHasHangul = hangulRegex.containsMatchIn(right)
+            val leftHasKana = kanaRegex.containsMatchIn(left)
+            val rightHasKana = kanaRegex.containsMatchIn(right)
+            val leftHasCjk = cjkRegex.containsMatchIn(left)
+            val rightHasCjk = cjkRegex.containsMatchIn(right)
+            if (leftHasHangul != rightHasHangul || leftHasKana != rightHasKana || leftHasCjk != rightHasCjk) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun normalizeTitleForCompare(text: String): String =
+        text.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
+
+    private fun stripWrappingQuotes(text: String): String {
+        var cur = text.trim()
+        val pairs = listOf('"' to '"', '\'' to '\'', '「' to '」', '『' to '』')
+        for ((open, close) in pairs) {
+            if (cur.length >= 2 && cur.first() == open && cur.last() == close) {
+                cur = cur.substring(1, cur.length - 1).trim()
+            }
+        }
+        return cur
+    }
+
     /**
-     * When a non-Latin song title already includes a redundant Latin/English/Romanized subtitle
-     * after " - " or " / " (e.g. "不法侵入 - Intrusion", "勘冴えて悔しいわ - Kan Saete Kuyashiiwa",
-     * "ミラーチューン - MIRROR TUNE"), extracts ONLY the primary non-Latin title for translation
-     * so the translated line never duplicates the original subtitle and causes awkward ellipsis.
+     * 공백이 포함된 " - "로 두 언어가 병기된 제목(예: "サターン - Saturn", "ミラーチューン - MIRROR TUNE",
+     * "Saturn - サターン")은 앞쪽 언어만 추출해 번역한다.
+     * 공백 없는 "-"("Anti-Hero" 등)는 분할하지 않는다.
      */
     internal fun extractPrimaryTitleForTranslation(rawTitle: String): String {
         val trimmed = rawTitle.trim()
         if (trimmed.isEmpty()) return trimmed
-        val match = latinSubtitleSepRegex.find(trimmed) ?: return trimmed
+        val match = bilingualSpacedDashRegex.find(trimmed) ?: return trimmed
         val left = trimmed.substring(0, match.range.first).trim()
         val right = trimmed.substring(match.range.last + 1).trim()
         if (left.isEmpty() || right.length < 2) return trimmed
-        val leftHasNonLatin = nonLatinLetterRegex.containsMatchIn(left)
-        val rightIsPureLatin = latinLetterRegex.containsMatchIn(right) && !nonLatinLetterRegex.containsMatchIn(right)
-        return if (leftHasNonLatin && rightIsPureLatin) left else trimmed
+        return if (isBilingualPair(left, right)) left else trimmed
     }
 
     /**
-     * Post-cleans a cached or freshly translated title: if the original title had a Latin subtitle
-     * ("不法侵入 - Intrusion") and the translation still echoed " - Intrusion", strips the duplicate tail.
+     * 캐시되거나 새로 번역된 제목을 후처리한다:
+     * 1) 이중 언어 " - " 제목의 뒷부분이 번역 결과에 그대로 따라붙었으면 앞쪽 번역만 남긴다.
+     * 2) 최종 번역 결과가 원제목(또는 추출된 주 제목)과 동일하면(대소문자/공백 무시) null을 반환해 숨긴다.
      */
     internal fun cleanTranslatedTitle(rawTitle: String, translated: String?): String? {
-        val t = translated?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val rawCandidate = translated?.let(::stripWrappingQuotes)?.takeIf { it.isNotBlank() } ?: return null
         val trimmedRaw = rawTitle.trim()
-        val match = latinSubtitleSepRegex.find(trimmedRaw)
+        val primaryRaw = extractPrimaryTitleForTranslation(trimmedRaw)
+        var cleaned = rawCandidate
+
+        val match = bilingualSpacedDashRegex.find(trimmedRaw)
         if (match != null) {
             val leftRaw = trimmedRaw.substring(0, match.range.first).trim()
             val rightRaw = trimmedRaw.substring(match.range.last + 1).trim()
-            if (nonLatinLetterRegex.containsMatchIn(leftRaw) &&
-                latinLetterRegex.containsMatchIn(rightRaw) &&
-                !nonLatinLetterRegex.containsMatchIn(rightRaw)
-            ) {
-                val transMatch = latinSubtitleSepRegex.find(t)
+            if (leftRaw.isNotEmpty() && rightRaw.length >= 2 && isBilingualPair(leftRaw, rightRaw)) {
+                val transMatch = bilingualSpacedDashRegex.find(cleaned)
                 if (transMatch != null) {
-                    val transLeft = t.substring(0, transMatch.range.first).trim()
-                    val transRight = t.substring(transMatch.range.last + 1).trim()
+                    val transLeft = cleaned.substring(0, transMatch.range.first).trim()
+                    val transRight = cleaned.substring(transMatch.range.last + 1).trim()
+                    val rightIsLatinEcho = latinLetterRegex.containsMatchIn(rightRaw) &&
+                        !nonLatinLetterRegex.containsMatchIn(rightRaw) &&
+                        latinLetterRegex.containsMatchIn(transRight) &&
+                        !nonLatinLetterRegex.containsMatchIn(transRight)
                     if (transLeft.isNotBlank() &&
                         (transRight.equals(rightRaw, ignoreCase = true) ||
-                            (latinLetterRegex.containsMatchIn(transRight) && !nonLatinLetterRegex.containsMatchIn(transRight)))
+                            transRight.equals(transLeft, ignoreCase = true) ||
+                            rightIsLatinEcho)
                     ) {
-                        return transLeft.takeIf { !it.equals(trimmedRaw, ignoreCase = true) && !it.equals(leftRaw, ignoreCase = true) }
+                        cleaned = transLeft
                     }
                 }
             }
         }
-        return t.takeIf { !it.equals(trimmedRaw, ignoreCase = true) }
+
+        val cleanedNorm = normalizeTitleForCompare(cleaned)
+        if (cleanedNorm.isEmpty()) return null
+        if (cleanedNorm == normalizeTitleForCompare(trimmedRaw)) return null
+        if (cleanedNorm == normalizeTitleForCompare(primaryRaw)) return null
+        return cleaned
     }
 
     private fun shouldSkipForLanguagePolicy(context: Context, rawTitle: String, targetLang: String): Boolean {
         if (alreadyInTargetLanguage(rawTitle, targetLang)) return true
-        if (!CustomSettings.isTitleTranslateEnglishEnabled(context) && isPureLatinTitle(rawTitle)) {
+        val primary = extractPrimaryTitleForTranslation(rawTitle)
+        if (alreadyInTargetLanguage(primary, targetLang)) return true
+        if (!CustomSettings.isTitleTranslateEnglishEnabled(context) && isPureLatinTitle(primary)) {
             return true
         }
         return false
     }
 
-    /** 이미 대상 언어인지 간단 휴리스틱으로 판별 (예: 한국어 대상일 때 한글 위주 제목은 스킵) */
-    private fun alreadyInTargetLanguage(title: String, targetLang: String): Boolean {
+    /**
+     * 이미 번역 대상 언어 문자가 포함된 제목인지 판별.
+     * - 한국어(ko): 한글이 1글자라도 포함되면 스킵 (예: "팅팅(Ting Ting)")
+     * - 일본어(ja): 가나가 포함되거나 순수 한자 제목이면 스킵
+     * - 중국어(zh): 한자가 포함되고 한글/가나가 없으면 스킵
+     * - 영어(en): 라틴 알파벳으로만 구성되면 스킵
+     */
+    internal fun alreadyInTargetLanguage(title: String, targetLang: String): Boolean {
         val trimmed = title.trim()
         if (trimmed.isEmpty()) return true
-        val lang = targetLang.lowercase()
+        val lang = targetLang.lowercase(Locale.ROOT)
         var hangul = 0
-        var cjkOrKana = 0
+        var kana = 0
+        var cjk = 0
         var latin = 0
         var otherLetters = 0
         for (ch in trimmed) {
             when {
                 ch in '\uAC00'..'\uD7A3' || ch in '\u1100'..'\u11FF' || ch in '\u3130'..'\u318F' -> hangul++
-                ch in '\u3040'..'\u30FF' || ch in '\u4E00'..'\u9FFF' -> cjkOrKana++
+                ch in '\u3040'..'\u30FF' -> kana++
+                ch in '\u4E00'..'\u9FFF' -> cjk++
                 ch in 'A'..'Z' || ch in 'a'..'z' -> latin++
                 ch.isLetter() -> otherLetters++
             }
         }
-        val letters = hangul + cjkOrKana + latin + otherLetters
+        val letters = hangul + kana + cjk + latin + otherLetters
         if (letters == 0) return true
         return when {
-            lang.startsWith("ko") -> hangul > 0 && cjkOrKana == 0 && hangul * 2 >= letters
-            lang.startsWith("ja") -> cjkOrKana > 0 && hangul == 0 && latin == 0 && otherLetters == 0
+            lang.startsWith("ko") -> hangul > 0
+            lang.startsWith("ja") -> kana > 0 || (cjk > 0 && hangul == 0 && latin == 0 && otherLetters == 0)
+            lang.startsWith("zh") -> cjk > 0 && hangul == 0 && kana == 0
             lang.startsWith("en") -> latin == letters
             else -> false
         }

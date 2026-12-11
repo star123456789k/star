@@ -118,7 +118,7 @@ class AudioSyncAndUiFixesTest {
     @Test
     fun quickPickSubtitleFormatsTranslatedAndUntranslatedSongs() {
         assertEquals(
-            "미러 튠 · ZUTOMAYO",
+            "ZUTOMAYO · 미러 튠",
             com.prism.music.ui.components.formatQuickPickSubtitle("미러 튠", "ZUTOMAYO"),
         )
         assertEquals(
@@ -128,6 +128,74 @@ class AudioSyncAndUiFixesTest {
         assertEquals(
             "NMIXX",
             com.prism.music.ui.components.formatQuickPickSubtitle("   ", "NMIXX"),
+        )
+    }
+
+    @Test
+    fun titleTranslatorSkipsTitlesAlreadyContainingTargetLanguage() {
+        // 한국어 대상일 때 한글이 일부라도 들어가면 번역 제외 ("팅팅(Ting Ting)")
+        assertTrue(com.prism.music.custom.CustomTitleTranslator.alreadyInTargetLanguage("팅팅(Ting Ting)", "ko"))
+        assertTrue(com.prism.music.custom.CustomTitleTranslator.alreadyInTargetLanguage("밤양갱 (Bam Yang Gang)", "ko"))
+        assertFalse(com.prism.music.custom.CustomTitleTranslator.alreadyInTargetLanguage("サターン - Saturn", "ko"))
+        assertFalse(com.prism.music.custom.CustomTitleTranslator.alreadyInTargetLanguage("Anti-Hero", "ko"))
+        assertFalse(com.prism.music.custom.CustomTitleTranslator.alreadyInTargetLanguage("Tide", "ko"))
+    }
+
+    @Test
+    fun titleTranslatorSplitsOnlyBilingualSpacedDashAndNotHyphenatedWords() {
+        assertEquals(
+            "サターン",
+            com.prism.music.custom.CustomTitleTranslator.extractPrimaryTitleForTranslation("サターン - Saturn"),
+        )
+        assertEquals(
+            "Saturn",
+            com.prism.music.custom.CustomTitleTranslator.extractPrimaryTitleForTranslation("Saturn - サターン"),
+        )
+        // 공백 없는 하이픈("-")은 분할 기준이 아님
+        assertEquals(
+            "Anti-Hero",
+            com.prism.music.custom.CustomTitleTranslator.extractPrimaryTitleForTranslation("Anti-Hero"),
+        )
+        // 양쪽 모두 같은 언어(영어)면 분할하지 않음
+        assertEquals(
+            "Part 1 - Finale",
+            com.prism.music.custom.CustomTitleTranslator.extractPrimaryTitleForTranslation("Part 1 - Finale"),
+        )
+    }
+
+    @Test
+    fun titleTranslatorHidesTranslationsIdenticalToOriginalTitle() {
+        assertNull(com.prism.music.custom.CustomTitleTranslator.cleanTranslatedTitle("Tide", "Tide"))
+        assertNull(com.prism.music.custom.CustomTitleTranslator.cleanTranslatedTitle("Tide", "  tide  "))
+        assertNull(com.prism.music.custom.CustomTitleTranslator.cleanTranslatedTitle("サターン - Saturn", "サターン"))
+        assertNull(com.prism.music.custom.CustomTitleTranslator.cleanTranslatedTitle("Anti-Hero", "Anti-Hero"))
+        assertEquals(
+            "토성",
+            com.prism.music.custom.CustomTitleTranslator.cleanTranslatedTitle("サターン - Saturn", "토성 - Saturn"),
+        )
+        assertEquals(
+            "안티 히어로",
+            com.prism.music.custom.CustomTitleTranslator.cleanTranslatedTitle("Anti-Hero", "안티 히어로"),
+        )
+    }
+
+    @Test
+    fun playlistHeaderSubtitleRemovesDuplicatePrivacyToken() {
+        assertEquals(
+            "재생목록 • 2026",
+            com.prism.music.ui.screens.cleanPlaylistHeaderSubtitle("재생목록 • 비공개 • 2026", "비공개"),
+        )
+        assertEquals(
+            "2026",
+            com.prism.music.ui.screens.cleanPlaylistHeaderSubtitle("Playlist • Private • 2026", "Private"),
+        )
+        assertEquals(
+            "",
+            com.prism.music.ui.screens.cleanPlaylistHeaderSubtitle("비공개", "비공개"),
+        )
+        assertEquals(
+            "재생목록 • 2026",
+            com.prism.music.ui.screens.cleanPlaylistHeaderSubtitle("재생목록 • 2026", null),
         )
     }
 }
