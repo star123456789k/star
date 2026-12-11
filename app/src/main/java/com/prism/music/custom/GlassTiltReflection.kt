@@ -184,6 +184,8 @@ class GlassTiltFilter(
  */
 object GlassTiltReflection {
     private const val STATIC_EPSILON = 0.001f
+    const val COVER_MAX_TILT_DEG = 3.5f
+    const val COVER_CAMERA_DISTANCE_MULTIPLIER = 16f
 
     fun hasSupportedSensor(context: Context): Boolean {
         val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return false
@@ -213,6 +215,44 @@ object GlassTiltReflection {
 
     fun isStatic(tilt: Offset): Boolean =
         abs(tilt.x) < STATIC_EPSILON && abs(tilt.y) < STATIC_EPSILON
+
+    /**
+     * Computes 2.5D stereoscopic cover rotation angles `(rotationX, rotationY)` in degrees,
+     * clamped strictly within `±[maxDegrees]` (`±3.5f` default). Returns `(0f, 0f)` at rest
+     * or when disabled/backgrounded.
+     */
+    fun computeCoverTiltAngles(
+        tilt: Offset,
+        weight: Float = 1f,
+        maxDegrees: Float = COVER_MAX_TILT_DEG,
+    ): Pair<Float, Float> {
+        val w = weight.coerceIn(0f, 1f)
+        if (w <= STATIC_EPSILON || isStatic(tilt)) return 0f to 0f
+        val rotX = (-tilt.y * maxDegrees * w).coerceIn(-maxDegrees, maxDegrees)
+        val rotY = (tilt.x * maxDegrees * w).coerceIn(-maxDegrees, maxDegrees)
+        return rotX to rotY
+    }
+
+    /**
+     * Computes normalized diagonal sweep position (`0.08f..0.92f`) and restrained opacity
+     * (`0f..[maxAlpha]`) for the holographic CD-case glass sheen across the album cover.
+     */
+    fun computeCoverHolographicSweep(
+        tilt: Offset,
+        visibility: Float = 1f,
+        maxAlpha: Float = 0.14f,
+    ): Pair<Float, Float> {
+        val vis = visibility.coerceIn(0f, 1f)
+        if (vis <= 0.01f || isStatic(tilt)) return 0.5f to 0f
+        val magnitude = hypot(tilt.x, tilt.y).coerceIn(0f, 1f)
+        if (magnitude < 0.03f) return 0.5f to 0f
+        val diagonal = (tilt.x * 0.78f + tilt.y * 0.42f).coerceIn(-1f, 1f)
+        val centerFrac = (0.5f + diagonal * 0.42f).coerceIn(0.08f, 0.92f)
+        val t = ((magnitude - 0.03f) / 0.62f).coerceIn(0f, 1f)
+        val smooth = t * t * (3f - 2f * t)
+        val alpha = (smooth * maxAlpha * vis).coerceIn(0f, maxAlpha)
+        return centerFrac to alpha
+    }
 
     /**
      * Computes dynamic specular rim linear-gradient start/end endpoints for a surface

@@ -2,6 +2,8 @@ package com.prism.music.ui.player
 
 import com.prism.music.R
 import com.prism.music.tr
+import com.prism.music.custom.CustomLiquidGlass.coverGlassOverlay
+import com.prism.music.custom.CustomLiquidGlass.coverHolographicTilt
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -348,6 +350,10 @@ private fun WideCover(
             Box(
                 Modifier
                     .fillMaxSize()
+                    .coverHolographicTilt(
+                        enabled = !videoMode,
+                        weightProvider = { if (covered) 0f else 1f },
+                    )
                     .reactiveCoverChroma(reactiveState, reactiveStyle, wideVis)
                     .shadow(10.dp, shape)
                     .clip(shape)
@@ -358,6 +364,17 @@ private fun WideCover(
                 else Icon(PrismIcons.Song, null, tint = Color.White.copy(alpha = 0.35f), modifier = Modifier.size(40.dp))
                 AsyncImage(artRequest, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 1f - canvasCover })
                 canvas?.let { clip -> CanvasPlayer(clip, canvasSaved, isPlaying, Modifier.fillMaxSize(), onCoverChanged = { canvasCover = it }, hold = covered) }
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .coverGlassOverlay(
+                            shape = shape,
+                            energyProvider = { reactiveState?.let { (it.melodyHaloRms * 0.6f + it.melodyShimmer * 0.4f).coerceIn(0f, 1f) } ?: 0f },
+                            swipeFractionProvider = { (swipe.value / 320f).coerceIn(-1f, 1f) },
+                            accentTint = reactiveAccent,
+                            visibility = wideVis,
+                        ),
+                )
             }
         }
         seekFlash?.let { f -> SeekLabel(f, Modifier.align(if (f.ahead) Alignment.CenterEnd else Alignment.CenterStart).padding(horizontal = 18.dp)) }

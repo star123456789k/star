@@ -228,6 +228,48 @@ class LiquidGlassSystemTest {
         assertTrue("Tilting right should glide lens highlight right", rightLens.x > staticLens.x)
     }
 
+    @Test
+    fun coverHolographicTiltClampsToThreePointFiveDegreesAndResetsAtRest() {
+        assertTrue(
+            "Camera distance multiplier must be >= 14f for natural perspective",
+            GlassTiltReflection.COVER_CAMERA_DISTANCE_MULTIPLIER >= 14f,
+        )
+        assertEquals(3.5f, GlassTiltReflection.COVER_MAX_TILT_DEG, 1e-4f)
+
+        // At rest or zero weight -> exact (0, 0)
+        assertEquals(0f to 0f, GlassTiltReflection.computeCoverTiltAngles(Offset.Zero))
+        assertEquals(0f to 0f, GlassTiltReflection.computeCoverTiltAngles(Offset(0.9f, -0.7f), weight = 0f))
+
+        // Half tilt -> proportional rotation within ±3.5f
+        val (midX, midY) = GlassTiltReflection.computeCoverTiltAngles(Offset(0.5f, -0.5f))
+        assertEquals(1.75f, midX, 1e-3f)
+        assertEquals(1.75f, midY, 1e-3f)
+
+        // Extreme tilt -> strictly clamped to ±3.5f
+        val (maxX, maxY) = GlassTiltReflection.computeCoverTiltAngles(Offset(5f, 5f))
+        assertEquals(-3.5f, maxX, 1e-4f)
+        assertEquals(3.5f, maxY, 1e-4f)
+    }
+
+    @Test
+    fun coverHolographicSweepStaysHiddenAtRestAndGlidesDiagonallyWithRestrainedOpacity() {
+        val (restCenter, restAlpha) = GlassTiltReflection.computeCoverHolographicSweep(Offset.Zero)
+        assertEquals(0.5f, restCenter, 1e-4f)
+        assertEquals(0f, restAlpha, 1e-4f)
+
+        // Tiny tremor below threshold stays hidden
+        val (_, tinyAlpha) = GlassTiltReflection.computeCoverHolographicSweep(Offset(0.01f, 0.01f))
+        assertEquals(0f, tinyAlpha, 1e-4f)
+
+        // Opposite tilts glide diagonal sweep to opposite sides with restrained opacity
+        val (leftCenter, leftAlpha) = GlassTiltReflection.computeCoverHolographicSweep(Offset(-0.6f, -0.2f), maxAlpha = 0.14f)
+        val (rightCenter, rightAlpha) = GlassTiltReflection.computeCoverHolographicSweep(Offset(0.6f, 0.2f), maxAlpha = 0.14f)
+        assertTrue("Left tilt should move sweep left of center, got $leftCenter", leftCenter in 0.08f..0.45f)
+        assertTrue("Right tilt should move sweep right of center, got $rightCenter", rightCenter in 0.55f..0.92f)
+        assertTrue("Sweep alpha must be subtle and restrained, got $leftAlpha", leftAlpha in 0.02f..0.14f)
+        assertTrue("Sweep alpha must be subtle and restrained, got $rightAlpha", rightAlpha in 0.02f..0.14f)
+    }
+
     private fun saturationOf(c: Color): Float {
         val maxC = max(c.red, max(c.green, c.blue))
         val minC = min(c.red, min(c.green, c.blue))

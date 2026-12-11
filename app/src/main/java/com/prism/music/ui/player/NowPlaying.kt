@@ -2,6 +2,7 @@ package com.prism.music.ui.player
 
 import com.prism.music.tr
 import com.prism.music.custom.CustomLiquidGlass.coverGlassOverlay
+import com.prism.music.custom.CustomLiquidGlass.coverHolographicTilt
 import com.prism.music.custom.CustomLiquidGlass.extendedGlassRim
 import com.prism.music.custom.CustomLiquidGlass.liquidGlassPress
 import dev.chrisbanes.haze.HazeState
@@ -1466,6 +1467,13 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                             Modifier
                                 .fillMaxSize()
                                 .then(if (flightTarget) with(CoverFlight) { Modifier.playerCover() } else Modifier)
+                                .coverHolographicTilt(
+                                    enabled = !vinyl && !cassette && !videoMode && !heroMode && !coverAway,
+                                    weightProvider = {
+                                        if (CoverFlight.flying) 0f
+                                        else (1f - 2f * p()).coerceIn(0f, 1f) * ctl()
+                                    },
+                                )
                                 .graphicsLayer {
                                     alpha = when {
                                         CoverFlight.flying -> 0f

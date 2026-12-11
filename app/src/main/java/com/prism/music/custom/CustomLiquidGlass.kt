@@ -1049,10 +1049,37 @@ object CustomLiquidGlass {
     }
 
     /**
-     * 플레이어 메인 앨범 표지 전용 유리 케이스 오버레이 (리퀴드 v2 + 크리스탈 톤):
+     * 메인 플레이어 앨범 커버 전용 2.5D 홀로그래픽 틸트 모디파이어:
+     * - '기울기 빛 반사'의 [LocalGlassTiltState] 상대 기울기 홀더를 추가 센서 등록 없이 재사용
+     * - 오직 `graphicsLayer` 드로우 단계에서만 기울기 값을 읽어 상위 리컴포지션 0회 유지
+     * - `rotationX`/`rotationY` 최대 `±3.5f`도, `cameraDistance >= 14f * density` (16f) 적용
+     * - 토글 OFF, 성능 모드 ON, 모션 줄이기 ON, 백그라운드 전환 시 즉시 0도 복귀
+     */
+    @Composable
+    fun Modifier.coverHolographicTilt(
+        enabled: Boolean = true,
+        weightProvider: () -> Float = { 1f },
+    ): Modifier {
+        if (!enabled || !isEnabled() || !CustomSettings.rememberGlassTiltReflection()) return this
+        val s = LocalAppSettings.current
+        if (s.performanceMode || s.performancePauses(PerformancePart.GLASS) || s.reduceMotion) return this
+        val tiltState = LocalGlassTiltState.current
+        return this.graphicsLayer {
+            val (rotX, rotY) = GlassTiltReflection.computeCoverTiltAngles(
+                tilt = tiltState.currentTilt(),
+                weight = weightProvider(),
+            )
+            rotationX = rotX
+            rotationY = rotY
+            cameraDistance = GlassTiltReflection.COVER_CAMERA_DISTANCE_MULTIPLIER * density
+        }
+    }
+
+    /**
+     * 플레이어 메인 앨범 표지 전용 유리 케이스 오버레이 (리퀴드 v2 + 크리스탈 톤 + 2.5D 홀로그래픽 광택):
      * 1) 표지 외곽 스페큘러 베벨 림 (크리스탈 톤 시 프리즘 색분산 베벨)
      * 2) 좌상단 모서리 유리 글린트 + 크리스탈 톤 우하단 대각 크로스 광택
-     * 3) 곡 전환 좌우 스와이프 각도에 따라 표면을 가로지르는 대각선 유리/프리즘 반사광
+     * 3) 곡 전환 좌우 스와이프 반사광 또는 기울기에 맞춰 대각선으로 스쳐 지나가는 반투명 홀로그래픽/유리 광택(Specular Sweep)
      */
     @Composable
     fun Modifier.coverGlassOverlay(
@@ -1062,9 +1089,11 @@ object CustomLiquidGlass {
         accentTint: Color = Color.Unspecified,
         visibility: () -> Float = { 1f },
     ): Modifier {
-        if (!isEnabled() || !CustomSettings.rememberGlassCoverSheen()) return this
+        val coverSheenOn = CustomSettings.rememberGlassCoverSheen()
+        val tiltReflectionOn = CustomSettings.rememberGlassTiltReflection()
+        if (!isEnabled() || (!coverSheenOn && !tiltReflectionOn)) return this
         val s = LocalAppSettings.current
-        if (s.performancePauses(PerformancePart.GLASS)) return this
+        if (s.performanceMode || s.performancePauses(PerformancePart.GLASS)) return this
         val scale = intensityScale().coerceIn(0.5f, 1.35f)
         val crystal = isCrystalTone()
         val reduceMotion = s.reduceMotion
@@ -1131,53 +1160,51 @@ object CustomLiquidGlass {
                 val staticTilt = GlassTiltReflection.isStatic(tilt)
 
                 clipPath(clipPath) {
-                    // 1. 좌상단 모서리 유리 글린트 (기울기 빛 반사 시 부드럽게 이동)
-                    val glintAlpha = (((if (crystal) 0.095f else 0.070f) + energy * (if (crystal) 0.045f else 0.032f)) * scale * vis)
-                        .coerceIn(0f, if (crystal) 0.165f else 0.120f)
-                    if (glintAlpha > 0.005f) {
-                        if (staticTilt) {
-                            drawRect(brush = glintBrush, alpha = glintAlpha, blendMode = BlendMode.Screen)
-                        } else {
-                            val shifted = GlassTiltReflection.computeLensHighlightCenter(w, h, tilt, baseXFrac = 0.14f, baseYFrac = 0.08f)
-                            val dx = shifted.x - glintBaseCenter.x
-                            val dy = shifted.y - glintBaseCenter.y
-                            translate(left = dx, top = dy) {
-                                drawRect(
-                                    brush = glintBrush,
-                                    topLeft = Offset(-dx, -dy),
-                                    size = Size(w, h),
-                                    alpha = glintAlpha,
-                                    blendMode = BlendMode.Screen,
-                                )
+                    if (coverSheenOn) {
+                        // 1. 좌상단 모서리 유리 글린트 (기울기 빛 반사 시 부드럽게 이동)
+                        val glintAlpha = (((if (crystal) 0.095f else 0.070f) + energy * (if (crystal) 0.045f else 0.032f)) * scale * vis)
+                            .coerceIn(0f, if (crystal) 0.165f else 0.120f)
+                        if (glintAlpha > 0.005f) {
+                            if (staticTilt) {
+                                drawRect(brush = glintBrush, alpha = glintAlpha, blendMode = BlendMode.Screen)
+                            } else {
+                                val shifted = GlassTiltReflection.computeLensHighlightCenter(w, h, tilt, baseXFrac = 0.14f, baseYFrac = 0.08f)
+                                val dx = shifted.x - glintBaseCenter.x
+                                val dy = shifted.y - glintBaseCenter.y
+                                translate(left = dx, top = dy) {
+                                    drawRect(
+                                        brush = glintBrush,
+                                        topLeft = Offset(-dx, -dy),
+                                        size = Size(w, h),
+                                        alpha = glintAlpha,
+                                        blendMode = BlendMode.Screen,
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    // 1b. 크리스탈 톤 ON: 우하단 대각선 프리즘 보조 커스틱 글린트
-                    if (botCrystalBrush != null) {
-                        val botGlint = ((0.055f + energy * 0.032f) * scale * vis).coerceIn(0f, 0.105f)
-                        if (botGlint > 0.005f) {
-                            drawRect(brush = botCrystalBrush, alpha = botGlint, blendMode = BlendMode.Screen)
+                        // 1b. 크리스탈 톤 ON: 우하단 대각선 프리즘 보조 커스틱 글린트
+                        if (botCrystalBrush != null) {
+                            val botGlint = ((0.055f + energy * 0.032f) * scale * vis).coerceIn(0f, 0.105f)
+                            if (botGlint > 0.005f) {
+                                drawRect(brush = botCrystalBrush, alpha = botGlint, blendMode = BlendMode.Screen)
+                            }
                         }
+
+                        // 2. 상단 모서리 메니스커스 미세 광택
+                        val topAlpha = ((if (crystal) 0.072f else 0.052f) * scale * vis).coerceIn(0f, if (crystal) 0.10f else 0.075f)
+                        drawRect(brush = topMeniscusBrush, alpha = topAlpha, blendMode = BlendMode.Screen)
                     }
 
-                    // 2. 상단 모서리 메니스커스 미세 광택
-                    val topAlpha = ((if (crystal) 0.072f else 0.052f) * scale * vis).coerceIn(0f, if (crystal) 0.10f else 0.075f)
-                    drawRect(brush = topMeniscusBrush, alpha = topAlpha, blendMode = BlendMode.Screen)
-
-                    // 3. 좌우 스와이프 또는 기기 기울기에 맞춰 표지를 은은하게 스치는 대각선 유리/프리즘 반사 리본
+                    // 3. 스와이프 반사 리본 또는 기울기 연동 대각선 홀로그래픽/유리 광택(Specular Sweep)
                     if (!reduceMotion) {
                         val swipeFrac = swipeFractionProvider().coerceIn(-1f, 1f)
                         val swipeMag = abs(swipeFrac)
-                        val tiltMag = if (staticTilt) 0f else abs(tilt.x).coerceIn(0f, 1f)
-                        val activeFrac = if (swipeMag > 0.015f) swipeFrac else if (tiltMag > 0.06f) -tilt.x * 0.65f else 0f
-                        val activeMag = if (swipeMag > 0.015f) swipeMag else tiltMag
-                        if (activeMag > 0.015f && abs(activeFrac) > 0.015f) {
-                            val centerFrac = 0.5f - activeFrac * 0.42f
+                        if (swipeMag > 0.015f && coverSheenOn) {
+                            val centerFrac = 0.5f - swipeFrac * 0.42f
                             val bandHalf = 0.24f
                             val cx = w * centerFrac
-                            val strengthScale = if (swipeMag > 0.015f) 1f else 0.48f
-                            val sheenAlpha = (min(1f, activeMag * 1.45f) * (if (crystal) 0.16f else 0.125f) * strengthScale * scale * vis).coerceIn(0f, 0.21f)
+                            val sheenAlpha = (min(1f, swipeMag * 1.45f) * (if (crystal) 0.16f else 0.125f) * scale * vis).coerceIn(0f, 0.21f)
                             val ribbonBrush = if (crystal) {
                                 Brush.linearGradient(
                                     0.0f to Color.Transparent,
@@ -1200,23 +1227,49 @@ object CustomLiquidGlass {
                                 )
                             }
                             drawRect(brush = ribbonBrush, blendMode = BlendMode.Screen)
+                        } else if (!staticTilt && tiltReflectionOn) {
+                            val (centerFrac, baseSweepAlpha) = GlassTiltReflection.computeCoverHolographicSweep(
+                                tilt = tilt,
+                                visibility = vis,
+                                maxAlpha = if (crystal) 0.155f else 0.130f,
+                            )
+                            val sweepAlpha = (baseSweepAlpha * scale.coerceIn(0.75f, 1.25f)).coerceIn(0f, 0.17f)
+                            if (sweepAlpha > 0.004f) {
+                                val cx = w * centerFrac
+                                val bandHalfX = w * 0.28f
+                                val holoStrength = if (crystal) 0.58f else 0.40f
+                                val sweepBrush = Brush.linearGradient(
+                                    0.00f to Color.Transparent,
+                                    0.26f to CrystalCyan.copy(alpha = sweepAlpha * holoStrength),
+                                    0.46f to CrystalIce.copy(alpha = sweepAlpha * 0.78f),
+                                    0.52f to Color.White.copy(alpha = sweepAlpha),
+                                    0.60f to CrystalViolet.copy(alpha = sweepAlpha * (holoStrength * 0.88f)),
+                                    0.78f to Color.White.copy(alpha = sweepAlpha * 0.22f),
+                                    1.00f to Color.Transparent,
+                                    start = Offset(cx - bandHalfX, -h * 0.06f),
+                                    end = Offset(cx + bandHalfX, h * 1.06f),
+                                )
+                                drawRect(brush = sweepBrush, blendMode = BlendMode.Screen)
+                            }
                         }
                     }
                 }
 
                 // 4. 표지 외곽 스페큘러 베벨 림 (기울기 빛 반사 시 Draw 단계에서만 회전)
-                val activeRimBrush = if (staticTilt) {
-                    staticRimBrush
-                } else {
-                    val (start, end) = GlassTiltReflection.computeSpecularGradientEndpoints(w, h, tilt)
-                    Brush.linearGradient(colorStops = rimStops, start = start, end = end)
+                if (coverSheenOn) {
+                    val activeRimBrush = if (staticTilt) {
+                        staticRimBrush
+                    } else {
+                        val (start, end) = GlassTiltReflection.computeSpecularGradientEndpoints(w, h, tilt)
+                        Brush.linearGradient(colorStops = rimStops, start = start, end = end)
+                    }
+                    drawOutline(
+                        outline = outline,
+                        brush = activeRimBrush,
+                        alpha = vis,
+                        style = Stroke(width = strokePx),
+                    )
                 }
-                drawOutline(
-                    outline = outline,
-                    brush = activeRimBrush,
-                    alpha = vis,
-                    style = Stroke(width = strokePx),
-                )
             }
         }
     }
