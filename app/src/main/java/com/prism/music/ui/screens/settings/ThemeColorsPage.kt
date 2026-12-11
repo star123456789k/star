@@ -481,6 +481,7 @@ fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean =
             val glassVizOptics = com.prism.music.custom.CustomSettings.rememberGlassVisualizerOptics()
             val glassIslandBlur = com.prism.music.custom.CustomSettings.rememberGlassIslandBlur()
             val liquidAmbientBackdrop = com.prism.music.custom.CustomSettings.rememberLiquidAmbientBackdrop()
+            val glassTiltReflection = com.prism.music.custom.CustomSettings.rememberGlassTiltReflection()
             fun set(part: GlassAlso, on: Boolean) {
                 val (more, pages) = glassAlsoToStored(if (on) also + part else also - part)
                 if (more != look.more) prefs.setGlassMore(more)
@@ -532,9 +533,12 @@ fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean =
                         ShowOption("리퀴드 앰비언트 배경", liquidAmbientBackdrop) {
                             com.prism.music.custom.CustomSettings.setLiquidAmbientBackdropEnabled(glassContext, it)
                         },
+                        ShowOption("기울기 빛 반사", glassTiltReflection) {
+                            com.prism.music.custom.CustomSettings.setGlassTiltReflectionEnabled(glassContext, it)
+                        },
                     ),
-                    info = "표지 유리 베벨·스와이프 반사광, 비주얼라이저·분위기 광학 커스틱, 다이내믹 아일랜드·엣지 링 유리 광택, 그리고 홈/페이지의 앰비언트 배경을 리퀴드 글래스 전용 광학 배경으로 전환할지 개별 제어합니다.",
-                    changed = !glassCoverSheen || !glassVizOptics || !glassIslandBlur || liquidAmbientBackdrop,
+                    info = "표지 유리 베벨·스와이프 반사광, 비주얼라이저·분위기 광학 커스틱, 다이내믹 아일랜드·엣지 링 유리 광택, 리퀴드 앰비언트 배경, 그리고 기기 기울기에 따라 유리 테두리·광택 각도가 부드럽게 흐르는 기울기 빛 반사를 개별 제어합니다. (센서 미지원 기기나 성능 모드에서는 기본 상단 각도를 유지합니다.)",
+                    changed = !glassCoverSheen || !glassVizOptics || !glassIslandBlur || liquidAmbientBackdrop || glassTiltReflection,
                 )
             }
         }
@@ -737,7 +741,7 @@ val themeColorsIndex: List<SettingEntry> by lazy {
             SettingEntry(page, glass, tr(R.string.tl_glass_also_on), listOf(R.string.glass_on_more_of_the_screen, R.string.glass_on_more_of_the_screen_detail, R.string.frosted_pages, R.string.blur_artist_album_playlist).joinToString(" ") { tr(it) }),
             SettingEntry(page, glass, "리퀴드 글래스 확장", "리퀴드 글래스 확장 유리 효과 블러 liquid glass extended"),
             SettingEntry(page, glass, "리퀴드 글래스 톤 · 크리스탈 톤", "리퀴드 글래스 톤 크리스탈 반사 유리 질감 liquid glass tone crystal"),
-            SettingEntry(page, glass, "커버 광택 · 비주얼라이저 광학 · 아일랜드 블러 · 앰비언트 배경", "앨범 커버 광택 비주얼라이저 광학 아일랜드 블러 앰비언트 배경 cover sheen optics island blur ambient backdrop"),
+            SettingEntry(page, glass, "커버 광택 · 비주얼라이저 광학 · 아일랜드 블러 · 앰비언트 배경 · 기울기 빛 반사", "앨범 커버 광택 비주얼라이저 광학 아일랜드 블러 앰비언트 배경 기울기 빛 반사 자이로 센서 cover sheen optics island blur ambient backdrop tilt reflection specular"),
             SettingEntry(page, tr(R.string.home_screen_widgets), tr(R.string.home_screen_widgets), tr(R.string.widget_background_transparent_see_through_color)),
         )
     }

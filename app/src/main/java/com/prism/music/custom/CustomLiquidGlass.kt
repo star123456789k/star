@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.lerp
@@ -169,6 +170,36 @@ object CustomLiquidGlass {
         }
     }
 
+    private fun specularGlassBorderStops(
+        dark: Boolean,
+        accentTint: Color = Color.Unspecified,
+        elevated: Boolean = false,
+    ): Array<Pair<Float, Color>> {
+        val harmonized = if (accentTint.isSpecified) harmonizeAccentForGlass(accentTint, dark) else Color.Unspecified
+        val topTint = if (harmonized.isSpecified) lerp(Color.White, harmonized, 0.22f) else Color.White
+        val botTint = if (harmonized.isSpecified) lerp(Color.White, harmonized, 0.34f) else Color.White
+        return if (dark) {
+            val topA = if (elevated) 0.30f else if (harmonized.isSpecified) 0.32f else 0.25f
+            val midA = if (elevated) 0.09f else if (harmonized.isSpecified) 0.12f else 0.07f
+            val botA = if (elevated) 0.17f else if (harmonized.isSpecified) 0.20f else 0.14f
+            arrayOf(
+                0.0f to topTint.copy(alpha = topA),
+                0.30f to Color.White.copy(alpha = midA * 1.35f),
+                0.58f to Color.White.copy(alpha = midA),
+                1.0f to botTint.copy(alpha = botA),
+            )
+        } else {
+            val topA = if (elevated) 0.90f else 0.78f
+            val midA = if (elevated) 0.28f else 0.20f
+            val botA = if (elevated) 0.14f else 0.10f
+            arrayOf(
+                0.0f to topTint.copy(alpha = topA),
+                0.42f to Color.White.copy(alpha = midA),
+                1.0f to (if (harmonized.isSpecified) harmonized else Color.Black).copy(alpha = botA),
+            )
+        }
+    }
+
     /**
      * 통일된 광원 방향(좌상단/상단 밝음 → 중간 은은함 → 하단 미세 바운스) 스페큘러 유리 테두리 브러시.
      * 균일한 1px 단색 테두리 대신 모든 카드·칩·시트·팝업에 동일한 빛의 방향감을 부여합니다.
@@ -177,42 +208,15 @@ object CustomLiquidGlass {
         dark: Boolean,
         accentTint: Color = Color.Unspecified,
         elevated: Boolean = false,
-    ): Brush {
-        val harmonized = if (accentTint.isSpecified) harmonizeAccentForGlass(accentTint, dark) else Color.Unspecified
-        val topTint = if (harmonized.isSpecified) lerp(Color.White, harmonized, 0.22f) else Color.White
-        val botTint = if (harmonized.isSpecified) lerp(Color.White, harmonized, 0.34f) else Color.White
-        return if (dark) {
-            val topA = if (elevated) 0.30f else if (harmonized.isSpecified) 0.32f else 0.25f
-            val midA = if (elevated) 0.09f else if (harmonized.isSpecified) 0.12f else 0.07f
-            val botA = if (elevated) 0.17f else if (harmonized.isSpecified) 0.20f else 0.14f
-            Brush.linearGradient(
-                colorStops = arrayOf(
-                    0.0f to topTint.copy(alpha = topA),
-                    0.30f to Color.White.copy(alpha = midA * 1.35f),
-                    0.58f to Color.White.copy(alpha = midA),
-                    1.0f to botTint.copy(alpha = botA),
-                ),
-                start = Offset(0f, 0f),
-                end = Offset(320f, 380f),
-            )
-        } else {
-            val topA = if (elevated) 0.90f else 0.78f
-            val midA = if (elevated) 0.28f else 0.20f
-            val botA = if (elevated) 0.14f else 0.10f
-            Brush.linearGradient(
-                colorStops = arrayOf(
-                    0.0f to topTint.copy(alpha = topA),
-                    0.42f to Color.White.copy(alpha = midA),
-                    1.0f to (if (harmonized.isSpecified) harmonized else Color.Black).copy(alpha = botA),
-                ),
-                start = Offset(0f, 0f),
-                end = Offset(320f, 380f),
-            )
-        }
-    }
+    ): Brush = Brush.linearGradient(
+        colorStops = specularGlassBorderStops(dark = dark, accentTint = accentTint, elevated = elevated),
+        start = Offset(0f, 0f),
+        end = Offset(320f, 380f),
+    )
 
     /**
      * 카드·칩·팝업·시트에 방향성 상단 스페큘러 그라데이션 테두리를 적용하는 공용 모디파이어.
+     * 기울기 빛 반사 활성 시 Draw 단계(`onDrawWithContent`)에서만 기울기 값을 읽어 리컴포지션 0회를 보장합니다.
      */
     @Composable
     fun Modifier.specularGlassBorder(
@@ -221,11 +225,40 @@ object CustomLiquidGlass {
         width: Dp = 1.dp,
         accentTint: Color = Color.Unspecified,
         elevated: Boolean = false,
-    ): Modifier = this.border(
-        width = width,
-        brush = specularGlassBorderBrush(dark = dark, accentTint = accentTint, elevated = elevated),
-        shape = shape,
-    )
+    ): Modifier {
+        val tiltState = LocalGlassTiltState.current
+        val stops = remember(dark, accentTint, elevated) {
+            specularGlassBorderStops(dark = dark, accentTint = accentTint, elevated = elevated)
+        }
+        return this.drawWithCache {
+            val w = size.width
+            val h = size.height
+            val strokePx = width.toPx()
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val staticBrush = Brush.linearGradient(
+                colorStops = stops,
+                start = Offset.Zero,
+                end = Offset(w.coerceAtLeast(1f), h.coerceAtLeast(1f)),
+            )
+            onDrawWithContent {
+                drawContent()
+                if (w > 2f && h > 2f) {
+                    val tilt = tiltState.currentTilt()
+                    val brush = if (GlassTiltReflection.isStatic(tilt)) {
+                        staticBrush
+                    } else {
+                        val (start, end) = GlassTiltReflection.computeSpecularGradientEndpoints(w, h, tilt)
+                        Brush.linearGradient(colorStops = stops, start = start, end = end)
+                    }
+                    drawOutline(
+                        outline = outline,
+                        brush = brush,
+                        style = Stroke(width = strokePx),
+                    )
+                }
+            }
+        }
+    }
 
     private fun hslToColor(h: Float, s: Float, l: Float, alpha: Float): Color {
         val c = (1f - abs(2f * l - 1f)) * s
@@ -586,6 +619,72 @@ object CustomLiquidGlass {
         }
     }
 
+    private fun specularRimStops(
+        dark: Boolean,
+        active: Boolean,
+        accentTint: Color,
+        intensity: Float,
+        crystal: Boolean,
+        schemePrimary: Color,
+        schemeSecondary: Color,
+        schemeTertiary: Color,
+    ): Array<Pair<Float, Color>> {
+        val s = intensity.coerceIn(0.5f, 1.4f)
+        val dynPrimary = harmonizeAccentForGlass(if (accentTint.isSpecified) accentTint else schemePrimary, dark)
+        val dynSecondary = harmonizeAccentForGlass(schemeSecondary, dark)
+        val dynTertiary = harmonizeAccentForGlass(schemeTertiary, dark)
+        if (crystal) {
+            val topCol = lerp(Color.White, dynPrimary, 0.16f)
+            val prismA = lerp(dynPrimary, Color.White, 0.24f)
+            val prismB = lerp(dynSecondary, Color.White, 0.22f)
+            val prismC = lerp(dynTertiary, Color.White, 0.26f)
+            return if (dark) {
+                val peak = ((if (active) 0.68f else 0.50f) * s).coerceIn(0f, 0.88f)
+                val facet = ((if (active) 0.40f else 0.26f) * s).coerceIn(0f, 0.58f)
+                val waist = ((if (active) 0.16f else 0.10f) * s).coerceIn(0f, 0.28f)
+                val bounce = ((if (active) 0.42f else 0.30f) * s).coerceIn(0f, 0.62f)
+                arrayOf(
+                    0.0f to topCol.copy(alpha = peak),
+                    0.18f to prismA.copy(alpha = facet),
+                    0.42f to Color.White.copy(alpha = waist),
+                    0.68f to prismB.copy(alpha = facet * 0.84f),
+                    0.86f to prismC.copy(alpha = facet * 0.72f),
+                    1.0f to lerp(Color.White, dynPrimary, 0.22f).copy(alpha = bounce),
+                )
+            } else {
+                val peak = ((if (active) 0.98f else 0.90f) * s).coerceIn(0f, 1f)
+                val facet = ((if (active) 0.58f else 0.42f) * s).coerceIn(0f, 0.80f)
+                val midA = ((if (active) 0.34f else 0.22f) * s).coerceIn(0f, 0.52f)
+                arrayOf(
+                    0.0f to Color.White.copy(alpha = peak),
+                    0.22f to prismA.copy(alpha = facet),
+                    0.48f to Color.White.copy(alpha = midA),
+                    0.76f to prismB.copy(alpha = facet * 0.78f),
+                    1.0f to prismC.copy(alpha = facet * 0.70f),
+                )
+            }
+        }
+        val topHighlightColor = if (accentTint.isSpecified) lerp(Color.White, dynPrimary, 0.16f) else Color.White
+        val botBounceColor = if (accentTint.isSpecified) lerp(Color.White, dynPrimary, 0.28f) else lerp(Color.White, dynSecondary, 0.14f)
+        return if (dark) {
+            arrayOf(
+                0.0f to topHighlightColor.copy(alpha = ((if (active) 0.52f else 0.36f) * s).coerceIn(0f, 0.76f)),
+                0.22f to Color.White.copy(alpha = ((if (active) 0.18f else 0.105f) * s).coerceIn(0f, 0.32f)),
+                0.50f to Color.White.copy(alpha = ((if (active) 0.06f else 0.036f) * s).coerceIn(0f, 0.14f)),
+                0.78f to Color.White.copy(alpha = ((if (active) 0.14f else 0.08f) * s).coerceIn(0f, 0.24f)),
+                1.0f to botBounceColor.copy(alpha = ((if (active) 0.28f else 0.18f) * s).coerceIn(0f, 0.44f)),
+            )
+        } else {
+            arrayOf(
+                0.0f to topHighlightColor.copy(alpha = ((if (active) 0.98f else 0.88f) * s).coerceIn(0f, 1f)),
+                0.26f to Color.White.copy(alpha = ((if (active) 0.48f else 0.32f) * s).coerceIn(0f, 0.74f)),
+                0.58f to Color.White.copy(alpha = ((if (active) 0.18f else 0.11f) * s).coerceIn(0f, 0.32f)),
+                0.82f to Color.White.copy(alpha = ((if (active) 0.26f else 0.16f) * s).coerceIn(0f, 0.38f)),
+                1.0f to Color.Black.copy(alpha = ((if (active) 0.12f else 0.075f) * s).coerceIn(0f, 0.22f)),
+            )
+        }
+    }
+
     /**
      * 5-stop 입체 스페큘러 베벨 림 브러시 (리퀴드 글래스 v2 + 크리스탈 프리즘 색분산 확장).
      * - 일반 리퀴드 v2: 좌상단 키라이트 → 측면 얇은 유리 허리 → 우하단 커스틱 바운스
@@ -599,86 +698,33 @@ object CustomLiquidGlass {
         intensity: Float = 1f,
         crystal: Boolean = isCrystalTone(),
     ): Brush {
-        val s = intensity.coerceIn(0.5f, 1.4f)
         val scheme = MaterialTheme.colorScheme
-        val dynPrimary = harmonizeAccentForGlass(if (accentTint.isSpecified) accentTint else scheme.primary, dark)
-        val dynSecondary = harmonizeAccentForGlass(scheme.secondary, dark)
-        val dynTertiary = harmonizeAccentForGlass(scheme.tertiary, dark)
-        if (crystal) {
-            val topCol = lerp(Color.White, dynPrimary, 0.16f)
-            val prismA = lerp(dynPrimary, Color.White, 0.24f)
-            val prismB = lerp(dynSecondary, Color.White, 0.22f)
-            val prismC = lerp(dynTertiary, Color.White, 0.26f)
-            return if (dark) {
-                val peak = ((if (active) 0.68f else 0.50f) * s).coerceIn(0f, 0.88f)
-                val facet = ((if (active) 0.40f else 0.26f) * s).coerceIn(0f, 0.58f)
-                val waist = ((if (active) 0.16f else 0.10f) * s).coerceIn(0f, 0.28f)
-                val bounce = ((if (active) 0.42f else 0.30f) * s).coerceIn(0f, 0.62f)
-                Brush.linearGradient(
-                    colorStops = arrayOf(
-                        0.0f to topCol.copy(alpha = peak),
-                        0.18f to prismA.copy(alpha = facet),
-                        0.42f to Color.White.copy(alpha = waist),
-                        0.68f to prismB.copy(alpha = facet * 0.84f),
-                        0.86f to prismC.copy(alpha = facet * 0.72f),
-                        1.0f to lerp(Color.White, dynPrimary, 0.22f).copy(alpha = bounce),
-                    ),
-                    start = Offset.Zero,
-                    end = Offset(420f, 420f),
-                )
-            } else {
-                val peak = ((if (active) 0.98f else 0.90f) * s).coerceIn(0f, 1f)
-                val facet = ((if (active) 0.58f else 0.42f) * s).coerceIn(0f, 0.80f)
-                val midA = ((if (active) 0.34f else 0.22f) * s).coerceIn(0f, 0.52f)
-                Brush.linearGradient(
-                    colorStops = arrayOf(
-                        0.0f to Color.White.copy(alpha = peak),
-                        0.22f to prismA.copy(alpha = facet),
-                        0.48f to Color.White.copy(alpha = midA),
-                        0.76f to prismB.copy(alpha = facet * 0.78f),
-                        1.0f to prismC.copy(alpha = facet * 0.70f),
-                    ),
-                    start = Offset.Zero,
-                    end = Offset(420f, 420f),
-                )
-            }
-        }
-        val topHighlightColor = if (accentTint.isSpecified) lerp(Color.White, dynPrimary, 0.16f) else Color.White
-        val botBounceColor = if (accentTint.isSpecified) lerp(Color.White, dynPrimary, 0.28f) else lerp(Color.White, dynSecondary, 0.14f)
-        return if (dark) {
-            Brush.linearGradient(
-                colorStops = arrayOf(
-                    0.0f to topHighlightColor.copy(alpha = ((if (active) 0.52f else 0.36f) * s).coerceIn(0f, 0.76f)),
-                    0.22f to Color.White.copy(alpha = ((if (active) 0.18f else 0.105f) * s).coerceIn(0f, 0.32f)),
-                    0.50f to Color.White.copy(alpha = ((if (active) 0.06f else 0.036f) * s).coerceIn(0f, 0.14f)),
-                    0.78f to Color.White.copy(alpha = ((if (active) 0.14f else 0.08f) * s).coerceIn(0f, 0.24f)),
-                    1.0f to botBounceColor.copy(alpha = ((if (active) 0.28f else 0.18f) * s).coerceIn(0f, 0.44f)),
-                ),
-                start = Offset.Zero,
-                end = Offset(360f, 360f),
-            )
-        } else {
-            Brush.linearGradient(
-                colorStops = arrayOf(
-                    0.0f to topHighlightColor.copy(alpha = ((if (active) 0.98f else 0.88f) * s).coerceIn(0f, 1f)),
-                    0.26f to Color.White.copy(alpha = ((if (active) 0.48f else 0.32f) * s).coerceIn(0f, 0.74f)),
-                    0.58f to Color.White.copy(alpha = ((if (active) 0.18f else 0.11f) * s).coerceIn(0f, 0.32f)),
-                    0.82f to Color.White.copy(alpha = ((if (active) 0.26f else 0.16f) * s).coerceIn(0f, 0.38f)),
-                    1.0f to Color.Black.copy(alpha = ((if (active) 0.12f else 0.075f) * s).coerceIn(0f, 0.22f)),
-                ),
-                start = Offset.Zero,
-                end = Offset(360f, 360f),
-            )
-        }
+        val stops = specularRimStops(
+            dark = dark,
+            active = active,
+            accentTint = accentTint,
+            intensity = intensity,
+            crystal = crystal,
+            schemePrimary = scheme.primary,
+            schemeSecondary = scheme.secondary,
+            schemeTertiary = scheme.tertiary,
+        )
+        val endCoord = if (crystal) 420f else 360f
+        return Brush.linearGradient(
+            colorStops = stops,
+            start = Offset.Zero,
+            end = Offset(endCoord, endCoord),
+        )
     }
 
     /**
-     * Shape-aware 고성능 리퀴드 글래스 v2 & 크리스탈 톤 광학 크롬 오버레이 (`drawWithCache` 사용, 0 할당).
-     * 1) 상단 곡면 메니스커스 + 좌상단 볼록 렌즈 스페큘러 아크
+     * Shape-aware 고성능 리퀴드 글래스 v2 & 크리스탈 톤 광학 크롬 오버레이 (`drawWithCache` 사용).
+     * 1) 상단 곡면 메니스커스 + 좌상단 볼록 렌즈 스페큘러 아크 (기울기 빛 반사 시 Draw 단계에서만 부드럽게 이동)
      * 2) 하단 내부 커스틱 바운스 리플렉션
      * 3) 크리스탈 톤 ON 시 대각선 커트 프리즘 패싯 반사 리본 + 내측 더블 리프랙션 림
-     * 4) 대각선 광원 방향 외곽 스페큘러 베벨 림
+     * 4) 대각선 광원 방향 외곽 스페큘러 베벨 림 (기울기 빛 반사 시 Draw 단계에서만 각도 이동, 리컴포지션 0회)
      */
+    @Composable
     fun Modifier.liquidGlassChrome(
         shape: Shape,
         dark: Boolean,
@@ -688,210 +734,237 @@ object CustomLiquidGlass {
         intensity: Float = 1f,
         crystal: Boolean = false,
         borderWidth: Dp = if (active || pressed) 1.05.dp else 0.88.dp,
-    ): Modifier = this.drawWithCache {
-        val w = size.width
-        val h = size.height
-        val s = intensity.coerceIn(0.5f, 1.4f)
-        val effectiveActive = active || pressed
-        val outline = shape.createOutline(size, layoutDirection, this)
-        val clipPath = Path().apply {
-            when (outline) {
-                is Outline.Rectangle -> addRect(outline.rect)
-                is Outline.Rounded -> addRoundRect(outline.roundRect)
-                is Outline.Generic -> addPath(outline.path)
+    ): Modifier {
+        val tiltState = LocalGlassTiltState.current
+        return this.drawWithCache {
+            val w = size.width
+            val h = size.height
+            val s = intensity.coerceIn(0.5f, 1.4f)
+            val effectiveActive = active || pressed
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val clipPath = Path().apply {
+                when (outline) {
+                    is Outline.Rectangle -> addRect(outline.rect)
+                    is Outline.Rounded -> addRoundRect(outline.roundRect)
+                    is Outline.Generic -> addPath(outline.path)
+                }
             }
-        }
-        val strokePx = borderWidth.toPx()
-        val meniscusBrush = if (crystal) {
-            if (dark) {
-                val topA = ((if (pressed) 0.24f else if (active) 0.19f else 0.14f) * s).coerceIn(0f, 0.34f)
-                val midA = ((if (pressed) 0.07f else 0.04f) * s).coerceIn(0f, 0.13f)
-                Brush.verticalGradient(
-                    0.0f to CrystalDiamond.copy(alpha = topA),
-                    0.09f to CrystalIce.copy(alpha = topA * 0.48f),
-                    0.26f to CrystalCyan.copy(alpha = midA),
-                    0.46f to Color.Transparent,
-                    startY = 0f,
-                    endY = h * 0.48f,
-                )
+            val strokePx = borderWidth.toPx()
+            val meniscusBrush = if (crystal) {
+                if (dark) {
+                    val topA = ((if (pressed) 0.24f else if (active) 0.19f else 0.14f) * s).coerceIn(0f, 0.34f)
+                    val midA = ((if (pressed) 0.07f else 0.04f) * s).coerceIn(0f, 0.13f)
+                    Brush.verticalGradient(
+                        0.0f to CrystalDiamond.copy(alpha = topA),
+                        0.09f to CrystalIce.copy(alpha = topA * 0.48f),
+                        0.26f to CrystalCyan.copy(alpha = midA),
+                        0.46f to Color.Transparent,
+                        startY = 0f,
+                        endY = h * 0.48f,
+                    )
+                } else {
+                    val topA = ((if (pressed) 0.52f else if (active) 0.42f else 0.34f) * s).coerceIn(0f, 0.66f)
+                    Brush.verticalGradient(
+                        0.0f to Color.White.copy(alpha = topA),
+                        0.12f to CrystalIce.copy(alpha = topA * 0.55f),
+                        0.42f to Color.Transparent,
+                        startY = 0f,
+                        endY = h * 0.46f,
+                    )
+                }
             } else {
-                val topA = ((if (pressed) 0.52f else if (active) 0.42f else 0.34f) * s).coerceIn(0f, 0.66f)
-                Brush.verticalGradient(
-                    0.0f to Color.White.copy(alpha = topA),
-                    0.12f to CrystalIce.copy(alpha = topA * 0.55f),
-                    0.42f to Color.Transparent,
-                    startY = 0f,
-                    endY = h * 0.46f,
-                )
+                if (dark) {
+                    val topA = ((if (pressed) 0.17f else if (active) 0.14f else 0.10f) * s).coerceIn(0f, 0.25f)
+                    Brush.verticalGradient(
+                        0.0f to Color.White.copy(alpha = topA),
+                        0.16f to Color.White.copy(alpha = topA * 0.34f),
+                        0.45f to Color.Transparent,
+                        startY = 0f,
+                        endY = h * 0.46f,
+                    )
+                } else {
+                    val topA = ((if (pressed) 0.44f else if (active) 0.35f else 0.27f) * s).coerceIn(0f, 0.56f)
+                    Brush.verticalGradient(
+                        0.0f to Color.White.copy(alpha = topA),
+                        0.20f to Color.White.copy(alpha = topA * 0.38f),
+                        0.45f to Color.Transparent,
+                        startY = 0f,
+                        endY = h * 0.46f,
+                    )
+                }
             }
-        } else {
-            if (dark) {
-                val topA = ((if (pressed) 0.17f else if (active) 0.14f else 0.10f) * s).coerceIn(0f, 0.25f)
-                Brush.verticalGradient(
-                    0.0f to Color.White.copy(alpha = topA),
-                    0.16f to Color.White.copy(alpha = topA * 0.34f),
-                    0.45f to Color.Transparent,
-                    startY = 0f,
-                    endY = h * 0.46f,
-                )
-            } else {
-                val topA = ((if (pressed) 0.44f else if (active) 0.35f else 0.27f) * s).coerceIn(0f, 0.56f)
-                Brush.verticalGradient(
-                    0.0f to Color.White.copy(alpha = topA),
-                    0.20f to Color.White.copy(alpha = topA * 0.38f),
-                    0.45f to Color.Transparent,
-                    startY = 0f,
-                    endY = h * 0.46f,
-                )
-            }
-        }
 
-        val lensRadius = (min(w, h) * 0.92f).coerceAtLeast(12f)
-        val lensCenter = Offset(w * 0.18f, h * 0.10f)
-        val lensAlpha = ((if (crystal) 0.14f else 0.085f) * (if (pressed) 1.35f else if (active) 1.15f else 1f) * s).coerceIn(0f, 0.24f)
-        val lensBrush = Brush.radialGradient(
-            0.0f to (if (crystal) CrystalDiamond else Color.White).copy(alpha = lensAlpha),
-            0.48f to (if (crystal) CrystalIce else Color.White).copy(alpha = lensAlpha * 0.35f),
-            1.0f to Color.Transparent,
-            center = lensCenter,
-            radius = lensRadius,
-        )
-
-        val harmonizedAccent = if (accentTint.isSpecified) harmonizeAccentForGlass(accentTint, dark) else Color.Unspecified
-        val bounceColor = when {
-            harmonizedAccent.isSpecified -> lerp(Color.White, harmonizedAccent, 0.38f)
-            crystal -> CrystalDiamond
-            else -> Color.White
-        }
-        val bounceAlpha = ((if (crystal) 0.105f else 0.055f) * (if (effectiveActive) 1.3f else 1f) * s).coerceIn(0f, 0.18f)
-        val causticBounceBrush = Brush.verticalGradient(
-            0.0f to Color.Transparent,
-            0.65f to bounceColor.copy(alpha = bounceAlpha * 0.45f),
-            1.0f to bounceColor.copy(alpha = bounceAlpha),
-            startY = h * 0.72f,
-            endY = h,
-        )
-
-        val facetBrush = if (crystal) {
-            val fa = ((if (effectiveActive) 0.13f else 0.088f) * s).coerceIn(0f, 0.19f)
-            val facetLeft = if (harmonizedAccent.isSpecified) harmonizedAccent else CrystalDiamond
-            val facetRight = if (harmonizedAccent.isSpecified) lerp(harmonizedAccent, Color.White, 0.35f) else CrystalIce
-            Brush.linearGradient(
-                0.0f to Color.Transparent,
-                0.34f to facetLeft.copy(alpha = fa * 0.45f),
-                0.48f to Color.White.copy(alpha = fa),
-                0.62f to facetRight.copy(alpha = fa * 0.48f),
+            val lensRadius = (min(w, h) * 0.92f).coerceAtLeast(12f)
+            val lensCenter = Offset(w * 0.18f, h * 0.10f)
+            val lensAlpha = ((if (crystal) 0.14f else 0.085f) * (if (pressed) 1.35f else if (active) 1.15f else 1f) * s).coerceIn(0f, 0.24f)
+            val lensBrush = Brush.radialGradient(
+                0.0f to (if (crystal) CrystalDiamond else Color.White).copy(alpha = lensAlpha),
+                0.48f to (if (crystal) CrystalIce else Color.White).copy(alpha = lensAlpha * 0.35f),
                 1.0f to Color.Transparent,
-                start = Offset(w * 0.05f, 0f),
-                end = Offset(w * 0.85f, h),
+                center = lensCenter,
+                radius = lensRadius,
             )
-        } else null
 
-        val rimBrush = if (crystal) {
-            val topCol = if (harmonizedAccent.isSpecified) lerp(Color.White, harmonizedAccent, 0.16f) else Color.White
-            val accentCol = if (harmonizedAccent.isSpecified) harmonizedAccent else CrystalDiamond
-            val softAccentCol = if (harmonizedAccent.isSpecified) lerp(harmonizedAccent, Color.White, 0.38f) else CrystalIce
-            if (dark) {
-                val peak = ((if (effectiveActive) 0.70f else 0.52f) * s).coerceIn(0f, 0.88f)
-                val facet = ((if (effectiveActive) 0.42f else 0.28f) * s).coerceIn(0f, 0.60f)
-                val waist = ((if (effectiveActive) 0.16f else 0.10f) * s).coerceIn(0f, 0.28f)
-                val bounce = ((if (effectiveActive) 0.44f else 0.30f) * s).coerceIn(0f, 0.62f)
+            val harmonizedAccent = if (accentTint.isSpecified) harmonizeAccentForGlass(accentTint, dark) else Color.Unspecified
+            val bounceColor = when {
+                harmonizedAccent.isSpecified -> lerp(Color.White, harmonizedAccent, 0.38f)
+                crystal -> CrystalDiamond
+                else -> Color.White
+            }
+            val bounceAlpha = ((if (crystal) 0.105f else 0.055f) * (if (effectiveActive) 1.3f else 1f) * s).coerceIn(0f, 0.18f)
+            val causticBounceBrush = Brush.verticalGradient(
+                0.0f to Color.Transparent,
+                0.65f to bounceColor.copy(alpha = bounceAlpha * 0.45f),
+                1.0f to bounceColor.copy(alpha = bounceAlpha),
+                startY = h * 0.72f,
+                endY = h,
+            )
+
+            val facetBrush = if (crystal) {
+                val fa = ((if (effectiveActive) 0.13f else 0.088f) * s).coerceIn(0f, 0.19f)
+                val facetLeft = if (harmonizedAccent.isSpecified) harmonizedAccent else CrystalDiamond
+                val facetRight = if (harmonizedAccent.isSpecified) lerp(harmonizedAccent, Color.White, 0.35f) else CrystalIce
                 Brush.linearGradient(
-                    colorStops = arrayOf(
+                    0.0f to Color.Transparent,
+                    0.34f to facetLeft.copy(alpha = fa * 0.45f),
+                    0.48f to Color.White.copy(alpha = fa),
+                    0.62f to facetRight.copy(alpha = fa * 0.48f),
+                    1.0f to Color.Transparent,
+                    start = Offset(w * 0.05f, 0f),
+                    end = Offset(w * 0.85f, h),
+                )
+            } else null
+
+            val rimStops: Array<Pair<Float, Color>> = if (crystal) {
+                val topCol = if (harmonizedAccent.isSpecified) lerp(Color.White, harmonizedAccent, 0.16f) else Color.White
+                val accentCol = if (harmonizedAccent.isSpecified) harmonizedAccent else CrystalDiamond
+                val softAccentCol = if (harmonizedAccent.isSpecified) lerp(harmonizedAccent, Color.White, 0.38f) else CrystalIce
+                if (dark) {
+                    val peak = ((if (effectiveActive) 0.70f else 0.52f) * s).coerceIn(0f, 0.88f)
+                    val facet = ((if (effectiveActive) 0.42f else 0.28f) * s).coerceIn(0f, 0.60f)
+                    val waist = ((if (effectiveActive) 0.16f else 0.10f) * s).coerceIn(0f, 0.28f)
+                    val bounce = ((if (effectiveActive) 0.44f else 0.30f) * s).coerceIn(0f, 0.62f)
+                    arrayOf(
                         0.0f to topCol.copy(alpha = peak),
                         0.20f to accentCol.copy(alpha = facet),
                         0.45f to Color.White.copy(alpha = waist),
                         0.76f to softAccentCol.copy(alpha = facet * 0.80f),
                         1.0f to Color.White.copy(alpha = bounce),
-                    ),
-                    start = Offset.Zero,
-                    end = Offset(w, h),
-                )
-            } else {
-                val peak = ((if (effectiveActive) 0.98f else 0.92f) * s).coerceIn(0f, 1f)
-                val prismA = ((if (effectiveActive) 0.60f else 0.44f) * s).coerceIn(0f, 0.82f)
-                val midA = ((if (effectiveActive) 0.34f else 0.22f) * s).coerceIn(0f, 0.52f)
-                Brush.linearGradient(
-                    colorStops = arrayOf(
+                    )
+                } else {
+                    val peak = ((if (effectiveActive) 0.98f else 0.92f) * s).coerceIn(0f, 1f)
+                    val prismA = ((if (effectiveActive) 0.60f else 0.44f) * s).coerceIn(0f, 0.82f)
+                    val midA = ((if (effectiveActive) 0.34f else 0.22f) * s).coerceIn(0f, 0.52f)
+                    arrayOf(
                         0.0f to Color.White.copy(alpha = peak),
                         0.24f to accentCol.copy(alpha = prismA * 0.70f),
                         0.50f to Color.White.copy(alpha = midA),
                         0.82f to softAccentCol.copy(alpha = prismA * 0.62f),
                         1.0f to Color.Black.copy(alpha = 0.10f),
-                    ),
-                    start = Offset.Zero,
-                    end = Offset(w, h),
-                )
-            }
-        } else {
-            val topHighlightColor = if (harmonizedAccent.isSpecified) lerp(Color.White, harmonizedAccent, 0.14f) else Color.White
-            val botBounceColor = if (harmonizedAccent.isSpecified) lerp(Color.White, harmonizedAccent, 0.28f) else Color.White
-            if (dark) {
-                Brush.linearGradient(
-                    colorStops = arrayOf(
+                    )
+                }
+            } else {
+                val topHighlightColor = if (harmonizedAccent.isSpecified) lerp(Color.White, harmonizedAccent, 0.14f) else Color.White
+                val botBounceColor = if (harmonizedAccent.isSpecified) lerp(Color.White, harmonizedAccent, 0.28f) else Color.White
+                if (dark) {
+                    arrayOf(
                         0.0f to topHighlightColor.copy(alpha = ((if (effectiveActive) 0.54f else 0.36f) * s).coerceIn(0f, 0.76f)),
                         0.22f to Color.White.copy(alpha = ((if (effectiveActive) 0.18f else 0.105f) * s).coerceIn(0f, 0.32f)),
                         0.50f to Color.White.copy(alpha = ((if (effectiveActive) 0.06f else 0.036f) * s).coerceIn(0f, 0.14f)),
                         0.78f to Color.White.copy(alpha = ((if (effectiveActive) 0.14f else 0.08f) * s).coerceIn(0f, 0.24f)),
                         1.0f to botBounceColor.copy(alpha = ((if (effectiveActive) 0.28f else 0.18f) * s).coerceIn(0f, 0.44f)),
-                    ),
-                    start = Offset.Zero,
-                    end = Offset(w, h),
-                )
-            } else {
-                Brush.linearGradient(
-                    colorStops = arrayOf(
+                    )
+                } else {
+                    arrayOf(
                         0.0f to topHighlightColor.copy(alpha = ((if (effectiveActive) 0.98f else 0.90f) * s).coerceIn(0f, 1f)),
                         0.26f to Color.White.copy(alpha = ((if (effectiveActive) 0.48f else 0.32f) * s).coerceIn(0f, 0.76f)),
                         0.58f to Color.White.copy(alpha = ((if (effectiveActive) 0.18f else 0.11f) * s).coerceIn(0f, 0.32f)),
                         0.82f to Color.White.copy(alpha = ((if (effectiveActive) 0.28f else 0.18f) * s).coerceIn(0f, 0.40f)),
                         1.0f to Color.Black.copy(alpha = ((if (effectiveActive) 0.12f else 0.075f) * s).coerceIn(0f, 0.22f)),
-                    ),
-                    start = Offset.Zero,
-                    end = Offset(w, h),
-                )
-            }
-        }
-
-        val innerRefractionAlpha = if (crystal) ((if (dark) 0.24f else 0.48f) * s).coerceIn(0f, 0.60f) else 0f
-        val innerRefractionWidth = (strokePx * 2.2f)
-        val pressedGlowAlpha = if (pressed) (if (crystal) 0.09f else 0.06f) else 0f
-
-        onDrawWithContent {
-            if (w > 2f && h > 2f) {
-                clipPath(clipPath) {
-                    drawRect(meniscusBrush, size = Size(w, h * 0.50f))
-                    drawRect(lensBrush, blendMode = BlendMode.Screen)
-                    drawRect(causticBounceBrush)
-                    if (facetBrush != null) {
-                        drawRect(facetBrush, blendMode = BlendMode.Screen)
-                    }
-                    if (pressedGlowAlpha > 0f) {
-                        drawRect(Color.White.copy(alpha = pressedGlowAlpha))
-                    }
+                    )
                 }
             }
-            drawContent()
-            if (w > 2f && h > 2f) {
-                if (innerRefractionAlpha > 0.01f) {
+            val staticRimBrush = Brush.linearGradient(
+                colorStops = rimStops,
+                start = Offset.Zero,
+                end = Offset(w, h),
+            )
+
+            val innerRefractionAlpha = if (crystal) ((if (dark) 0.24f else 0.48f) * s).coerceIn(0f, 0.60f) else 0f
+            val innerRefractionWidth = (strokePx * 2.2f)
+            val pressedGlowAlpha = if (pressed) (if (crystal) 0.09f else 0.06f) else 0f
+
+            onDrawWithContent {
+                val tilt = tiltState.currentTilt()
+                val staticTilt = GlassTiltReflection.isStatic(tilt)
+                if (w > 2f && h > 2f) {
                     clipPath(clipPath) {
-                        drawOutline(
-                            outline = outline,
-                            color = Color.White.copy(alpha = innerRefractionAlpha),
-                            style = Stroke(width = innerRefractionWidth),
-                        )
+                        drawRect(meniscusBrush, size = Size(w, h * 0.50f))
+                        if (staticTilt) {
+                            drawRect(lensBrush, blendMode = BlendMode.Screen)
+                        } else {
+                            val shifted = GlassTiltReflection.computeLensHighlightCenter(w, h, tilt)
+                            val dx = shifted.x - lensCenter.x
+                            val dy = shifted.y - lensCenter.y
+                            translate(left = dx, top = dy) {
+                                drawRect(
+                                    brush = lensBrush,
+                                    topLeft = Offset(-dx, -dy),
+                                    size = Size(w, h),
+                                    blendMode = BlendMode.Screen,
+                                )
+                            }
+                        }
+                        drawRect(causticBounceBrush)
+                        if (facetBrush != null) {
+                            if (staticTilt) {
+                                drawRect(facetBrush, blendMode = BlendMode.Screen)
+                            } else {
+                                val fdx = tilt.x * w * 0.22f
+                                val fdy = tilt.y * h * 0.10f
+                                translate(left = fdx, top = fdy) {
+                                    drawRect(
+                                        brush = facetBrush,
+                                        topLeft = Offset(-fdx, -fdy),
+                                        size = Size(w, h),
+                                        blendMode = BlendMode.Screen,
+                                    )
+                                }
+                            }
+                        }
+                        if (pressedGlowAlpha > 0f) {
+                            drawRect(Color.White.copy(alpha = pressedGlowAlpha))
+                        }
                     }
                 }
-                drawOutline(
-                    outline = outline,
-                    brush = rimBrush,
-                    style = Stroke(width = strokePx),
-                )
+                drawContent()
+                if (w > 2f && h > 2f) {
+                    if (innerRefractionAlpha > 0.01f) {
+                        clipPath(clipPath) {
+                            drawOutline(
+                                outline = outline,
+                                color = Color.White.copy(alpha = innerRefractionAlpha),
+                                style = Stroke(width = innerRefractionWidth),
+                            )
+                        }
+                    }
+                    val activeRimBrush = if (staticTilt) {
+                        staticRimBrush
+                    } else {
+                        val (start, end) = GlassTiltReflection.computeSpecularGradientEndpoints(w, h, tilt)
+                        Brush.linearGradient(colorStops = rimStops, start = start, end = end)
+                    }
+                    drawOutline(
+                        outline = outline,
+                        brush = activeRimBrush,
+                        style = Stroke(width = strokePx),
+                    )
+                }
             }
         }
     }
 
-    /** 확장 리퀴드 글래스 활성 시 표면에 입체 굴절 광택 테두리를 입힙니다. */
+    /** 확장 리퀴드 글래스 활성 시 표면에 입체 굴절 광택 테두리를 입힙니다 (기울기 빛 반사 Draw 단계 전용). */
     @Composable
     fun Modifier.extendedGlassRim(
         shape: Shape,
@@ -903,11 +976,49 @@ object CustomLiquidGlass {
         if (!isEnabled()) return this
         val scale = intensityScale()
         val crystal = isCrystalTone()
-        return this.border(
-            width = if (crystal) width + 0.1.dp else width,
-            brush = specularRimBrush(dark = dark, active = active, accentTint = accentTint, intensity = scale, crystal = crystal),
-            shape = shape,
-        )
+        val scheme = MaterialTheme.colorScheme
+        val tiltState = LocalGlassTiltState.current
+        val stops = remember(dark, active, accentTint, scale, crystal, scheme.primary, scheme.secondary, scheme.tertiary) {
+            specularRimStops(
+                dark = dark,
+                active = active,
+                accentTint = accentTint,
+                intensity = scale,
+                crystal = crystal,
+                schemePrimary = scheme.primary,
+                schemeSecondary = scheme.secondary,
+                schemeTertiary = scheme.tertiary,
+            )
+        }
+        val strokeDp = if (crystal) width + 0.1.dp else width
+        return this.drawWithCache {
+            val w = size.width
+            val h = size.height
+            val strokePx = strokeDp.toPx()
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val staticBrush = Brush.linearGradient(
+                colorStops = stops,
+                start = Offset.Zero,
+                end = Offset(w.coerceAtLeast(1f), h.coerceAtLeast(1f)),
+            )
+            onDrawWithContent {
+                drawContent()
+                if (w > 2f && h > 2f) {
+                    val tilt = tiltState.currentTilt()
+                    val brush = if (GlassTiltReflection.isStatic(tilt)) {
+                        staticBrush
+                    } else {
+                        val (start, end) = GlassTiltReflection.computeSpecularGradientEndpoints(w, h, tilt)
+                        Brush.linearGradient(colorStops = stops, start = start, end = end)
+                    }
+                    drawOutline(
+                        outline = outline,
+                        brush = brush,
+                        style = Stroke(width = strokePx),
+                    )
+                }
+            }
+        }
     }
 
     /**
@@ -957,50 +1068,89 @@ object CustomLiquidGlass {
         val scale = intensityScale().coerceIn(0.5f, 1.35f)
         val crystal = isCrystalTone()
         val reduceMotion = s.reduceMotion
-        val rimBrush = specularRimBrush(
-            dark = true,
-            active = crystal,
-            accentTint = accentTint,
-            intensity = scale * (if (crystal) 0.95f else 0.80f),
-            crystal = crystal,
-        )
-        return this
-            .border(if (crystal) 1.15.dp else 1.dp, rimBrush, shape)
-            .drawWithCache {
-                val w = size.width
-                val h = size.height
-                val minSide = min(w, h).coerceAtLeast(1f)
-                val glintBrush = Brush.radialGradient(
-                    0.0f to (if (crystal) CrystalIce else Color.White),
-                    0.45f to (if (crystal) CrystalCyan else Color.White).copy(alpha = 0.38f),
+        val scheme = MaterialTheme.colorScheme
+        val tiltState = LocalGlassTiltState.current
+        val rimStops = remember(crystal, accentTint, scale, scheme.primary, scheme.secondary, scheme.tertiary) {
+            specularRimStops(
+                dark = true,
+                active = crystal,
+                accentTint = accentTint,
+                intensity = scale * (if (crystal) 0.95f else 0.80f),
+                crystal = crystal,
+                schemePrimary = scheme.primary,
+                schemeSecondary = scheme.secondary,
+                schemeTertiary = scheme.tertiary,
+            )
+        }
+        val rimStrokeDp = if (crystal) 1.15.dp else 1.dp
+        return this.drawWithCache {
+            val w = size.width
+            val h = size.height
+            val minSide = min(w, h).coerceAtLeast(1f)
+            val strokePx = rimStrokeDp.toPx()
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val clipPath = Path().apply {
+                when (outline) {
+                    is Outline.Rectangle -> addRect(outline.rect)
+                    is Outline.Rounded -> addRoundRect(outline.roundRect)
+                    is Outline.Generic -> addPath(outline.path)
+                }
+            }
+            val staticRimBrush = Brush.linearGradient(
+                colorStops = rimStops,
+                start = Offset.Zero,
+                end = Offset(w.coerceAtLeast(1f), h.coerceAtLeast(1f)),
+            )
+            val glintBaseCenter = Offset(w * 0.14f, h * 0.08f)
+            val glintBrush = Brush.radialGradient(
+                0.0f to (if (crystal) CrystalIce else Color.White),
+                0.45f to (if (crystal) CrystalCyan else Color.White).copy(alpha = 0.38f),
+                1.0f to Color.Transparent,
+                center = glintBaseCenter,
+                radius = minSide * 0.58f,
+            )
+            val botCrystalBrush = if (crystal) {
+                Brush.radialGradient(
+                    0.0f to CrystalViolet,
+                    0.50f to CrystalCyan.copy(alpha = 0.32f),
                     1.0f to Color.Transparent,
-                    center = Offset(w * 0.14f, h * 0.08f),
-                    radius = minSide * 0.58f,
+                    center = Offset(w * 0.86f, h * 0.90f),
+                    radius = minSide * 0.44f,
                 )
-                val botCrystalBrush = if (crystal) {
-                    Brush.radialGradient(
-                        0.0f to CrystalViolet,
-                        0.50f to CrystalCyan.copy(alpha = 0.32f),
-                        1.0f to Color.Transparent,
-                        center = Offset(w * 0.86f, h * 0.90f),
-                        radius = minSide * 0.44f,
-                    )
-                } else null
-                val topMeniscusBrush = Brush.verticalGradient(
-                    0.0f to Color.White,
-                    0.16f to Color.Transparent,
-                )
-                onDrawWithContent {
-                    drawContent()
-                    val vis = visibility().coerceIn(0f, 1f)
-                    if (vis <= 0.01f || w <= 4f || h <= 4f) return@onDrawWithContent
-                    val energy = energyProvider().coerceIn(0f, 1f)
+            } else null
+            val topMeniscusBrush = Brush.verticalGradient(
+                0.0f to Color.White,
+                0.16f to Color.Transparent,
+            )
+            onDrawWithContent {
+                drawContent()
+                val vis = visibility().coerceIn(0f, 1f)
+                if (vis <= 0.01f || w <= 4f || h <= 4f) return@onDrawWithContent
+                val energy = energyProvider().coerceIn(0f, 1f)
+                val tilt = tiltState.currentTilt()
+                val staticTilt = GlassTiltReflection.isStatic(tilt)
 
-                    // 1. 좌상단 모서리 유리 글린트
+                clipPath(clipPath) {
+                    // 1. 좌상단 모서리 유리 글린트 (기울기 빛 반사 시 부드럽게 이동)
                     val glintAlpha = (((if (crystal) 0.095f else 0.070f) + energy * (if (crystal) 0.045f else 0.032f)) * scale * vis)
                         .coerceIn(0f, if (crystal) 0.165f else 0.120f)
                     if (glintAlpha > 0.005f) {
-                        drawRect(brush = glintBrush, alpha = glintAlpha, blendMode = BlendMode.Screen)
+                        if (staticTilt) {
+                            drawRect(brush = glintBrush, alpha = glintAlpha, blendMode = BlendMode.Screen)
+                        } else {
+                            val shifted = GlassTiltReflection.computeLensHighlightCenter(w, h, tilt, baseXFrac = 0.14f, baseYFrac = 0.08f)
+                            val dx = shifted.x - glintBaseCenter.x
+                            val dy = shifted.y - glintBaseCenter.y
+                            translate(left = dx, top = dy) {
+                                drawRect(
+                                    brush = glintBrush,
+                                    topLeft = Offset(-dx, -dy),
+                                    size = Size(w, h),
+                                    alpha = glintAlpha,
+                                    blendMode = BlendMode.Screen,
+                                )
+                            }
+                        }
                     }
 
                     // 1b. 크리스탈 톤 ON: 우하단 대각선 프리즘 보조 커스틱 글린트
@@ -1015,15 +1165,19 @@ object CustomLiquidGlass {
                     val topAlpha = ((if (crystal) 0.072f else 0.052f) * scale * vis).coerceIn(0f, if (crystal) 0.10f else 0.075f)
                     drawRect(brush = topMeniscusBrush, alpha = topAlpha, blendMode = BlendMode.Screen)
 
-                    // 3. 좌우 스와이프 시 각도에 맞춰 표지를 스치는 대각선 유리/프리즘 반사 리본
+                    // 3. 좌우 스와이프 또는 기기 기울기에 맞춰 표지를 은은하게 스치는 대각선 유리/프리즘 반사 리본
                     if (!reduceMotion) {
                         val swipeFrac = swipeFractionProvider().coerceIn(-1f, 1f)
                         val swipeMag = abs(swipeFrac)
-                        if (swipeMag > 0.015f) {
-                            val centerFrac = 0.5f - swipeFrac * 0.42f
+                        val tiltMag = if (staticTilt) 0f else abs(tilt.x).coerceIn(0f, 1f)
+                        val activeFrac = if (swipeMag > 0.015f) swipeFrac else if (tiltMag > 0.06f) -tilt.x * 0.65f else 0f
+                        val activeMag = if (swipeMag > 0.015f) swipeMag else tiltMag
+                        if (activeMag > 0.015f && abs(activeFrac) > 0.015f) {
+                            val centerFrac = 0.5f - activeFrac * 0.42f
                             val bandHalf = 0.24f
                             val cx = w * centerFrac
-                            val sheenAlpha = (min(1f, swipeMag * 1.45f) * (if (crystal) 0.16f else 0.125f) * scale * vis).coerceIn(0f, 0.21f)
+                            val strengthScale = if (swipeMag > 0.015f) 1f else 0.48f
+                            val sheenAlpha = (min(1f, activeMag * 1.45f) * (if (crystal) 0.16f else 0.125f) * strengthScale * scale * vis).coerceIn(0f, 0.21f)
                             val ribbonBrush = if (crystal) {
                                 Brush.linearGradient(
                                     0.0f to Color.Transparent,
@@ -1049,7 +1203,22 @@ object CustomLiquidGlass {
                         }
                     }
                 }
+
+                // 4. 표지 외곽 스페큘러 베벨 림 (기울기 빛 반사 시 Draw 단계에서만 회전)
+                val activeRimBrush = if (staticTilt) {
+                    staticRimBrush
+                } else {
+                    val (start, end) = GlassTiltReflection.computeSpecularGradientEndpoints(w, h, tilt)
+                    Brush.linearGradient(colorStops = rimStops, start = start, end = end)
+                }
+                drawOutline(
+                    outline = outline,
+                    brush = activeRimBrush,
+                    alpha = vis,
+                    style = Stroke(width = strokePx),
+                )
             }
+        }
     }
 
     /** 시트 등 Z축 상위 레이어 뒤쪽 배경에 적용하는 광학 가우시안 블러 반경(dp) */
@@ -1181,6 +1350,6 @@ object CustomLiquidGlass {
         val crystal = isCrystalTone()
         return this
             .background(topMeniscusBrush(dark = dark, active = false, pressed = false, intensity = scale * (if (crystal) 0.74f else 0.58f), crystal = crystal), shape)
-            .border(if (crystal) 1.05.dp else 0.85.dp, specularRimBrush(dark = dark, active = crystal, intensity = scale * (if (crystal) 0.90f else 0.74f), crystal = crystal), shape)
+            .extendedGlassRim(shape = shape, dark = dark, active = crystal, width = if (crystal) 0.95.dp else 0.85.dp)
     }
 }

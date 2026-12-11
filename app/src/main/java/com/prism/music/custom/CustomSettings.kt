@@ -69,6 +69,7 @@ object CustomSettings {
     private const val KEY_GLASS_ISLAND_BLUR = "glass_island_blur"
     private const val KEY_LIQUID_GLASS_CRYSTAL = "liquid_glass_crystal"
     private const val KEY_LIQUID_AMBIENT_BACKDROP = "liquid_ambient_backdrop"
+    private const val KEY_GLASS_TILT_REFLECTION = "glass_tilt_reflection"
     private const val KEY_LYRICS_TRANS_BRIGHTNESS = "lyrics_trans_brightness"
     private const val KEY_DISABLE_DRC = "disable_drc"
 
@@ -155,6 +156,7 @@ object CustomSettings {
     private var _glassIslandBlurFlow: MutableStateFlow<Boolean>? = null
     private var _liquidGlassCrystalFlow: MutableStateFlow<Boolean>? = null
     private var _liquidAmbientBackdropFlow: MutableStateFlow<Boolean>? = null
+    private var _glassTiltReflectionFlow: MutableStateFlow<Boolean>? = null
     private var _lyricsTransBrightnessFlow: MutableStateFlow<Float>? = null
     private var _disableDrcFlow: MutableStateFlow<Boolean>? = null
     private var _lyricsDisplayModeFlow: MutableStateFlow<LyricsDisplayMode>? = null
@@ -606,6 +608,25 @@ object CustomSettings {
         getGlassIslandBlurFlow(context).value = enabled
     }
 
+    private fun getGlassTiltReflectionFlow(context: Context): MutableStateFlow<Boolean> {
+        return _glassTiltReflectionFlow ?: synchronized(this) {
+            _glassTiltReflectionFlow ?: MutableStateFlow(isGlassTiltReflectionEnabled(context)).also {
+                _glassTiltReflectionFlow = it
+            }
+        }
+    }
+
+    fun isGlassTiltReflectionEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_GLASS_TILT_REFLECTION, false)
+    }
+
+    fun setGlassTiltReflectionEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_GLASS_TILT_REFLECTION, enabled).commit()
+        getGlassTiltReflectionFlow(context).value = enabled
+    }
+
     private fun getLiquidGlassCrystalFlow(context: Context): MutableStateFlow<Boolean> {
         return _liquidGlassCrystalFlow ?: synchronized(this) {
             _liquidGlassCrystalFlow ?: MutableStateFlow(isLiquidGlassCrystalEnabled(context)).also {
@@ -908,6 +929,7 @@ object CustomSettings {
         _glassIslandBlurFlow?.value = isGlassIslandBlurEnabled(context)
         _liquidGlassCrystalFlow?.value = isLiquidGlassCrystalEnabled(context)
         _liquidAmbientBackdropFlow?.value = isLiquidAmbientBackdropEnabled(context)
+        _glassTiltReflectionFlow?.value = isGlassTiltReflectionEnabled(context)
         _lyricsTransBrightnessFlow?.value = getLyricsTransBrightness(context)
         _disableDrcFlow?.value = isDisableDrcEnabled(context)
         _lyricsDisplayModeFlow?.value = getLyricsDisplayMode(context)
@@ -1061,6 +1083,14 @@ object CustomSettings {
     fun rememberGlassIslandBlur(): Boolean {
         val context = LocalContext.current
         val flow = remember(context) { getGlassIslandBlurFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberGlassTiltReflection(): Boolean {
+        val context = LocalContext.current
+        val flow = remember(context) { getGlassTiltReflectionFlow(context) }
         val state by flow.collectAsState()
         return state
     }

@@ -1,10 +1,13 @@
 package com.prism.music
 
 import androidx.compose.animation.core.Spring
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import com.prism.music.custom.CustomLiquidGlass
+import com.prism.music.custom.GlassTiltFilter
+import com.prism.music.custom.GlassTiltReflection
 import com.prism.music.custom.LiquidCapsuleMotion
 import com.prism.music.data.prefs.ScrubberStyle
 import com.prism.music.data.prefs.ScrubberThumb
@@ -116,6 +119,113 @@ class LiquidGlassSystemTest {
         )
         assertEquals(1f, rmX, 1e-4f)
         assertEquals(1f, rmY, 1e-4f)
+    }
+
+    @Test
+    fun tiltReflectionPolicyRespectsToggleSensorPerformanceAndReduceMotion() {
+        assertTrue(
+            GlassTiltReflection.shouldEnableTiltReflection(
+                toggleEnabled = true,
+                glassEnabled = true,
+                performanceMode = false,
+                performancePaused = false,
+                reduceMotion = false,
+                hasSensor = true,
+            ),
+        )
+        assertTrue(
+            !GlassTiltReflection.shouldEnableTiltReflection(
+                toggleEnabled = false,
+                glassEnabled = true,
+                performanceMode = false,
+                performancePaused = false,
+                reduceMotion = false,
+                hasSensor = true,
+            ),
+        )
+        assertTrue(
+            !GlassTiltReflection.shouldEnableTiltReflection(
+                toggleEnabled = true,
+                glassEnabled = true,
+                performanceMode = true,
+                performancePaused = false,
+                reduceMotion = false,
+                hasSensor = true,
+            ),
+        )
+        assertTrue(
+            !GlassTiltReflection.shouldEnableTiltReflection(
+                toggleEnabled = true,
+                glassEnabled = true,
+                performanceMode = false,
+                performancePaused = false,
+                reduceMotion = false,
+                hasSensor = false,
+            ),
+        )
+    }
+
+    @Test
+    fun tiltFilterAnchorsRelativePostureSmoothsTremorsAndSupportsGravityFallback() {
+        val filter = GlassTiltFilter()
+
+        // 1. Anchoring when lying down (phone facing down: Z = -1) produces zero relative tilt at entry
+        val lyingBase = floatArrayOf(
+            1f, 0f, 0f,
+            0f, -1f, 0f,
+            0f, 0f, -1f,
+        )
+        assertEquals(Offset.Zero, filter.onRotationMatrix(lyingBase))
+
+        // Tiny micro hand tremor (< deadzone) stays at zero without jitter
+        val tremorSin = 0.004f
+        val tremorCos = kotlin.math.sqrt(1f - tremorSin * tremorSin)
+        val tremorMatrix = floatArrayOf(
+            tremorCos, 0f, tremorSin,
+            0f, -1f, 0f,
+            tremorSin, 0f, -tremorCos,
+        )
+        assertEquals(Offset.Zero, filter.onRotationMatrix(tremorMatrix))
+
+        // Deliberate 20-deg tilt moves smoothly via low-pass filter (not snapping in 1 frame)
+        val tiltRad = Math.toRadians(20.0)
+        val s = kotlin.math.sin(tiltRad).toFloat()
+        val c = kotlin.math.cos(tiltRad).toFloat()
+        val tiltedMatrix = floatArrayOf(
+            c, 0f, s,
+            0f, -1f, 0f,
+            s, 0f, -c,
+        )
+        val firstStep = filter.onRotationMatrix(tiltedMatrix)
+        assertTrue("First low-pass sample should rise smoothly, got ${firstStep.x}", firstStep.x > 0.02f && firstStep.x < 0.25f)
+        var latest = firstStep
+        repeat(40) { latest = filter.onRotationMatrix(tiltedMatrix) }
+        assertTrue("After settling, tilt should converge smoothly in (0.5..1.0], got ${latest.x}", latest.x in 0.55f..1f)
+
+        // 2. Gravity fallback works smoothly for upright phone posture
+        val gravFilter = GlassTiltFilter()
+        assertEquals(Offset.Zero, gravFilter.onGravityVector(0f, 9.81f, 0f))
+        var gTilt = Offset.Zero
+        repeat(25) {
+            gTilt = gravFilter.onGravityVector(3.2f, 9.2f, 0f)
+        }
+        assertTrue("Gravity fallback should reflect horizontal tilt smoothly, got ${gTilt.x}", gTilt.x > 0.45f && gTilt.x <= 1f)
+    }
+
+    @Test
+    fun specularGradientEndpointsStayStaticAtZeroTiltAndShiftWhenTilted() {
+        val (s0, e0) = GlassTiltReflection.computeSpecularGradientEndpoints(200f, 100f, Offset.Zero)
+        assertEquals(Offset.Zero, s0)
+        assertEquals(Offset(200f, 100f), e0)
+
+        val (s1, e1) = GlassTiltReflection.computeSpecularGradientEndpoints(200f, 100f, Offset(0.75f, 0.2f))
+        assertTrue("Tilted gradient start should move away from static origin", s1 != s0)
+        assertTrue("Tilted gradient end should move away from static corner", e1 != e0)
+
+        val staticLens = GlassTiltReflection.computeLensHighlightCenter(200f, 100f, Offset.Zero)
+        assertEquals(Offset(36f, 10f), staticLens)
+        val rightLens = GlassTiltReflection.computeLensHighlightCenter(200f, 100f, Offset(0.8f, 0f))
+        assertTrue("Tilting right should glide lens highlight right", rightLens.x > staticLens.x)
     }
 
     private fun saturationOf(c: Color): Float {

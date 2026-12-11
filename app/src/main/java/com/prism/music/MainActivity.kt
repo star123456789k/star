@@ -655,6 +655,18 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
         val playerCover = remember { com.prism.music.ui.components.PlayerCover() }
         val hiddenByPlayer = remember(playerCover) { { playerCover.hides } }
         val globalAppMoodState = remember { com.prism.music.custom.GlobalAppMoodState() }
+        val glassTiltState = remember { com.prism.music.custom.GlassTiltState() }
+        val glassTiltToggle = com.prism.music.custom.CustomSettings.rememberGlassTiltReflection()
+        val glassTiltGlassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+        val hasTiltSensor = remember(context) { com.prism.music.custom.GlassTiltReflection.hasSupportedSensor(context) }
+        val glassTiltEnabled = com.prism.music.custom.GlassTiltReflection.shouldEnableTiltReflection(
+            toggleEnabled = glassTiltToggle,
+            glassEnabled = glassTiltGlassOn,
+            performanceMode = settings.performanceMode,
+            performancePaused = settings.performancePauses(com.prism.music.data.prefs.PerformancePart.GLASS),
+            reduceMotion = settings.reduceMotion,
+            hasSensor = hasTiltSensor,
+        )
         // The playing bars stand still while the song is paused (#302); read where they're drawn.
         val musicPlaying = c.player.isPlaying.collectAsState()
         val playingNow = remember(musicPlaying) { { musicPlaying.value } }
@@ -669,6 +681,7 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
             com.prism.music.ui.components.LocalPlayerCover provides playerCover,
             com.prism.music.ui.components.LocalMusicPlaying provides playingNow,
             com.prism.music.custom.LocalGlobalAppMoodState provides globalAppMoodState,
+            com.prism.music.custom.LocalGlassTiltState provides glassTiltState,
             LocalNavigator provides navigator,
             LocalHazeState provides haze,
             com.prism.music.ui.theme.LocalChromeStart provides railInset,
@@ -678,6 +691,11 @@ private fun PrismRoot(deepLink: MutableStateFlow<Uri?>) {
             // mini player under it (they're only drawn, not hidden, to keep the player's slide smooth).
             val covered = playerOpen && song != null
             com.prism.music.custom.GlobalAppMoodDriver(globalAppMoodState, covered, hiddenByPlayer)
+            com.prism.music.custom.GlassTiltSensorDriver(
+                state = glassTiltState,
+                enabled = glassTiltEnabled,
+                anchorResetKey = route to playerOpen,
+            )
             val underPlayer = if (covered) Modifier.semantics { hideFromAccessibility() } else Modifier
             // "Hide it on the player" (Reddit, 1.7.9.1): the status bar goes as the player opens and comes back as it closes.
             LaunchedEffect(covered, settings.hideStatusBarPlayer) {
