@@ -189,6 +189,7 @@ fun SongRow(
     extraActions: List<SheetItem> = emptyList(),
     /** The album's name after the artist when there's no [trailingInfo] (#310: Downloads can leave it out). */
     showAlbum: Boolean = true,
+    showArtist: Boolean = true,
     /** #488, #559: the row's place in its list, for "Rows in lists" (null: drawn plain whatever it says). */
     position: Int? = null,
     rightOverride: String? = null,
@@ -221,7 +222,7 @@ fun SongRow(
     val titleTransScale = com.prism.music.custom.CustomSettings.rememberTitleTranslationScale()
     SongRowLayout(
         song, modifier, index, playing, trailingInfo, starred,
-        liked = liked, downloaded = downloaded, videoSaved = videoSaved, showAlbum = showAlbum,
+        liked = liked, downloaded = downloaded, videoSaved = videoSaved, showAlbum = showAlbum, showArtist = showArtist,
         onLongClick = when {
             pick != null -> ({ selection!!.toggle(song) })
             pickable -> ({ haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); selection!!.start(song, selectScope) })
@@ -299,6 +300,7 @@ fun SongRowLayout(
     downloaded: Boolean = false,
     videoSaved: Boolean = false,
     showAlbum: Boolean = true,
+    showArtist: Boolean = true,
     onLongClick: (() -> Unit)? = null,
     onMore: () -> Unit = {},
     onClick: () -> Unit = {},
@@ -363,7 +365,60 @@ fun SongRowLayout(
                 color = titleColor,
             )
             val hasBadges = song.explicit || liked || videoSaved
-            if (hasRightOverride) {
+            if (!showArtist) {
+                // 아티스트 인기곡 내부 · 앨범 · 싱글/EP: 아티스트 홈 미리보기와 동일하게 아티스트명을 생략하고 번역 제목(좌) + 재생수(우) 구성
+                val leftInfo = trailingInfo?.takeIf { it.isNotBlank() }
+                if (hasTranslation || leftInfo != null || hasRightOverride || hasBadges) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 1.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val mark = Modifier.size(13.dp).padding(end = 3.dp)
+                        if (song.explicit) Icon(PrismIcons.Explicit, tr(R.string.explicit), mark, tint = scheme.ink3)
+                        if (liked) Icon(PrismIcons.HeartFilled, tr(R.string.liked), mark, tint = scheme.ink3)
+                        if (videoSaved) Icon(PrismIcons.Video, tr(R.string.video_saved), mark, tint = scheme.ink3)
+                        when {
+                            hasTranslation -> {
+                                Text(
+                                    translatedTitle!!,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = listTransSize,
+                                        lineHeight = listTransSize * 1.25f,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = scheme.onSurface.copy(alpha = 0.78f),
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            leftInfo != null -> {
+                                Text(
+                                    leftInfo,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            else -> Spacer(Modifier.weight(1f))
+                        }
+                        if (hasRightOverride) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                rightOverride!!,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.End,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant.copy(alpha = 0.85f),
+                                modifier = Modifier.widthIn(max = 124.dp),
+                            )
+                        }
+                    }
+                }
+            } else if (hasRightOverride) {
                 // 홈 빠른 선곡 · 아티스트 인기곡: 번역 제목이 있더라도 아티스트명과 재생수를 모두 온전히 표시
                 if (hasTranslation) {
                     Text(

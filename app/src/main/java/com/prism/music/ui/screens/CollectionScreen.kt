@@ -1042,6 +1042,9 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                         }
                     )
                 val showPlayCounts = type == CollectionType.ALBUM || (type == CollectionType.PLAYLIST && isArtistTopSongs)
+                val hideRowArtist = type == CollectionType.ALBUM || (type == CollectionType.PLAYLIST && isArtistTopSongs)
+                val playlistQuickPickStyle = !hideRowArtist
+                val effectiveShowAlbum = if (type == CollectionType.DOWNLOADS) showAlbums else false
                 if (groupByGenre && showGenres) {
                     // Each song's first row, for "Go to the playing song".
                     val firstRows = HashMap<String, Int>()
@@ -1060,7 +1063,15 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                                     com.prism.music.custom.CustomSongStats.rememberPlayCountText(s, knownPlays = page.trackPlays[s.id])
                                 } else null
                                 com.prism.music.ui.components.SwipeToQueue(s, Modifier.locatePulse(locate, s.id)) {
-                                    SongRow(s, dim(s), playing = playingRowId == s.id, trailingInfo = null, extraActions = removeAction(s) + skipAction(s), showAlbum = showAlbums, position = gi, rightOverride = rowPlays) {
+                                    SongRow(
+                                        s, dim(s), playing = playingRowId == s.id, trailingInfo = null,
+                                        extraActions = removeAction(s) + skipAction(s),
+                                        showAlbum = effectiveShowAlbum,
+                                        showArtist = !hideRowArtist,
+                                        position = gi,
+                                        rightOverride = rowPlays,
+                                        inlineTranslatedSubtitle = playlistQuickPickStyle,
+                                    ) {
                                         playFrom(songs, s, source.copy(title = "$title · $g"))
                                     }
                                 }
@@ -1085,11 +1096,13 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                                 // #314: a song playing from one of your own files says so ("MP3 · 320 kbps, from your file").
                                 trailingInfo = if (skippedCount > 0 && type != CollectionType.DOWNLOADS && com.prism.music.download.PlaylistDownloads.isSkipped(s.id, skipped, standIns)) tr(R.string.skipped_in_downloads)
                                 else if (type == CollectionType.DOWNLOADS && downloads[s.id]?.ownFile != null) tr(R.string.x_from_your_file, downloads[s.id]?.ownFile)
-                                else genreVersion.let { genres[s.id] }?.takeIf { sort == SortMode.GENRE || genreFilter == null && showGenres }?.let { g -> listOfNotNull(s.album?.title?.takeIf { showAlbums }, com.prism.music.data.meta.Genres.shown(g)).joinToString(" • ") },
+                                else genreVersion.let { genres[s.id] }?.takeIf { sort == SortMode.GENRE || genreFilter == null && showGenres }?.let { g -> listOfNotNull(s.album?.title?.takeIf { effectiveShowAlbum }, com.prism.music.data.meta.Genres.shown(g)).joinToString(" • ") },
                                 extraActions = removeAction(s) + skipAction(s) + transitionAction(i),
-                                showAlbum = showAlbums,
+                                showAlbum = effectiveShowAlbum,
+                                showArtist = !hideRowArtist,
                                 position = i,
                                 rightOverride = rowPlays,
+                                inlineTranslatedSubtitle = playlistQuickPickStyle,
                             ) { playFrom(visible, s, source) }
                         }
                         // 1.8.8: this song runs into the next by the listener's own transition.

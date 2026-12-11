@@ -819,7 +819,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
     val melodyVariant = com.prism.music.custom.CustomSettings.rememberMelodyVariant()
     val melodyClassicBuild42 = melodyVariant == com.prism.music.custom.CustomSettings.MELODY_VARIANT_BUILD42
     val vocalReactiveLyricsOn = com.prism.music.custom.CustomSettings.rememberVocalReactiveLyricsEnabled()
-    val moodOnLyrics = lyricsOpen && !queueOpen && !statsOpen
+    val moodOnPanel = (lyricsOpen || queueOpen) && !statsOpen
     val moodEffectEnabled = com.prism.music.custom.CustomSettings.rememberMoodEffectEnabled()
     val reactiveState = rememberReactiveVisualizer(
         style = vizStyle,
@@ -831,13 +831,13 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         bassSpectrumOffsetDp = bassSpectrumOffsetDp,
         melodyClassicBuild42 = melodyClassicBuild42,
     )
-    // 비주얼라이저가 꺼져 있거나 가사 화면이 열려 있을 때도 보컬 연동 가사 및 가사 확장 화면 분위기 이펙트를 끊김 없이 유지
+    // 비주얼라이저가 꺼져 있거나 가사·큐 화면이 열려 있을 때도 보컬 연동 가사 및 자동 분위기 이펙트를 끊김 없이 유지
     val mainHandlesAudio = reactiveState != null && reactiveVisible
     val auxVocalState = rememberReactiveVocalState(
         songId = song.id,
         isPlaying = isPlaying,
         active = !covered && !videoMode && !mainHandlesAudio,
-        enableVocal = vocalReactiveLyricsOn || (moodOnLyrics && moodEffectEnabled),
+        enableVocal = vocalReactiveLyricsOn || (moodOnPanel && moodEffectEnabled),
         reduceMotion = settings.reduceMotion,
     )
     val vocalEnergyReader: (() -> Float)? = remember(vocalReactiveLyricsOn, settings.reduceMotion, reactiveState, auxVocalState, mainHandlesAudio) {
@@ -995,16 +995,16 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                 coverCenterYFraction = if (wide) 0.42f else 0.35f,
             )
         }
-        // 곡 분위기·가사 키워드 자동 매칭 이펙트 (hazeSource 내부에 배치해 모든 리퀴드 글래스 버튼·가사 박스로 실시간 굴절·투과)
+        // 곡 분위기·가사 키워드 자동 매칭 이펙트 (hazeSource 내부에 배치해 플레이어·가사·큐의 모든 리퀴드 글래스 버튼으로 실시간 굴절·투과)
         val moodPanelHide by animateFloatAsState(
-            if (queueOpen || statsOpen) 1f else 0f,
+            if (statsOpen) 1f else 0f,
             tween(360, easing = FastOutSlowInEasing),
             label = "moodPanelHide",
         )
-        val moodLyricsScale by animateFloatAsState(
-            if (moodOnLyrics && !wide) 0.90f else 1f,
+        val moodPanelScale by animateFloatAsState(
+            if (moodOnPanel && !wide) 0.90f else 1f,
             tween(360, easing = FastOutSlowInEasing),
-            label = "moodLyricsScale",
+            label = "moodPanelScale",
         )
         val moodAlbumColors = remember(reactiveAlbumColors) {
             listOf(reactiveAlbumColors.c0, reactiveAlbumColors.c1, reactiveAlbumColors.c2)
@@ -1014,10 +1014,10 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                 song = song,
                 lyricsLines = lyricsState.lines,
                 isPlaying = isPlaying,
-                visible = !covered && (!collapsePastHalf || moodOnLyrics),
+                visible = !covered && (!collapsePastHalf || moodOnPanel),
                 inkLight = inkLight,
                 reduceMotion = settings.reduceMotion,
-                visibility = { if (wide) 1f else (1f - moodPanelHide).coerceIn(0f, 1f) * moodLyricsScale },
+                visibility = { if (wide) 1f else (1f - moodPanelHide).coerceIn(0f, 1f) * moodPanelScale },
                 lyricsLoading = lyricsState.loading,
                 accentColor = reactiveAccent,
                 albumColors = moodAlbumColors,
@@ -1025,7 +1025,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                 bassSpeedMultiplier = com.prism.music.custom.CustomSettings.bassStarSpeedMultiplier(bassStarSpeedLevel),
                 bassWeightProvider = {
                     val st = reactiveState
-                    if (st == null || canvasBehind || videoBehind || (moodOnLyrics && !wide)) 0f
+                    if (st == null || canvasBehind || videoBehind || (moodOnPanel && !wide)) 0f
                     else when (vizStyle) {
                         com.prism.music.data.prefs.VisualizerStyle.BASS -> st.smoothPresence()
                         com.prism.music.data.prefs.VisualizerStyle.AUTO ->

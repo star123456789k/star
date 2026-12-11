@@ -98,52 +98,11 @@ fun YouTubeCommentsSheet(
     var summaryError by remember(videoId) { mutableStateOf<String?>(null) }
     var summarizedCount by remember(videoId) { mutableIntStateOf(0) }
 
-    // 전체 댓글 번역 & 로컬 정렬 fallback 상태
-    var translateAllEnabled by remember(videoId) { mutableStateOf(false) }
-    var isTranslatingAll by remember(videoId) { mutableStateOf(false) }
-    var bulkTranslationVersion by remember(videoId) { mutableIntStateOf(0) }
+    // 로컬 정렬 fallback 상태
     var localSortByLikes by remember(videoId) { mutableStateOf(true) }
 
     val activeSortKey = sortOptions.firstOrNull { it.isSelected }?.title ?: "default"
     val summaryCacheKey = "v2_${videoId}_${activeSortKey}_$configKey"
-
-    // 전체 번역 ON 상태에서 현재/추가 로드된 외국어 댓글 일괄 번역
-    LaunchedEffect(videoId, sessionVersion, translateAllEnabled, comments.size) {
-        if (!translateAllEnabled || comments.isEmpty()) {
-            isTranslatingAll = false
-            return@LaunchedEffect
-        }
-        val toTranslate = comments.filter { c ->
-            c.text.isNotBlank() &&
-                !CustomTranslationManager.isKorean(c.text) &&
-                CustomTranslationManager.getCachedCommentTranslation(c.id) == null
-        }
-        if (toTranslate.isEmpty()) {
-            isTranslatingAll = false
-            return@LaunchedEffect
-        }
-        val ver = sessionVersion
-        isTranslatingAll = true
-        try {
-            toTranslate.chunked(4).forEach { chunk ->
-                if (sessionVersion != ver || !translateAllEnabled) return@LaunchedEffect
-                chunk.map { item ->
-                    async {
-                        runCatching {
-                            CustomTranslationManager.translateComment(context, http, item.id, item.text)
-                        }
-                    }
-                }.awaitAll()
-                if (sessionVersion == ver) {
-                    bulkTranslationVersion++
-                }
-            }
-        } finally {
-            if (sessionVersion == ver) {
-                isTranslatingAll = false
-            }
-        }
-    }
 
     suspend fun fetchNextPage(ver: Int) {
         val tok = nextToken ?: return
@@ -312,9 +271,6 @@ fun YouTubeCommentsSheet(
                 canSummarize = state is CommentsState.Success && comments.isNotEmpty(),
                 summaryExpanded = summaryExpanded,
                 isSummarizing = isSummarizing,
-                translateAllEnabled = translateAllEnabled,
-                isTranslatingAll = isTranslatingAll,
-                onToggleTranslateAll = { translateAllEnabled = !translateAllEnabled },
                 onToggleSummary = {
                     if (summaryExpanded) {
                         summaryExpanded = false
@@ -532,8 +488,6 @@ fun YouTubeCommentsSheet(
                         ) { _, comment ->
                             CommentRow(
                                 comment = comment,
-                                translateAllActive = translateAllEnabled,
-                                bulkTranslationVersion = bulkTranslationVersion,
                                 onTimestampClick = onTimestampClick,
                                 onToggleReplies = {
                                     val idx = comments.indexOfFirst { it.id == comment.id }
@@ -855,9 +809,6 @@ private fun CommentsHeader(
     canSummarize: Boolean,
     summaryExpanded: Boolean,
     isSummarizing: Boolean,
-    translateAllEnabled: Boolean,
-    isTranslatingAll: Boolean,
-    onToggleTranslateAll: () -> Unit,
     onToggleSummary: () -> Unit,
     onSelectSort: (CommentsSortOption) -> Unit,
     onClose: () -> Unit
@@ -897,44 +848,6 @@ private fun CommentsHeader(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (canSummarize) {
-                    // 전체 번역 토글 필
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(
-                                if (translateAllEnabled) MaterialTheme.colorScheme.secondary
-                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-                            )
-                            .clickable(onClick = onToggleTranslateAll)
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (isTranslatingAll) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(12.dp),
-                                strokeWidth = 1.5.dp,
-                                color = if (translateAllEnabled) MaterialTheme.colorScheme.onSecondary
-                                else MaterialTheme.colorScheme.primary
-                            )
-                        } else {
-                            Icon(
-                                imageVector = PrismIcons.Translate,
-                                contentDescription = "전체 번역",
-                                modifier = Modifier.size(14.dp),
-                                tint = if (translateAllEnabled) MaterialTheme.colorScheme.onSecondary
-                                else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Text(
-                            text = if (translateAllEnabled) "원문" else "전체 번역",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (translateAllEnabled) MaterialTheme.colorScheme.onSecondary
-                            else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
@@ -1062,8 +975,6 @@ private fun CommentsHeader(
 @Composable
 private fun CommentRow(
     comment: YouTubeComment,
-    translateAllActive: Boolean,
-    bulkTranslationVersion: Int,
     onTimestampClick: (Long, String) -> Unit,
     onToggleReplies: () -> Unit,
     onLoadMoreReplies: () -> Unit
@@ -1155,25 +1066,11 @@ private fun CommentRow(
             val context = LocalContext.current
             val http = LocalContainer.current.http
             val scope = rememberCoroutineScope()
-            var isTranslated by remember(comment.id) {
-                mutableStateOf(translateAllActive && CustomTranslationManager.getCachedCommentTranslation(comment.id) != null)
-            }
+            var isTranslated by remember(comment.id) { mutableStateOf(false) }
             var translatedText by remember(comment.id) {
                 mutableStateOf(CustomTranslationManager.getCachedCommentTranslation(comment.id))
             }
             var isTranslating by remember(comment.id) { mutableStateOf(false) }
-
-            LaunchedEffect(comment.id, translateAllActive, bulkTranslationVersion) {
-                val cached = CustomTranslationManager.getCachedCommentTranslation(comment.id)
-                if (cached != null) {
-                    translatedText = cached
-                }
-                if (translateAllActive) {
-                    if (cached != null) isTranslated = true
-                } else {
-                    isTranslated = false
-                }
-            }
 
             // 댓글 텍스트 (타임스탬프 2:30 등 자동 감지 및 클릭 시 즉시 이동)
             val displayedText = if (isTranslated && translatedText != null) translatedText!! else comment.text

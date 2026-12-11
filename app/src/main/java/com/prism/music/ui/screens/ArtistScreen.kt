@@ -340,9 +340,10 @@ private fun ArtistContent(opened: ArtistOpened, bottomPadding: Dp) {
     LaunchedEffect(sections.topSongs?.moreBrowseId) {
         com.prism.music.custom.CustomSongStats.markTopSongsPlaylist(sections.topSongs?.moreBrowseId)
     }
-    fun more(shelf: Shelf, isTopSongs: Boolean = false): (() -> Unit)? = shelf.moreBrowseId?.takeIf { !offline }?.let { id ->
+    fun more(shelf: Shelf, isTopSongs: Boolean = false, isDiscography: Boolean = false): (() -> Unit)? = shelf.moreBrowseId?.takeIf { !offline }?.let { id ->
         {
             if (isTopSongs) com.prism.music.custom.CustomSongStats.markTopSongsPlaylist(id)
+            if (isDiscography) ShelfPages.artistDiscographyIds += id
             if (id.startsWith("VL")) nav.go(Routes.playlist(id)) else nav.go(Routes.browse(id, shelf.moreParams, shelf.title))
         }
     }
@@ -427,8 +428,8 @@ private fun ArtistContent(opened: ArtistOpened, bottomPadding: Dp) {
                     AppleHeader(tr(R.string.livestreams), null)
                     CardRow(streams, 260.dp, aspect = 16f / 9f, open = open)
                 }
-                sections.albums?.let { s -> item("albums") { AppleHeader(tr(R.string.albums), more(s)); CardRow(s.items, 168.dp, open = open, dim = dimmed) } }
-                sections.singles?.let { s -> item("singles") { AppleHeader(tr(R.string.singles_eps), more(s)); CardRow(s.items, 140.dp, open = open, dim = dimmed) } }
+                sections.albums?.let { s -> item("albums") { AppleHeader(tr(R.string.albums), more(s, isDiscography = true)); CardRow(s.items, 168.dp, open = open, dim = dimmed) } }
+                sections.singles?.let { s -> item("singles") { AppleHeader(tr(R.string.singles_eps), more(s, isDiscography = true)); CardRow(s.items, 140.dp, open = open, dim = dimmed) } }
                 sections.videos?.let { s -> item("videos") { AppleHeader(tr(R.string.music_videos), more(s)); CardRow(s.items, 260.dp, aspect = 16f / 9f, open = open, dim = dimmed) } }
                 sections.live?.let { s -> item("live") { AppleHeader(tr(R.string.live), more(s)); CardRow(s.items, 260.dp, aspect = 16f / 9f, open = open, dim = dimmed) } }
                 sections.featured?.let { s -> item("featured") { AppleHeader(tr(R.string.appears_on), more(s)); CardRow(s.items, 150.dp, open = open, dim = dimmed) } }
@@ -436,7 +437,7 @@ private fun ArtistContent(opened: ArtistOpened, bottomPadding: Dp) {
                 // The other shelves leave out what wouldn't open (they're drawn by what Search and Browse share).
                 sections.others.forEachIndexed { place, shelf ->
                     val shown = if (!offline) shelf else shelf.copy(items = shelf.items.filter { it.id in reachable }, moreBrowseId = null)
-                    if (shown.items.isNotEmpty()) shelfItems(shown, place = place, preferPlayCount = true, open = open)
+                    if (shown.items.isNotEmpty()) shelfItems(shown, place = place, preferPlayCount = true, showArtist = false, open = open)
                 }
                 sections.similar?.let { s -> item("similar") { AppleHeader(tr(R.string.similar_artists), more(s)); CardRow(s.items, 128.dp, round = true, open = open, dim = dimmed) } }
                 bio?.let { b -> item("bio") { ArtistBioPanel(b) } }
@@ -822,7 +823,7 @@ private fun TopSongsGrid(
                                 } else {
                                     Spacer(Modifier.weight(1f))
                                 }
-                                val rightText = playCountText?.takeIf { it.isNotBlank() } ?: shown.artistText
+                                val rightText = playCountText.orEmpty()
                                 if (rightText.isNotBlank()) {
                                     if (!translatedTitle.isNullOrBlank()) Spacer(Modifier.width(8.dp))
                                     Text(
@@ -1073,6 +1074,7 @@ fun androidx.compose.foundation.lazy.LazyListScope.shelfItems(
     whole: Boolean = false,
     place: Int = 0,
     preferPlayCount: Boolean = false,
+    showArtist: Boolean = true,
     open: (BrowseItem) -> Unit,
 ) {
     val songItems = shelf.items.filterIsInstance<SongItem>()
@@ -1093,7 +1095,12 @@ fun androidx.compose.foundation.lazy.LazyListScope.shelfItems(
             val playCountText = if (preferPlayCount) {
                 com.prism.music.custom.CustomSongStats.rememberPlayCountText(item.song, knownPlays = item.plays)
             } else null
-            SongRow(item.song, rightOverride = playCountText) { c.player.playTapped(songs, i, QueueSource(QueueKind.OTHER, shelf.title)) }
+            SongRow(
+                item.song,
+                showAlbum = showArtist,
+                showArtist = showArtist,
+                rightOverride = playCountText,
+            ) { c.player.playTapped(songs, i, QueueSource(QueueKind.OTHER, shelf.title)) }
         }
     } else {
         item(key = "c:$place:" + shelf.title) {
@@ -1134,7 +1141,10 @@ fun BrowseScreen(id: String, params: String?, title: String, bottomPadding: Dp) 
                 when {
                     // An artist's "See all" albums or singles: big covers, two to a row, like YouTube Music's own grid.
                     shelf.grid && shelf.items.count { it is AlbumItem } * 2 > shelf.items.size ->
-                        releaseGrid(shelf, place, sort, { sort = it }) { nav.open(it, onSong) }
+                        releaseGrid(
+                            shelf, place, sort, { sort = it },
+                            hideArtist = id in ShelfPages.artistDiscographyIds,
+                        ) { nav.open(it, onSong) }
                     // Any other page of cards ("Mixed for you", a shelf's "See all" playlists): the same big covers
                     // down the page, rather than one sideways carousel.
                     shelf.items.none { it is SongItem } && (shelf.grid || s.value.size == 1) ->
@@ -1149,7 +1159,13 @@ fun BrowseScreen(id: String, params: String?, title: String, bottomPadding: Dp) 
                                 songItems.any { it.plays != null } ||
                                 s.value.size == 1
                             )
-                        shelfItems(shelf, whole = s.value.size == 1, place = place, preferPlayCount = preferPlays) { nav.open(it, onSong) }
+                        shelfItems(
+                            shelf,
+                            whole = s.value.size == 1,
+                            place = place,
+                            preferPlayCount = preferPlays,
+                            showArtist = !preferPlays,
+                        ) { nav.open(it, onSong) }
                     }
                 }
             }
@@ -1160,13 +1176,15 @@ fun BrowseScreen(id: String, params: String?, title: String, bottomPadding: Dp) 
 /** The shelves whose "See all" pages were opened this session, by page id: what [BrowseScreen] shows if the page fails. */
 object ShelfPages {
     val opened = java.util.concurrent.ConcurrentHashMap<String, Shelf>()
+    /** 아티스트 페이지의 앨범·싱글 및 EP 전체보기 browseId 집합 (아티스트명 표기 생략용). */
+    val artistDiscographyIds: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 }
 
 private enum class ReleaseSort(val label: String) { NEWEST(tr(R.string.newest)), OLDEST(tr(R.string.oldest)), TITLE("A–Z") }
 
 /** A discography as a vertical grid of large covers, with Newest / Oldest / A–Z. */
 private fun androidx.compose.foundation.lazy.LazyListScope.releaseGrid(
-    shelf: Shelf, place: Int, sort: ReleaseSort, onSort: (ReleaseSort) -> Unit, open: (BrowseItem) -> Unit,
+    shelf: Shelf, place: Int, sort: ReleaseSort, onSort: (ReleaseSort) -> Unit, hideArtist: Boolean = false, open: (BrowseItem) -> Unit,
 ) {
     val items = when (sort) {
         ReleaseSort.NEWEST -> Releases.newestFirst(shelf.items)
@@ -1175,7 +1193,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.releaseGrid(
     }
     // An artist's own discography leaves their name out; a grid of many artists' releases (YouTube's "New releases")
     // needs it, or every card just said "Album".
-    val showArtist = shelf.items.mapNotNull { releaseArtist(it) }.distinct().size > 1
+    val showArtist = !hideArtist && shelf.items.mapNotNull { releaseArtist(it) }.distinct().size > 1
     item(key = "sort:$place:" + shelf.title) {
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),

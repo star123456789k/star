@@ -9,7 +9,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.rememberScrollState
+import com.prism.music.custom.CustomLiquidGlass
+import com.prism.music.custom.CustomLiquidGlass.liquidGlassPress
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -272,16 +276,24 @@ fun InlineQueue(onRevealPlayer: () -> Unit, onHidePlayer: () -> Unit, modifier: 
             }
         }
         undo?.let { (title, putBack) ->
-            Row(
-                Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.12f))
-                    .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            CustomLiquidGlass.MediaGlassBox(
+                modifier = Modifier.padding(top = 10.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                active = false,
+                elevation = 6.dp,
+                glassTint = Color.Black.copy(alpha = 0.24f),
+                fallbackBg = Color.Black.copy(alpha = 0.34f),
+                fallbackBorder = Color.White.copy(alpha = 0.18f),
+                contentAlignment = Alignment.CenterStart,
             ) {
-                Text(tr(R.string.removed, title), style = MaterialTheme.typography.bodyMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text(
-                    tr(R.string.undo), style = MaterialTheme.typography.labelLarge, color = Color.White,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { putBack(); undo = null }.padding(horizontal = 12.dp, vertical = 8.dp),
-                )
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(tr(R.string.removed, title), style = MaterialTheme.typography.bodyMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    QueueChip(tr(R.string.undo), selected = true) { putBack(); undo = null }
+                }
             }
         }
         Spacer(Modifier.height(4.dp))
@@ -496,11 +508,38 @@ internal fun QueueHeader(
                 if (onClear != null) QueueChip(tr(R.string.clear), onClick = onClear)
             }
             // The lock: the order stays put while you scroll (#159).
-            Box(
-                Modifier.padding(start = 8.dp).size(34.dp).clip(CircleShape).background(if (locked) Color.White else Color.White.copy(alpha = 0.12f))
-                    .clickable(onClickLabel = if (locked) tr(R.string.unlock_the_order) else tr(R.string.lock_the_order), onClick = onLock),
-                contentAlignment = Alignment.Center,
-            ) { Icon(PrismIcons.Lock, if (locked) tr(R.string.order_locked) else tr(R.string.lock_the_order), tint = if (locked) Color.Black else Color.White, modifier = Modifier.size(17.dp)) }
+            val lockInteraction = remember { MutableInteractionSource() }
+            val lockPressed by lockInteraction.collectIsPressedAsState()
+            val lockHaptics = com.prism.music.ui.theme.rememberHaptics()
+            Box(Modifier.padding(start = 8.dp)) {
+                CustomLiquidGlass.MediaGlassBox(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .liquidGlassPress(lockInteraction, scaleDown = 0.92f)
+                        .clickable(
+                            interactionSource = lockInteraction,
+                            indication = null,
+                            onClickLabel = if (locked) tr(R.string.unlock_the_order) else tr(R.string.lock_the_order),
+                        ) {
+                            lockHaptics.click()
+                            onLock()
+                        },
+                    shape = CircleShape,
+                    active = locked,
+                    pressed = lockPressed,
+                    elevation = if (locked) 8.dp else 5.dp,
+                    glassTint = if (locked) Color.White.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.22f),
+                    fallbackBg = if (locked) Color.White.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.30f),
+                    fallbackBorder = Color.White.copy(alpha = if (locked) 0.48f else 0.18f),
+                ) {
+                    Icon(
+                        PrismIcons.Lock,
+                        if (locked) tr(R.string.order_locked) else tr(R.string.lock_the_order),
+                        tint = if (locked) Color.White else Color.White.copy(alpha = 0.88f),
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+            }
         },
         modifier = modifier,
     ) { measurables, constraints ->
@@ -542,11 +581,30 @@ internal const val QUEUE_DJ_WHY = "queue/dj-why"
 @Composable
 private fun QueueWhy(text: String) {
     var open by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     Box {
-        Icon(
-            PrismIcons.Info, tr(R.string.mix_why_last_blend), tint = Color.White.copy(alpha = if (open) 1f else 0.7f),
-            modifier = Modifier.testTag(QUEUE_DJ_WHY).size(30.dp).clip(CircleShape).clickable { open = !open }.padding(6.dp),
-        )
+        CustomLiquidGlass.MediaGlassBox(
+            modifier = Modifier
+                .testTag(QUEUE_DJ_WHY)
+                .size(32.dp)
+                .liquidGlassPress(interaction, scaleDown = 0.92f)
+                .clickable(interaction, indication = null) { open = !open },
+            shape = CircleShape,
+            active = open,
+            pressed = pressed,
+            elevation = 4.dp,
+            glassTint = if (open) Color.White.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.22f),
+            fallbackBg = if (open) Color.White.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.30f),
+            fallbackBorder = Color.White.copy(alpha = if (open) 0.42f else 0.18f),
+        ) {
+            Icon(
+                PrismIcons.Info,
+                tr(R.string.mix_why_last_blend),
+                tint = Color.White.copy(alpha = if (open) 1f else 0.82f),
+                modifier = Modifier.size(17.dp),
+            )
+        }
         androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).width(240.dp))
         }
@@ -556,13 +614,38 @@ private fun QueueWhy(text: String) {
 /** A small action at the top of the queue ("Save", "Clear"; [selected] for a switch like "DJ"). */
 @Composable
 private fun QueueChip(label: String, selected: Boolean = false, onClick: () -> Unit) {
-    Text(
-        label, style = MaterialTheme.typography.labelLarge, color = if (selected) Color.Black else Color.White,
-        // Never on two lines (#427): in a row too narrow for it, it ends in "…".
-        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (selected) Color.White else Color.White.copy(alpha = 0.12f))
-            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp),
-    )
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val haptics = com.prism.music.ui.theme.rememberHaptics()
+    CustomLiquidGlass.MediaGlassBox(
+        modifier = Modifier
+            .height(34.dp)
+            .liquidGlassPress(interaction, scaleDown = 0.94f)
+            .clickable(interaction, indication = null) {
+                haptics.click()
+                onClick()
+            },
+        shape = CircleShape,
+        active = selected,
+        pressed = pressed,
+        elevation = if (selected) 8.dp else 5.dp,
+        glassTint = if (selected) Color.White.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.22f),
+        fallbackBg = if (selected) Color.White.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.30f),
+        fallbackBorder = Color.White.copy(alpha = if (selected) 0.48f else 0.18f),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
+            ),
+            color = if (selected) Color.White else Color.White.copy(alpha = 0.92f),
+            // Never on two lines (#427): in a row too narrow for it, it ends in "…".
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 14.dp),
+        )
+    }
 }
 
 @Composable
@@ -573,22 +656,43 @@ private fun QueueModeToggleChip(
     onClick: () -> Unit,
     tag: String,
 ) {
-    val bg = if (active) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.09f)
-    val stroke = if (active) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.16f)
-    val tint = if (active) Color.White else Color.White.copy(alpha = 0.72f)
-    Row(
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val haptics = com.prism.music.ui.theme.rememberHaptics()
+    val tint = if (active) Color.White else Color.White.copy(alpha = 0.84f)
+    CustomLiquidGlass.MediaGlassBox(
         modifier = Modifier
             .testTag(tag)
-            .clip(CircleShape)
-            .background(bg)
-            .border(0.85.dp, stroke, CircleShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(5.dp),
+            .height(34.dp)
+            .liquidGlassPress(interaction, scaleDown = 0.94f)
+            .clickable(interaction, indication = null) {
+                haptics.click()
+                onClick()
+            },
+        shape = CircleShape,
+        active = active,
+        pressed = pressed,
+        elevation = if (active) 7.dp else 4.dp,
+        glassTint = if (active) Color.White.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.22f),
+        fallbackBg = if (active) Color.White.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.30f),
+        fallbackBorder = Color.White.copy(alpha = if (active) 0.46f else 0.18f),
     ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(14.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = tint, maxLines = 1, softWrap = false)
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(14.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
+                ),
+                color = tint,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 
@@ -748,11 +852,38 @@ internal fun QueueRow(
         } else {
             Spacer(Modifier.width(8.dp))
         }
-        if (onMore != null && pick == null) Box(Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onMore), contentAlignment = Alignment.Center) {
-            Icon(PrismIcons.More, tr(R.string.more_for, song.title), tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(18.dp))
+        if (onMore != null && pick == null) {
+            val moreInteraction = remember { MutableInteractionSource() }
+            val morePressed by moreInteraction.collectIsPressedAsState()
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .liquidGlassPress(moreInteraction, scaleDown = 0.88f)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = if (morePressed) 0.20f else 0.06f))
+                    .border(0.7.dp, Color.White.copy(alpha = if (morePressed) 0.42f else 0.12f), CircleShape)
+                    .clickable(moreInteraction, indication = null, onClick = onMore),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(PrismIcons.More, tr(R.string.more_for, song.title), tint = Color.White.copy(alpha = if (morePressed) 1f else 0.72f), modifier = Modifier.size(18.dp))
+            }
         }
-        if (onRemove != null && removeButton) Box(Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onRemove), contentAlignment = Alignment.Center) {
-            Icon(PrismIcons.Close, tr(R.string.remove), tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(18.dp))
+        if (onRemove != null && removeButton) {
+            Spacer(Modifier.width(4.dp))
+            val removeInteraction = remember { MutableInteractionSource() }
+            val removePressed by removeInteraction.collectIsPressedAsState()
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .liquidGlassPress(removeInteraction, scaleDown = 0.88f)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = if (removePressed) 0.20f else 0.06f))
+                    .border(0.7.dp, Color.White.copy(alpha = if (removePressed) 0.42f else 0.12f), CircleShape)
+                    .clickable(removeInteraction, indication = null, onClick = onRemove),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(PrismIcons.Close, tr(R.string.remove), tint = Color.White.copy(alpha = if (removePressed) 1f else 0.72f), modifier = Modifier.size(18.dp))
+            }
         }
     }
 }
