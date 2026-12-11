@@ -7,7 +7,13 @@ import com.prism.music.ui.theme.PrismIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import com.prism.music.custom.LiquidCapsuleMotion
+import com.prism.music.custom.liquidCapsuleContainer
+import com.prism.music.custom.liquidCapsuleSlot
+import com.prism.music.custom.liquidSlidingCapsule
+import com.prism.music.custom.rememberLiquidCapsuleState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -480,46 +486,92 @@ private fun PlayerOptionsTabBar(
     val scheme = MaterialTheme.colorScheme
     val dark = com.prism.music.ui.theme.LocalIsDark.current
     val accent = com.prism.music.custom.CustomLiquidGlass.harmonizeAccentForGlass(scheme.primary, dark)
+    val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+    val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
+    val crystal = com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
+    val reduceMotion = com.prism.music.ui.theme.LocalAppSettings.current.reduceMotion
     val haptics = com.prism.music.ui.theme.rememberHaptics()
     val containerShape = CircleShape
-    Row(
+    val tabs = remember { listOf(0 to "현재 곡", 1 to "화면 · 효과") }
+    val capsuleState = rememberLiquidCapsuleState(
+        selectedIndex = selectedTab.coerceIn(0, tabs.lastIndex),
+        slotCount = tabs.size,
+        reduceMotion = reduceMotion,
+    )
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .clip(containerShape)
             .background(com.prism.music.custom.CustomLiquidGlass.recessedGlassFill(dark, scheme.surfaceContainerHigh, alpha = if (dark) 0.44f else 0.72f))
             .then(with(com.prism.music.custom.CustomLiquidGlass) { Modifier.specularGlassBorder(containerShape, dark = dark, width = 0.9.dp) })
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(3.dp)
+            .liquidCapsuleContainer(capsuleState),
     ) {
-        listOf(0 to "현재 곡", 1 to "화면 · 효과").forEach { (idx, label) ->
-            val selected = selectedTab == idx
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(containerShape)
-                    .background(if (selected) accent.copy(alpha = 0.22f) else Color.Transparent)
-                    .then(
-                        if (selected) with(com.prism.music.custom.CustomLiquidGlass) {
-                            Modifier.specularGlassBorder(containerShape, dark = dark, width = 1.dp, accentTint = accent)
-                        } else Modifier,
-                    )
-                    .clickable {
-                        if (!selected) {
-                            haptics.tick()
-                            onSelectTab(idx)
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .liquidSlidingCapsule(
+                    state = capsuleState,
+                    reduceMotion = reduceMotion,
+                )
+                .clip(containerShape)
+                .background(accent.copy(alpha = 0.22f))
+                .let { m ->
+                    if (extended) {
+                        with(com.prism.music.custom.CustomLiquidGlass) {
+                            m.liquidGlassChrome(
+                                shape = containerShape,
+                                dark = dark,
+                                active = true,
+                                accentTint = accent,
+                                intensity = glassScale * 0.85f,
+                                crystal = crystal,
+                                borderWidth = 1.dp,
+                            )
+                        }
+                    } else {
+                        with(com.prism.music.custom.CustomLiquidGlass) {
+                            m.specularGlassBorder(containerShape, dark = dark, width = 1.dp, accentTint = accent)
                         }
                     }
-                    .padding(vertical = 9.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) scheme.onSurface else scheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
+                },
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            tabs.forEachIndexed { idx, (tabId, label) ->
+                val selected = selectedTab == tabId
+                val tabInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .liquidCapsuleSlot(capsuleState, idx)
+                        .let { m ->
+                            if (extended) with(com.prism.music.custom.CustomLiquidGlass) {
+                                m.liquidGlassPress(tabInteraction, scaleDown = LiquidCapsuleMotion.BUTTON_PRESS_SCALE)
+                            } else m
+                        }
+                        .clip(containerShape)
+                        .clickable(interactionSource = tabInteraction, indication = null) {
+                            if (!selected) {
+                                haptics.tick()
+                                onSelectTab(tabId)
+                            }
+                        }
+                        .padding(vertical = 9.dp)
+                        .testTag("player_options_tab_$tabId"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) scheme.onSurface else scheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

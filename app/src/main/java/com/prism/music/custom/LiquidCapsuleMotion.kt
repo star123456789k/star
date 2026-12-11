@@ -1,0 +1,247 @@
+package com.prism.music.custom
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/**
+ * Shared physics engine for Prism's sliding liquid-glass capsule indicators.
+ *
+ * Scope:
+ * - Bottom floating / minimal navigation bar active glass capsule.
+ * - Segmented tab / switcher controls sharing a single sliding indicator.
+ * - Standalone / single pill buttons must NOT use horizontal stretch; use
+ *   [BUTTON_PRESS_SCALE] (`0.95f`) press spring only.
+ *
+ * Performance:
+ * - Animated X position, width, and droplet stretch are read exclusively inside
+ *   `layout { ... }`, `offset { ... }`, and `graphicsLayer { ... }` lambdas so
+ *   surrounding composables incur zero recompositions per animation frame.
+ */
+object LiquidCapsuleMotion {
+    const val MAX_STRETCH_X: Float = 1.08f
+    const val MIN_SQUASH_Y: Float = 0.95f
+    const val BUTTON_PRESS_SCALE: Float = 0.95f
+
+    private const val REST_EPSILON_PX: Float = 0.5f
+
+    fun capsuleSpringSpec(): SpringSpec<Float> = spring(
+        dampingRatio = Spring.DampingRatioLowBouncy,
+        stiffness = Spring.StiffnessMediumLow
+    )
+
+    /**
+     * Computes horizontal liquid stretch (`scaleX` in `1.0f..1.08f`) and subtle
+     * vertical squash (`scaleY` in `0.95f..1.0f`) from the remaining travel gap
+     * between [currentX] and [targetX]. Restores cleanly to `(1f, 1f)` at rest
+     * or when [reduceMotion] is enabled.
+     */
+    fun computeDropletScale(
+        currentX: Float,
+        targetX: Float,
+        capsuleWidthPx: Float,
+        reduceMotion: Boolean = false
+    ): Pair<Float, Float> {
+        if (reduceMotion || capsuleWidthPx <= 1f) return 1f to 1f
+        val distance = abs(targetX - currentX)
+        if (distance <= REST_EPSILON_PX) return 1f to 1f
+
+        val normalized = (distance / capsuleWidthPx).coerceIn(0f, 1f)
+        val factor = sin(normalized * (PI / 2.0)).toFloat().coerceIn(0f, 1f)
+        val scaleX = (1f + (MAX_STRETCH_X - 1f) * factor).coerceIn(1f, MAX_STRETCH_X)
+        val scaleY = (1f - (1f - MIN_SQUASH_Y) * factor).coerceIn(MIN_SQUASH_Y, 1f)
+        return scaleX to scaleY
+    }
+}
+
+internal data class TabSlotBounds(
+    val xPx: Float,
+    val widthPx: Float
+)
+
+@Stable
+class LiquidCapsuleState {
+    private val slotBounds = HashMap<Int, TabSlotBounds>()
+    private val slotCoords = HashMap<Int, LayoutCoordinates>()
+    private var containerCoords: LayoutCoordinates? = null
+
+    internal val offsetX: Animatable<Float, AnimationVector1D> = Animatable(0f)
+    internal val widthPx: Animatable<Float, AnimationVector1D> = Animatable(0f)
+
+    // Read ONLY inside graphicsLayer { ... } (never in composition).
+    internal var targetX: Float by mutableFloatStateOf(0f)
+    internal var hasPlaced: Boolean by mutableStateOf(false)
+
+    // Incremented only when measured slot geometry actually changes (> 0.5px).
+    internal var measuredVersion: Int by mutableIntStateOf(0)
+    internal var lastAnimatedIndex: Int = -1
+
+    internal fun reportContainer(coords: LayoutCoordinates) {
+        if (!coords.isAttached) return
+        containerCoords = coords
+        var changed = false
+        for ((index, childCoords) in slotCoords) {
+            if (childCoords.isAttached && updateBounds(index, childCoords)) {
+                changed = true
+            }
+        }
+        if (changed) measuredVersion++
+    }
+
+    internal fun reportSlot(index: Int, coords: LayoutCoordinates) {
+        if (!coords.isAttached) return
+        slotCoords[index] = coords
+        if (updateBounds(index, coords)) {
+            measuredVersion++
+        }
+    }
+
+    internal fun boundsFor(index: Int): TabSlotBounds? = slotBounds[index]
+
+    private fun updateBounds(index: Int, coords: LayoutCoordinates): Boolean {
+        val parent = containerCoords
+        val x = if (parent != null && parent.isAttached) {
+            runCatching { parent.localPositionOf(coords, Offset.Zero).x }
+                .getOrElse { coords.positionInParent().x }
+        } else {
+            coords.positionInParent().x
+        }
+        val w = coords.size.width.toFloat()
+        if (w <= 0f) return false
+
+        val prev = slotBounds[index]
+        if (prev != null && abs(prev.xPx - x) <= 0.5f && abs(prev.widthPx - w) <= 0.5f) {
+            return false
+        }
+        slotBounds[index] = TabSlotBounds(xPx = x, widthPx = w)
+        return true
+    }
+}
+
+@Composable
+fun rememberLiquidCapsuleState(
+    selectedIndex: Int,
+    slotCount: Int,
+    reduceMotion: Boolean
+): LiquidCapsuleState {
+    val state = remember(slotCount) { LiquidCapsuleState() }
+    val spec = remember { LiquidCapsuleMotion.capsuleSpringSpec() }
+
+    LaunchedEffect(selectedIndex, state.measuredVersion, reduceMotion) {
+        if (selectedIndex !in 0 until slotCount) return@LaunchedEffect
+        val target = state.boundsFor(selectedIndex) ?: return@LaunchedEffect
+
+        val isInitialPlacement = !state.hasPlaced || state.lastAnimatedIndex < 0
+        val selectionChanged = selectedIndex != state.lastAnimatedIndex
+        val shouldSnap = reduceMotion ||
+            isInitialPlacement ||
+            (!selectionChanged && !state.offsetX.isRunning && !state.widthPx.isRunning)
+
+        state.lastAnimatedIndex = selectedIndex
+
+        if (shouldSnap) {
+            state.targetX = target.xPx
+            state.offsetX.snapTo(target.xPx)
+            state.widthPx.snapTo(target.widthPx)
+            state.hasPlaced = true
+        } else {
+            state.targetX = target.xPx
+            state.hasPlaced = true
+            launch { state.offsetX.animateTo(target.xPx, spec) }
+            launch { state.widthPx.animateTo(target.widthPx, spec) }
+        }
+    }
+
+    return state
+}
+
+/** Marks the shared coordinate container holding both the sliding capsule and tab slots. */
+fun Modifier.liquidCapsuleContainer(state: LiquidCapsuleState): Modifier =
+    this.onGloballyPositioned { coords ->
+        state.reportContainer(coords)
+    }
+
+/** Registers a tab / segment item's real X position and width with [state]. */
+fun Modifier.liquidCapsuleSlot(state: LiquidCapsuleState, index: Int): Modifier =
+    this.onGloballyPositioned { coords ->
+        state.reportSlot(index, coords)
+    }
+
+/**
+ * Positions, sizes, and applies liquid-droplet stretch to the shared sliding glass
+ * capsule strictly inside layout, placement, and draw phases (zero recompositions).
+ */
+fun Modifier.liquidSlidingCapsule(
+    state: LiquidCapsuleState,
+    reduceMotion: Boolean,
+    alphaProvider: () -> Float = { 1f }
+): Modifier = this
+    .offset {
+        IntOffset(state.offsetX.value.roundToInt(), 0)
+    }
+    .layout { measurable, constraints ->
+        val animatedWidth = if (state.hasPlaced) {
+            state.widthPx.value.roundToInt().coerceIn(0, constraints.maxWidth)
+        } else {
+            0
+        }
+        val height = if (constraints.hasBoundedHeight) {
+            constraints.maxHeight
+        } else {
+            constraints.minHeight
+        }
+        val placeable = measurable.measure(
+            Constraints.fixed(
+                width = animatedWidth,
+                height = height.coerceAtLeast(0)
+            )
+        )
+        layout(placeable.width, placeable.height) {
+            placeable.place(0, 0)
+        }
+    }
+    .graphicsLayer {
+        val visibleAlpha = if (state.hasPlaced) alphaProvider().coerceIn(0f, 1f) else 0f
+        alpha = visibleAlpha
+        if (visibleAlpha > 0.001f) {
+            val (sx, sy) = LiquidCapsuleMotion.computeDropletScale(
+                currentX = state.offsetX.value,
+                targetX = state.targetX,
+                capsuleWidthPx = state.widthPx.value,
+                reduceMotion = reduceMotion
+            )
+            scaleX = sx
+            scaleY = sy
+            transformOrigin = TransformOrigin.Center
+        } else {
+            scaleX = 1f
+            scaleY = 1f
+        }
+    }

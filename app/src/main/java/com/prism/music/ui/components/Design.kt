@@ -39,6 +39,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import com.prism.music.custom.CustomLiquidGlass
 import com.prism.music.custom.CustomLiquidGlass.extendedGlassRim
+import com.prism.music.custom.LiquidCapsuleMotion
+import com.prism.music.custom.liquidCapsuleContainer
+import com.prism.music.custom.liquidCapsuleSlot
+import com.prism.music.custom.liquidSlidingCapsule
+import com.prism.music.custom.rememberLiquidCapsuleState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -258,7 +263,7 @@ fun PrismChip(
     val scale = CustomLiquidGlass.intensityScale()
     val chipInteraction = remember { MutableInteractionSource() }
     val pressed by chipInteraction.collectIsPressedAsState()
-    val chipMod = if (extended) with(CustomLiquidGlass) { modifier.liquidGlassPress(chipInteraction, scaleDown = 0.955f) } else modifier
+    val chipMod = if (extended) with(CustomLiquidGlass) { modifier.liquidGlassPress(chipInteraction, scaleDown = LiquidCapsuleMotion.BUTTON_PRESS_SCALE) } else modifier
     Row(
         chipMod.height(36.dp).clip(CircleShape).background(bg)
             .then(
@@ -309,6 +314,7 @@ fun <T> ChipRow(
 /** Two to four options side by side in one glass capsule; the picked one is lifted out and ringed in split light. */
 @Composable
 fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, modifier: Modifier = Modifier, onSelect: (T) -> Unit) {
+    if (options.isEmpty()) return
     val scheme = MaterialTheme.colorScheme
     val lifted = glassFill(3f)
     val extended = CustomLiquidGlass.isEnabled()
@@ -316,34 +322,36 @@ fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, modifier:
     val crystal = CustomLiquidGlass.isCrystalTone()
     val dark = LocalIsDark.current
     val reduceMotion = com.prism.music.ui.theme.LocalAppSettings.current.reduceMotion
-    if (extended && options.isNotEmpty()) {
-        val selectedIdx = options.indexOf(selected).coerceAtLeast(0)
-        val capsuleOffset by animateFloatAsState(
-            targetValue = selectedIdx.toFloat(),
-            animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.72f, stiffness = 420f),
-            label = "segLens",
-        )
-        val segTravel = kotlin.math.abs(capsuleOffset - selectedIdx).coerceIn(0f, 1f)
-        BoxWithConstraints(
-            modifier.fillMaxWidth().height(44.dp).clip(CircleShape).background(glassFill(1.2f))
-                .extendedGlassRim(CircleShape, dark = dark)
-                .padding(3.dp),
-        ) {
-            val slotW = maxWidth / options.size
-            Box(
-                Modifier
-                    .offset(x = slotW * capsuleOffset)
-                    .width(slotW)
-                    .fillMaxHeight()
-                    .graphicsLayer {
-                        if (!reduceMotion && segTravel > 0.01f) {
-                            scaleX = 1f + segTravel * 0.09f
-                            scaleY = 1f - segTravel * 0.04f
-                        }
-                    }
-                    .clip(CircleShape)
-                    .background(lifted)
-                    .let { m ->
+    val selectedIdx = options.indexOf(selected).coerceAtLeast(0)
+    val capsuleState = rememberLiquidCapsuleState(
+        selectedIndex = selectedIdx,
+        slotCount = options.size,
+        reduceMotion = reduceMotion,
+    )
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(CircleShape)
+            .background(glassFill(1.2f))
+            .then(
+                if (extended) Modifier.extendedGlassRim(CircleShape, dark = dark)
+                else Modifier.border(1.dp, glassEdge(), CircleShape),
+            )
+            .padding(3.dp)
+            .liquidCapsuleContainer(capsuleState),
+    ) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .liquidSlidingCapsule(
+                    state = capsuleState,
+                    reduceMotion = reduceMotion,
+                )
+                .clip(CircleShape)
+                .background(lifted)
+                .let { m ->
+                    if (extended) {
                         with(CustomLiquidGlass) {
                             m.liquidGlassChrome(
                                 shape = CircleShape,
@@ -354,51 +362,34 @@ fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, modifier:
                                 borderWidth = 0.9.dp,
                             )
                         }
-                    }
-                    .spectrumRing(CircleShape, 1.2.dp),
-            )
-            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                options.forEach { o ->
-                    val on = o == selected
-                    val fg by animateColorAsState(if (on) scheme.onSurface else scheme.onSurfaceVariant, tween(180), label = "segInk")
-                    val segInteraction = remember { MutableInteractionSource() }
-                    Box(
-                        with(CustomLiquidGlass) { Modifier.weight(1f).fillMaxHeight().liquidGlassPress(segInteraction, scaleDown = 0.96f) }
-                            .clip(CircleShape)
-                            .semantics { this.selected = on }
-                            .clickable(interactionSource = segInteraction, indication = null) { onSelect(o) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            label(o), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = fg, modifier = Modifier.padding(horizontal = 6.dp),
-                        )
-                    }
+                    } else m
                 }
-            }
-        }
-        return
-    }
-    Row(
-        modifier.fillMaxWidth().height(44.dp).clip(CircleShape).background(glassFill(1.2f))
-            .then(if (extended) Modifier.extendedGlassRim(CircleShape) else Modifier.border(1.dp, glassEdge(), CircleShape))
-            .padding(3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        options.forEach { o ->
-            val on = o == selected
-            val bg by animateColorAsState(if (on) lifted else Color.Transparent, tween(180), label = "seg")
-            val fg by animateColorAsState(if (on) scheme.onSurface else scheme.onSurfaceVariant, tween(180), label = "segInk")
-            Box(
-                Modifier.weight(1f).fillMaxHeight().clip(CircleShape).background(bg)
-                    .then(if (on) Modifier.spectrumRing(CircleShape, 1.2.dp) else Modifier)
-                    .semantics { this.selected = on }.clickable { onSelect(o) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label(o), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = fg, modifier = Modifier.padding(horizontal = 6.dp),
-                )
+                .spectrumRing(CircleShape, 1.2.dp),
+        )
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            options.forEachIndexed { idx, o ->
+                val on = o == selected
+                val fg by animateColorAsState(if (on) scheme.onSurface else scheme.onSurfaceVariant, tween(180), label = "segInk")
+                val segInteraction = remember { MutableInteractionSource() }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .liquidCapsuleSlot(capsuleState, idx)
+                        .let { m ->
+                            if (extended) with(CustomLiquidGlass) { m.liquidGlassPress(segInteraction, scaleDown = LiquidCapsuleMotion.BUTTON_PRESS_SCALE) }
+                            else m
+                        }
+                        .clip(CircleShape)
+                        .semantics { this.selected = on }
+                        .clickable(interactionSource = segInteraction, indication = null) { onSelect(o) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label(o), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = fg, modifier = Modifier.padding(horizontal = 6.dp),
+                    )
+                }
             }
         }
     }

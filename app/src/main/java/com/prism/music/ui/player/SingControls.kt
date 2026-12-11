@@ -205,12 +205,15 @@ private fun LyricsDisplayMenuButton(
     val haptics = rememberHaptics()
     var menuOpen by remember { mutableStateOf(false) }
     val isAccentMode = mode == com.prism.music.custom.LyricsDisplayMode.PRONUNCIATION_AND_TRANSLATION
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Box {
         com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
-            modifier = Modifier
+            modifier = with(com.prism.music.custom.CustomLiquidGlass) {
+                Modifier.liquidGlassPress(interaction, scaleDown = com.prism.music.custom.LiquidCapsuleMotion.BUTTON_PRESS_SCALE)
+            }
                 .height(SING_BUTTON)
                 .clip(shape)
-                .clickable(onClickLabel = "가사 표시 모드 선택") {
+                .clickable(interactionSource = interaction, indication = null, onClickLabel = "가사 표시 모드 선택") {
                     haptics.tick()
                     menuOpen = true
                 }
@@ -348,12 +351,15 @@ private fun LyricsTranslateMenuButton(
     val shape = LocalUi.current.button
     val haptics = rememberHaptics()
     var menuOpen by remember { mutableStateOf(false) }
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Box {
         com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
-            modifier = Modifier
+            modifier = with(com.prism.music.custom.CustomLiquidGlass) {
+                Modifier.liquidGlassPress(interaction, enabled = !refining, scaleDown = com.prism.music.custom.LiquidCapsuleMotion.BUTTON_PRESS_SCALE)
+            }
                 .height(SING_BUTTON)
                 .clip(shape)
-                .clickable(enabled = !refining, onClickLabel = "AI 가사 번역 옵션") {
+                .clickable(interactionSource = interaction, indication = null, enabled = !refining, onClickLabel = "AI 가사 번역 옵션") {
                     haptics.tick()
                     menuOpen = true
                 }
@@ -490,11 +496,14 @@ private fun LyricsTranslateMenuButton(
 private fun LyricsAnalyzeButton(onClick: () -> Unit) {
     val shape = LocalUi.current.button
     val haptics = rememberHaptics()
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
-        modifier = Modifier
+        modifier = with(com.prism.music.custom.CustomLiquidGlass) {
+            Modifier.liquidGlassPress(interaction, scaleDown = com.prism.music.custom.LiquidCapsuleMotion.BUTTON_PRESS_SCALE)
+        }
             .height(SING_BUTTON)
             .clip(shape)
-            .clickable(onClickLabel = "AI 가사 해석") { haptics.tick(); onClick() }
+            .clickable(interactionSource = interaction, indication = null, onClickLabel = "AI 가사 해석") { haptics.tick(); onClick() }
             .testTag("lyrics_ai_analyze_button"),
         shape = shape,
         elevation = 6.dp,
@@ -531,11 +540,14 @@ fun LyricsSourceButton(state: LyricsState, onClick: () -> Unit, modifier: Modifi
     val shape = LocalUi.current.button
     val haptics = rememberHaptics()
     val lyrics = state.lyrics
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
-        modifier = modifier
+        modifier = with(com.prism.music.custom.CustomLiquidGlass) {
+            modifier.liquidGlassPress(interaction, scaleDown = com.prism.music.custom.LiquidCapsuleMotion.BUTTON_PRESS_SCALE)
+        }
             .height(SING_BUTTON)
             .clip(shape)
-            .clickable(onClickLabel = tr(R.string.change_lyrics_source)) { haptics.tick(); onClick() }
+            .clickable(interactionSource = interaction, indication = null, onClickLabel = tr(R.string.change_lyrics_source)) { haptics.tick(); onClick() }
             .testTag("lyricsSourceButton"),
         shape = shape,
         elevation = 6.dp,

@@ -917,12 +917,12 @@ object CustomLiquidGlass {
     fun Modifier.liquidGlassPress(
         interactionSource: MutableInteractionSource,
         enabled: Boolean = true,
-        scaleDown: Float = 0.96f,
+        scaleDown: Float = LiquidCapsuleMotion.BUTTON_PRESS_SCALE,
     ): Modifier {
         val reduceMotion = LocalAppSettings.current.reduceMotion
         if (!enabled || reduceMotion || !isEnabled()) return this
         val pressed by interactionSource.collectIsPressedAsState()
-        val scale by animateFloatAsState(
+        val scaleState = animateFloatAsState(
             targetValue = if (pressed) scaleDown else 1f,
             animationSpec = spring(
                 dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -931,8 +931,9 @@ object CustomLiquidGlass {
             label = "liquidGlassPress",
         )
         return this.graphicsLayer {
-            scaleX = scale
-            scaleY = scale
+            val s = scaleState.value
+            scaleX = s
+            scaleY = s
         }
     }
 

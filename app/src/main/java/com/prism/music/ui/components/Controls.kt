@@ -98,7 +98,7 @@ fun PrismButton(
     val pressed by interactionSource.collectIsPressedAsState()
     val dark = LocalIsDark.current
     val btnMod = if (glassOn) {
-        with(CustomLiquidGlass) { modifier.liquidGlassPress(interactionSource, enabled = enabled, scaleDown = 0.96f) }
+        with(CustomLiquidGlass) { modifier.liquidGlassPress(interactionSource, enabled = enabled, scaleDown = com.prism.music.custom.LiquidCapsuleMotion.BUTTON_PRESS_SCALE) }
     } else {
         modifier
     }
@@ -139,7 +139,7 @@ fun PrismOutlinedButton(
     val pressed by interactionSource.collectIsPressedAsState()
     val dark = LocalIsDark.current
     val btnMod = if (glassOn) {
-        with(CustomLiquidGlass) { modifier.liquidGlassPress(interactionSource, enabled = enabled, scaleDown = 0.96f) }
+        with(CustomLiquidGlass) { modifier.liquidGlassPress(interactionSource, enabled = enabled, scaleDown = com.prism.music.custom.LiquidCapsuleMotion.BUTTON_PRESS_SCALE) }
     } else {
         modifier
     }
@@ -180,7 +180,7 @@ fun PrismFilledTonalButton(
     val pressed by interactionSource.collectIsPressedAsState()
     val dark = LocalIsDark.current
     val btnMod = if (glassOn) {
-        with(CustomLiquidGlass) { modifier.liquidGlassPress(interactionSource, enabled = enabled, scaleDown = 0.96f) }
+        with(CustomLiquidGlass) { modifier.liquidGlassPress(interactionSource, enabled = enabled, scaleDown = com.prism.music.custom.LiquidCapsuleMotion.BUTTON_PRESS_SCALE) }
     } else {
         modifier
     }

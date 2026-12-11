@@ -56,6 +56,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.statusBarsPadding
 import com.prism.music.custom.CustomLiquidGlass
+import com.prism.music.custom.LiquidCapsuleMotion
+import com.prism.music.custom.liquidCapsuleContainer
+import com.prism.music.custom.liquidCapsuleSlot
+import com.prism.music.custom.liquidSlidingCapsule
+import com.prism.music.custom.rememberLiquidCapsuleState
 import com.prism.music.ui.components.customizable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -1181,7 +1186,7 @@ private fun NavRail(tabs: List<Tab>, route: String?, settings: AppSettings, onSe
                 val railShape = RoundedCornerShape(22.dp)
                 Column(
                     Modifier.fillMaxWidth()
-                        .let { m -> if (railGlassOn) with(CustomLiquidGlass) { m.liquidGlassPress(railInteraction, scaleDown = 0.94f) } else m }
+                        .let { m -> if (railGlassOn) with(CustomLiquidGlass) { m.liquidGlassPress(railInteraction, scaleDown = com.prism.music.custom.LiquidCapsuleMotion.BUTTON_PRESS_SCALE) } else m }
                         .clip(railShape)
                         .background(indicator)
                         .let { m ->
@@ -1248,41 +1253,47 @@ private fun TabBar(
             val navPrimary = MaterialTheme.colorScheme.primary
             val selectedIndex = tabs.indexOfFirst { isSelected(it, route) }
             val hasSelected = selectedIndex >= 0
-            val lensIndex by animateFloatAsState(
-                targetValue = if (hasSelected) selectedIndex.toFloat() else 0f,
-                animationSpec = if (settings.reduceMotion) snap() else spring(dampingRatio = 0.72f, stiffness = 420f),
-                label = "tabLens",
+            val capsuleState = rememberLiquidCapsuleState(
+                selectedIndex = selectedIndex,
+                slotCount = tabs.size,
+                reduceMotion = settings.reduceMotion,
             )
-            val lensAlpha by animateFloatAsState(
-                targetValue = if (hasSelected) 1f else 0f,
-                animationSpec = if (settings.reduceMotion) snap() else tween(180),
-                label = "tabLensAlpha",
-            )
+            val lensAlpha = remember { androidx.compose.animation.core.Animatable(if (hasSelected) 1f else 0f) }
+            LaunchedEffect(hasSelected, settings.reduceMotion) {
+                val target = if (hasSelected) 1f else 0f
+                if (settings.reduceMotion) lensAlpha.snapTo(target)
+                else lensAlpha.animateTo(target, tween(180))
+            }
+            val liftedFallback = com.prism.music.ui.components.frostFill(2.6f)
             val tabsRow: @Composable () -> Unit = {
-                if (glassOn && tabs.isNotEmpty()) {
-                    BoxWithConstraints(Modifier.fillMaxWidth().height(height).padding(lerp(6.dp, 4.dp, compact))) {
-                        val slotW = maxWidth / tabs.size
+                if (tabs.isNotEmpty()) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(height)
+                            .padding(lerp(6.dp, 4.dp, compact))
+                            .liquidCapsuleContainer(capsuleState),
+                    ) {
                         val lensShape = RoundedCornerShape(26.dp)
-                        val travel = if (hasSelected) kotlin.math.abs(lensIndex - selectedIndex).coerceIn(0f, 1f) else 0f
-                        if (lensAlpha > 0.01f) {
-                            Box(
-                                Modifier
-                                    .offset(x = slotW * lensIndex)
-                                    .width(slotW)
-                                    .fillMaxHeight()
-                                    .graphicsLayer {
-                                        alpha = lensAlpha
-                                        if (!settings.reduceMotion && travel > 0.01f) {
-                                            scaleX = 1f + travel * 0.10f
-                                            scaleY = 1f - travel * 0.04f
-                                        }
-                                    }
-                                    .clip(lensShape)
-                                    .background(
+                        Box(
+                            Modifier
+                                .fillMaxHeight()
+                                .liquidSlidingCapsule(
+                                    state = capsuleState,
+                                    reduceMotion = settings.reduceMotion,
+                                    alphaProvider = { lensAlpha.value },
+                                )
+                                .clip(lensShape)
+                                .background(
+                                    if (glassOn) {
                                         if (dark) Color.White.copy(alpha = (if (crystalOn) 0.16f else 0.14f) * glassScale)
-                                        else Color.White.copy(alpha = (if (crystalOn) 0.72f else 0.64f) * glassScale),
-                                    )
-                                    .let { m ->
+                                        else Color.White.copy(alpha = (if (crystalOn) 0.72f else 0.64f) * glassScale)
+                                    } else {
+                                        liftedFallback
+                                    },
+                                )
+                                .let { m ->
+                                    if (glassOn) {
                                         with(CustomLiquidGlass) {
                                             m.liquidGlassChrome(
                                                 shape = lensShape,
@@ -1294,20 +1305,26 @@ private fun TabBar(
                                                 borderWidth = 0.95.dp,
                                             )
                                         }
-                                    },
-                            )
-                        }
+                                    } else m
+                                },
+                        )
                         Row(Modifier.testTag(NAV_TABS_TAG).fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                            tabs.forEach { tab ->
-                                TabItem(tab, isSelected(tab, route), settings.navLabels, compact, Modifier.weight(1f).fillMaxHeight(), showOwnIndicator = false) {
+                            tabs.forEachIndexed { idx, tab ->
+                                TabItem(
+                                    tab = tab,
+                                    selected = isSelected(tab, route),
+                                    labels = settings.navLabels,
+                                    compact = compact,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .liquidCapsuleSlot(capsuleState, idx),
+                                    showOwnIndicator = false,
+                                ) {
                                     onSelect(tab.route)
                                 }
                             }
                         }
-                    }
-                } else {
-                    Row(Modifier.testTag(NAV_TABS_TAG).fillMaxWidth().height(height).padding(lerp(6.dp, 4.dp, compact)), verticalAlignment = Alignment.CenterVertically) {
-                        tabs.forEach { tab -> TabItem(tab, isSelected(tab, route), settings.navLabels, compact, Modifier.weight(1f).fillMaxHeight()) { onSelect(tab.route) } }
                     }
                 }
             }
@@ -1341,10 +1358,77 @@ private fun TabBar(
             ) { row() }
         }
         NavBarStyle.MINIMAL -> {
+            val scheme = MaterialTheme.colorScheme
+            val dark = com.prism.music.ui.theme.LocalIsDark.current
+            val minGlassOn = CustomLiquidGlass.isEnabled()
+            val minGlassScale = CustomLiquidGlass.intensityScale()
+            val minCrystal = CustomLiquidGlass.isCrystalTone()
+            val tabTint = com.prism.music.ui.theme.LocalAppSettings.current.shapes.tabTint
+            val accent = tabTint == com.prism.music.data.prefs.TabTint.ACCENT
+            val selectedIndex = tabs.indexOfFirst { isSelected(it, route) }
+            val hasSelected = selectedIndex >= 0
+            val minCapsuleState = rememberLiquidCapsuleState(
+                selectedIndex = selectedIndex,
+                slotCount = tabs.size,
+                reduceMotion = settings.reduceMotion,
+            )
+            val minLensAlpha = remember { androidx.compose.animation.core.Animatable(if (hasSelected) 1f else 0f) }
+            LaunchedEffect(hasSelected, settings.reduceMotion) {
+                val target = if (hasSelected) 1f else 0f
+                if (settings.reduceMotion) minLensAlpha.snapTo(target)
+                else minLensAlpha.animateTo(target, tween(180))
+            }
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 GlassSurface(Modifier.height(barSize.minimal.dp), shape = RoundedCornerShape((barSize.minimal / 2).dp), tint = tint) {
-                    Row(Modifier.testTag(NAV_TABS_TAG).fillMaxHeight().padding(5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        tabs.forEach { tab -> MinimalTab(tab, isSelected(tab, route), (barSize.minimal - 10).dp) { onSelect(tab.route) } }
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .padding(5.dp)
+                            .liquidCapsuleContainer(minCapsuleState),
+                    ) {
+                        if (tabs.isNotEmpty()) {
+                            Box(
+                                Modifier
+                                    .matchParentSize()
+                                    .liquidSlidingCapsule(
+                                        state = minCapsuleState,
+                                        reduceMotion = settings.reduceMotion,
+                                        alphaProvider = { minLensAlpha.value },
+                                    )
+                                    .clip(CircleShape)
+                                    .background(if (accent) scheme.primary else scheme.onSurface)
+                                    .let { m ->
+                                        if (minGlassOn) {
+                                            with(CustomLiquidGlass) {
+                                                m.liquidGlassChrome(
+                                                    shape = CircleShape,
+                                                    dark = !dark,
+                                                    active = true,
+                                                    accentTint = if (accent) scheme.primary else Color.Unspecified,
+                                                    intensity = minGlassScale * 0.82f,
+                                                    crystal = minCrystal,
+                                                    borderWidth = 0.9.dp,
+                                                )
+                                            }
+                                        } else m
+                                    },
+                            )
+                        }
+                        Row(
+                            Modifier.testTag(NAV_TABS_TAG).fillMaxHeight(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            tabs.forEachIndexed { idx, tab ->
+                                MinimalTab(
+                                    tab = tab,
+                                    selected = isSelected(tab, route),
+                                    height = (barSize.minimal - 10).dp,
+                                    modifier = Modifier.liquidCapsuleSlot(minCapsuleState, idx),
+                                    showOwnIndicator = false,
+                                ) { onSelect(tab.route) }
+                            }
+                        }
                     }
                 }
             }
@@ -1421,7 +1505,7 @@ internal fun TabItem(
     val c = LocalContainer.current
     val tabInteraction = remember { MutableInteractionSource() }
     val tabGlassOn = CustomLiquidGlass.isEnabled()
-    val pressMod = if (tabGlassOn) with(CustomLiquidGlass) { Modifier.liquidGlassPress(tabInteraction, scaleDown = 0.94f) } else Modifier
+    val pressMod = if (tabGlassOn) with(CustomLiquidGlass) { Modifier.liquidGlassPress(tabInteraction, scaleDown = com.prism.music.custom.LiquidCapsuleMotion.BUTTON_PRESS_SCALE) } else Modifier
     val click = pressMod.combinedClickable(
         interactionSource = tabInteraction, indication = null, onClickLabel = tab.label,
         onLongClickLabel = if (tab.route == Routes.SETTINGS) tr(R.string.customize_this) else null,
@@ -1510,25 +1594,32 @@ internal fun TabItem(
 }
 
 @Composable
-internal fun MinimalTab(tab: Tab, selected: Boolean, height: Dp = 44.dp, onClick: () -> Unit) {
+internal fun MinimalTab(
+    tab: Tab,
+    selected: Boolean,
+    height: Dp = 44.dp,
+    modifier: Modifier = Modifier,
+    showOwnIndicator: Boolean = true,
+    onClick: () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     // I12 (1.8.8.5, Reddit): "The tab you're on" here too (it stayed an ink pill): the accent fills the pill, the light
     // paints the icon on it.
     val tint = com.prism.music.ui.theme.LocalAppSettings.current.shapes.tabTint
     val accent = tint == com.prism.music.data.prefs.TabTint.ACCENT
-    val bg by animateColorAsState(if (selected) (if (accent) scheme.primary else scheme.onSurface) else Color.Transparent, label = "minTab")
+    val bg by animateColorAsState(if (selected && showOwnIndicator) (if (accent) scheme.primary else scheme.onSurface) else Color.Transparent, label = "minTab")
     val minInteraction = remember { MutableInteractionSource() }
     val minGlassOn = CustomLiquidGlass.isEnabled()
     val minGlassScale = CustomLiquidGlass.intensityScale()
     val minCrystal = CustomLiquidGlass.isCrystalTone()
     val dark = com.prism.music.ui.theme.LocalIsDark.current
     Box(
-        Modifier.size(54.dp, height)
-            .let { m -> if (minGlassOn) with(CustomLiquidGlass) { m.liquidGlassPress(minInteraction, scaleDown = 0.93f) } else m }
+        modifier.size(54.dp, height)
+            .let { m -> if (minGlassOn) with(CustomLiquidGlass) { m.liquidGlassPress(minInteraction, scaleDown = com.prism.music.custom.LiquidCapsuleMotion.BUTTON_PRESS_SCALE) } else m }
             .clip(CircleShape)
             .background(bg)
             .let { m ->
-                if (minGlassOn && selected) {
+                if (minGlassOn && selected && showOwnIndicator) {
                     with(CustomLiquidGlass) {
                         m.liquidGlassChrome(
                             shape = CircleShape,

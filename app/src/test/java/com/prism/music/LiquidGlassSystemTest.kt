@@ -1,9 +1,11 @@
 package com.prism.music
 
+import androidx.compose.animation.core.Spring
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import com.prism.music.custom.CustomLiquidGlass
+import com.prism.music.custom.LiquidCapsuleMotion
 import com.prism.music.data.prefs.ScrubberStyle
 import com.prism.music.data.prefs.ScrubberThumb
 import com.prism.music.ui.player.resolveDefaultScrubberThumb
@@ -66,6 +68,54 @@ class LiquidGlassSystemTest {
         assertEquals(ScrubberThumb.NONE, resolveDefaultScrubberThumb(ScrubberThumb.DOT, ScrubberStyle.THUMB))
         assertEquals(ScrubberThumb.NONE, resolveDefaultScrubberThumb(ScrubberThumb.RING, ScrubberStyle.THUMB))
         assertEquals(ScrubberThumb.LINE, resolveDefaultScrubberThumb(ScrubberThumb.LINE, ScrubberStyle.THUMB))
+    }
+
+    @Test
+    fun liquidCapsuleSpringUsesLowBouncyMediumLowSpec() {
+        val spec = LiquidCapsuleMotion.capsuleSpringSpec()
+        assertEquals(Spring.DampingRatioLowBouncy, spec.dampingRatio, 1e-4f)
+        assertEquals(Spring.StiffnessMediumLow, spec.stiffness, 1e-4f)
+        assertEquals(0.95f, LiquidCapsuleMotion.BUTTON_PRESS_SCALE, 1e-4f)
+    }
+
+    @Test
+    fun liquidDropletScaleStretchesDuringTravelAndRestoresAtRest() {
+        // At rest -> exact (1.0, 1.0)
+        val (restX, restY) = LiquidCapsuleMotion.computeDropletScale(
+            currentX = 120f,
+            targetX = 120f,
+            capsuleWidthPx = 200f,
+        )
+        assertEquals(1f, restX, 1e-4f)
+        assertEquals(1f, restY, 1e-4f)
+
+        // Mid-travel (half capsule width away) -> stretched horizontally, subtly squashed vertically
+        val (midX, midY) = LiquidCapsuleMotion.computeDropletScale(
+            currentX = 0f,
+            targetX = 100f,
+            capsuleWidthPx = 200f,
+        )
+        assertTrue("Expected scaleX in (1.0, 1.08), got $midX", midX > 1f && midX < 1.08f)
+        assertTrue("Expected scaleY in (0.95, 1.0), got $midY", midY < 1f && midY > 0.95f)
+
+        // Large jump across multiple tabs -> strictly clamped to max 1.08f / min 0.95f
+        val (farX, farY) = LiquidCapsuleMotion.computeDropletScale(
+            currentX = 0f,
+            targetX = 800f,
+            capsuleWidthPx = 200f,
+        )
+        assertEquals(1.08f, farX, 1e-4f)
+        assertEquals(0.95f, farY, 1e-4f)
+
+        // Reduce motion -> disabled stretch, always (1.0, 1.0)
+        val (rmX, rmY) = LiquidCapsuleMotion.computeDropletScale(
+            currentX = 0f,
+            targetX = 800f,
+            capsuleWidthPx = 200f,
+            reduceMotion = true,
+        )
+        assertEquals(1f, rmX, 1e-4f)
+        assertEquals(1f, rmY, 1e-4f)
     }
 
     private fun saturationOf(c: Color): Float {

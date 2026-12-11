@@ -905,8 +905,11 @@ private fun CommentsHeader(
             selected: Boolean,
             onClick: () -> Unit,
         ) {
+            val chipInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             Box(
-                modifier = Modifier
+                modifier = with(CustomLiquidGlass) {
+                    Modifier.liquidGlassPress(chipInteraction, scaleDown = LiquidCapsuleMotion.BUTTON_PRESS_SCALE)
+                }
                     .clip(CircleShape)
                     .background(
                         if (selected) sortAccent.copy(alpha = if (sortDark) 0.22f else 0.16f)
@@ -922,7 +925,7 @@ private fun CommentsHeader(
                             )
                         }
                     )
-                    .clickable(onClick = onClick)
+                    .clickable(interactionSource = chipInteraction, indication = null, onClick = onClick)
                     .padding(horizontal = 14.dp, vertical = 7.dp),
                 contentAlignment = Alignment.Center,
             ) {
