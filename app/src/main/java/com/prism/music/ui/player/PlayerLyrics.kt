@@ -531,17 +531,20 @@ fun CurrentLyricStrip(
     vocalEnergy: (() -> Float)? = null,
     onClick: () -> Unit,
 ) {
+    val displayMode = com.prism.music.custom.CustomSettings.rememberLyricsDisplayMode()
     val stripTranslationEnabled = com.prism.music.custom.CustomSettings.rememberStripTranslationEnabled()
-    val customTranslation = com.prism.music.custom.CustomLyricsTranslation.rememberStripTranslation(state, stripTranslationEnabled)
-    // Romanized "instead": the strip sings the Latin spelling too (same timings).
-    val roman = rememberRomanized(state)
-    val instead = romanizeMode(state.song.id) == com.prism.music.data.prefs.RomanizeMode.INSTEAD
+    val showStripTranslation = displayMode.showsTranslation && stripTranslationEnabled
+    val showStripPronunciation = displayMode.showsPronunciation
+    val needTranslationData = showStripTranslation || showStripPronunciation
+    val customTranslation = com.prism.music.custom.CustomLyricsTranslation.rememberStripTranslation(state, needTranslationData)
+    val needFallbackRoman = showStripPronunciation && (customTranslation == null || !customTranslation.hasReadings)
+    val fallbackRoman = rememberFallbackRomanized(state, enabled = needFallbackRoman)
     // As the lyrics page draws them (1.8.0: always; "Same look everywhere" is gone).
     val settings = LocalAppSettings.current
     val look = rememberLyricsLook(settings, com.prism.music.data.PlaylistCovers.artOf(state.song))
         .withoutCard(settings.lyricsOthersAlpha)
-    val lines = remember(state.lines, roman, instead, look.uppercase) {
-        (if (instead && roman != null) state.lines.mapIndexed { i, l -> roman.getOrNull(i) ?: l } else state.lines).map(look::shown)
+    val lines = remember(state.lines, look.uppercase) {
+        state.lines.map(look::shown)
     }
     val synced = lines.any { it.timeMs >= 0 }
     // Centered and single-line auto-fit: fixed strip height prevents album cover jumping during intro/empty/long lines.
@@ -552,6 +555,8 @@ fun CurrentLyricStrip(
         .coerceIn(com.prism.music.custom.CustomSettings.MIN_LYRICS_TRANS_BRIGHTNESS, com.prism.music.custom.CustomSettings.MAX_LYRICS_TRANS_BRIGHTNESS)
     val baseFontSize = 16.sp * stripScale
     val baseLineHeight = baseFontSize * 1.35f
+    val readingFontSize = (16.sp * stripScale * 0.72f)
+    val readingLineHeight = readingFontSize * 1.28f
     val transFontSize = 16.sp * transScale
     val transLineHeight = transFontSize * 1.35f
     val baseStyle = MaterialTheme.typography.titleMedium.copy(
@@ -559,9 +564,20 @@ fun CurrentLyricStrip(
         lineHeight = baseLineHeight
     ).let { if (centered) it.copy(textAlign = TextAlign.Center) else it }
     val density = androidx.compose.ui.platform.LocalDensity.current
+    val songHasPronunciation = remember(showStripPronunciation, state.lines, customTranslation, fallbackRoman) {
+        showStripPronunciation && state.lines.indices.any { idx ->
+            val l = state.lines[idx]
+            !l.isGap && readingLine(customTranslation, idx, l.text, fallbackRoman?.getOrNull(idx)?.text) != null
+        }
+    }
     val origHeight = with(density) { baseLineHeight.toDp() }
-    val transHeight = if (stripTranslationEnabled) with(density) { transLineHeight.toDp() } + 2.dp else 0.dp
-    val fixedStripHeight = origHeight + transHeight + 22.dp
+    val readingHeight = if (songHasPronunciation) with(density) { readingLineHeight.toDp() } + 2.dp else 0.dp
+    val transHeight = if (showStripTranslation) with(density) { transLineHeight.toDp() } + 2.dp else 0.dp
+    val fixedStripHeight by animateDpAsState(
+        targetValue = origHeight + readingHeight + transHeight + 22.dp,
+        animationSpec = tween(220),
+        label = "stripHeight",
+    )
     val place = if (centered) Alignment.Center else Alignment.CenterStart
     Box(
         Modifier
@@ -601,8 +617,12 @@ fun CurrentLyricStrip(
                         label = "strip",
                     ) { (i, t) ->
                         val line = lines.getOrNull(i)
-                        val trans = if (stripTranslationEnabled && !instrumental) {
-                            translatedLine(customTranslation, i, t)
+                        val origForCompare = state.lines.getOrNull(i)?.text ?: t
+                        val reading = if (showStripPronunciation && !instrumental) {
+                            readingLine(customTranslation, i, origForCompare, fallbackRoman?.getOrNull(i)?.text)
+                        } else null
+                        val trans = if (showStripTranslation && !instrumental) {
+                            translatedLine(customTranslation, i, origForCompare)
                         } else null
                         val wordOffsets = remember(line) {
                             if (line == null || !line.isWordSynced) emptyList()
@@ -678,6 +698,33 @@ fun CurrentLyricStrip(
                                     )
                                 }
                             }
+                            if (reading != null) {
+                                val rawReadingStyle = stripStyle.copy(
+                                    fontSize = readingFontSize,
+                                    lineHeight = readingLineHeight,
+                                    fontWeight = FontWeight.Normal,
+                                    letterSpacing = 0.2.sp,
+                                    textAlign = TextAlign.Unspecified,
+                                    shadow = look.shadow,
+                                )
+                                ProgressScrollingLyricRow(
+                                    lineKey = "r_$i" to reading,
+                                    progressProvider = progressProvider,
+                                    isPlaying = isPlaying,
+                                    centered = centered,
+                                    rtl = false,
+                                    modifier = Modifier.padding(top = 1.dp),
+                                ) {
+                                    Text(
+                                        reading,
+                                        style = rawReadingStyle,
+                                        color = Color.White.copy(alpha = 0.62f),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Visible,
+                                    )
+                                }
+                            }
                             if (trans != null) {
                                 val rawTransStyle = stripStyle.copy(
                                     fontSize = transFontSize,
@@ -691,7 +738,7 @@ fun CurrentLyricStrip(
                                     isPlaying = isPlaying,
                                     centered = centered,
                                     rtl = isRtl(trans),
-                                    modifier = Modifier.padding(top = 1.dp),
+                                    modifier = Modifier.padding(top = if (reading != null) 2.dp else 1.dp),
                                 ) {
                                     Text(
                                         trans,
@@ -1657,17 +1704,20 @@ fun defaultTranslateTarget(): String {
  * turned on; null until it's in, or with it off. The lyrics page and Immersive mode (#358) both show it.
  */
 @Composable
-internal fun rememberLyricTranslation(state: LyricsState): com.prism.music.data.lyrics.LyricsTranslator.Translation? {
+internal fun rememberLyricTranslation(
+    state: LyricsState,
+    enabled: Boolean = true,
+): com.prism.music.data.lyrics.LyricsTranslator.Translation? {
     val c = LocalContainer.current
     val settings by c.settings.flow.collectAsState()
     val lines = state.lines
     val translateTo = settings.lyrics.translateTo.ifBlank { defaultTranslateTarget() }
     val aiConfigKey = com.prism.music.custom.CustomTranslationManager.rememberConfigKey()
     val retranslateVer = com.prism.music.custom.CustomTranslationManager.rememberLyricsRetranslateVersion()
-    var translation by remember(state.song.id, lines, settings.lyrics.translate, translateTo, aiConfigKey, retranslateVer) { mutableStateOf<com.prism.music.data.lyrics.LyricsTranslator.Translation?>(null) }
+    var translation by remember(state.song.id, lines, enabled, translateTo, aiConfigKey, retranslateVer) { mutableStateOf<com.prism.music.data.lyrics.LyricsTranslator.Translation?>(null) }
     val translateContext = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(state.song.id, lines, settings.lyrics.translate, translateTo, aiConfigKey, retranslateVer) {
-        if (!settings.lyrics.translate || lines.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(state.song.id, lines, enabled, translateTo, aiConfigKey, retranslateVer) {
+        if (!enabled || lines.isEmpty()) return@LaunchedEffect
         val texts = lines.map { l -> if (l.isGap || (l.text.startsWith("[") && l.text.endsWith("]"))) "" else l.text }
         // Asked again while the lyrics stay open when Google isn't answering (#198), instead of showing nothing for good.
         for (attempt in 0 until TRANSLATE_TRIES) {
@@ -1709,6 +1759,29 @@ internal fun translateTargetName(settings: com.prism.music.data.prefs.AppSetting
  */
 internal fun translatedLine(translation: com.prism.music.data.lyrics.LyricsTranslator.Translation?, index: Int, text: String): String? =
     translation?.takeUnless { it.sameLanguage }?.translations?.getOrNull(index)?.takeUnless { it.equals(text.trim(), ignoreCase = true) }
+
+/**
+ * '발음+번역' 모드에서 원문 아래 표시할 한글 독음(AI `reading_ko`) 또는 구버전 캐시/번역 전 폴백 로마자 발음을 반환합니다.
+ * - 원문이 이미 순수 한국어(한글)인 경우 중복 표시를 방지하기 위해 null을 반환합니다.
+ * - AI 번역에 `readings`(`reading_ko`)가 포함되어 있다면 AI 독음만 신뢰하고, 빈/null인 줄에는 폴백을 끼워 넣지 않습니다.
+ * - 아직 `reading_ko`가 없는 구버전 캐시 곡이나 AI 번역 대기 상태에서만 [fallbackRoman]을 조용히 폴백으로 사용합니다.
+ */
+internal fun readingLine(
+    translation: com.prism.music.data.lyrics.LyricsTranslator.Translation?,
+    index: Int,
+    origText: String,
+    fallbackRoman: String? = null,
+): String? {
+    if (origText.isBlank()) return null
+    if (com.prism.music.custom.AiLyricsTranslator.isPureKoreanLine(origText)) return null
+    if (translation != null && translation.hasReadings) {
+        return com.prism.music.custom.AiLyricsTranslator.sanitizeReadingKo(
+            origText,
+            translation.readings.getOrNull(index),
+        )
+    }
+    return fallbackRoman?.trim()?.takeIf { it.isNotEmpty() && !it.equals(origText.trim(), ignoreCase = true) }
+}
 
 /** Full lyrics inside the player: big tight type, the sung line crisp, the rest falling out of focus. */
 @Composable
@@ -1781,17 +1854,18 @@ fun LyricsPanel(
     // #280: a long, deliberate swipe, not a nudge while reading. The queue keeps the usual distance.
     controlsOnScroll.threshold = if (steady) with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.toPx() } else 40f
 
-    // A translation under each line, when it's turned on and the song isn't already in that language.
-    val translation = rememberLyricTranslation(state)
+    // Unified lyrics display mode ('원문만' / '번역' / '발음+번역').
+    val displayMode = com.prism.music.custom.CustomSettings.rememberLyricsDisplayMode()
+    val translation = rememberLyricTranslation(state, enabled = displayMode.showsTranslation)
     val transSource = com.prism.music.custom.CustomTranslationManager.rememberTranslationSource(state.song.id)
-    val activeTransSource = if (settings.lyrics.translate && translation != null && !translation.sameLanguage) transSource else null
+    val activeTransSource = if (displayMode.showsTranslation && translation != null && !translation.sameLanguage) transSource else null
     // Turned on for a song already in that language, nothing changes: say why, once, right after it's turned on.
     val context = androidx.compose.ui.platform.LocalContext.current
-    var translateWasOn by remember { mutableStateOf(settings.lyrics.translate) }
+    var translateWasOn by remember { mutableStateOf(displayMode.showsTranslation) }
     var justTurnedOn by remember { mutableStateOf(false) }
-    LaunchedEffect(settings.lyrics.translate) {
-        if (settings.lyrics.translate && !translateWasOn) justTurnedOn = true
-        translateWasOn = settings.lyrics.translate
+    LaunchedEffect(displayMode.showsTranslation) {
+        if (displayMode.showsTranslation && !translateWasOn) justTurnedOn = true
+        translateWasOn = displayMode.showsTranslation
     }
     LaunchedEffect(translation, justTurnedOn) {
         val t = translation ?: return@LaunchedEffect
@@ -1802,9 +1876,9 @@ fun LyricsPanel(
             android.widget.Toast.makeText(context, tr(R.string.these_lyrics_are_already_in_translations, name), android.widget.Toast.LENGTH_LONG).show()
         }
     }
-    // Lyrics in a script the listener can't read, in Latin letters: under each line, or in its place.
-    val roman = rememberRomanized(state)
-    val romanInstead = romanizeMode(state.song.id) == com.prism.music.data.prefs.RomanizeMode.INSTEAD
+    // Silent fallback Romanizer only in '발음+번역' mode when AI `reading_ko` is absent (old cache / before AI completes).
+    val needFallbackRoman = displayMode.showsPronunciation && (translation == null || !translation.hasReadings)
+    val fallbackRoman = rememberFallbackRomanized(state, enabled = needFallbackRoman)
 
     if (lines.isEmpty()) {
         Box(modifier.pointerInput(Unit) { detectTapGestures { onRevealControls() } }, contentAlignment = Alignment.Center) {
@@ -1898,9 +1972,8 @@ fun LyricsPanel(
                 return@itemsIndexed
             }
             val centred = settings.lyrics.align == com.prism.music.data.prefs.LyricsAlign.CENTER
-            val romanLine = roman?.getOrNull(index)
-            // "Instead": the line is sung in Latin letters (the original's timings kept); in capitals when that's picked.
-            val shown = remember(line, romanLine, romanInstead, look.uppercase) { look.shown(if (romanInstead && romanLine != null) romanLine else line) }
+            val fallbackRomanLine = fallbackRoman?.getOrNull(index)
+            val shown = remember(line, look.uppercase) { look.shown(line) }
             // Arabic, Hebrew and the like read right to left: such a line starts at the right (its direction comes from
             // its words; left unset, Compose laid every line out left to right, so Arabic sat on the left).
             val rtl = remember(shown) { isRtl(shown.text) }
@@ -1981,7 +2054,10 @@ fun LyricsPanel(
                     fontSize = ((if (synced) 34f else 30f) * look.sizeScale).sp,
                     lineHeight = ((if (synced) 41f else 38f) * look.sizeScale * tall).sp,
                 )
-                val translated = translatedLine(translation, index, line.text)
+                val translated = if (displayMode.showsTranslation) translatedLine(translation, index, line.text) else null
+                val reading = if (displayMode.showsPronunciation) {
+                    readingLine(translation, index, line.text, fallbackRomanLine?.text)
+                } else null
                 val translationLine = @Composable { padTop: Boolean ->
                     translated?.let { t ->
                         Text(
@@ -1993,26 +2069,33 @@ fun LyricsPanel(
                         )
                     }
                 }
-                // "Under each line": the line in Latin letters, smaller, lit word by word with it (or over it, as picked).
-                val romanised = @Composable { padTop: Boolean ->
-                    if (!romanInstead && romanLine != null) {
-                        val romanStyle = look.extraStyle(extraBaseStyle, 0.56f, 0.62f).copy(
-                            // Under a right-to-left line it keeps to that line's side.
-                            textAlign = textAlign, textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
+                // 3-tier hierarchy: original (largest, brightest) -> Korean reading (smaller, soft subtle tone, zero space if null) -> translation (crisp readability).
+                val readingBlock = @Composable { padTop: Boolean ->
+                    reading?.let { rText ->
+                        val readingStyle = look.extraStyle(extraBaseStyle, 0.40f, 0.46f).copy(
+                            fontStyle = androidx.compose.ui.text.font.FontStyle.Normal,
+                            fontWeight = FontWeight.Normal,
+                            letterSpacing = 0.25.sp,
+                            textAlign = textAlign,
+                            textDirection = androidx.compose.ui.text.style.TextDirection.Content,
                         )
-                        val pad = Modifier.fillMaxWidth().padding(top = if (padTop) 4.dp else 0.dp, bottom = if (padTop) 0.dp else 4.dp)
-                        val r = look.shown(romanLine)
-                        if (isActive && r.isWordSynced) SweptLine(r, clock, romanStyle, pad, dimAlpha = UNSUNG_ALPHA * 0.9f, litBrush = look.sung)
-                        else Text(r.text, style = romanStyle, color = (if (onCard) Color.Black else look.extraColor).copy(alpha = if (isActive) 0.85f else lineAlpha * 0.8f), modifier = pad)
+                        val pad = Modifier.fillMaxWidth().padding(top = if (padTop) 2.dp else 0.dp, bottom = if (padTop) 0.dp else 2.dp)
+                        val readingAlpha = if (onCard) 0.54f else if (isActive) 0.62f else (lineAlpha * 0.52f).coerceIn(0f, 1f)
+                        Text(
+                            rText,
+                            style = readingStyle,
+                            color = (if (onCard) Color.Black else look.extraColor).copy(alpha = readingAlpha),
+                            modifier = pad,
+                        )
                     }
                 }
                 Column(Modifier.fillMaxWidth().padding(vertical = 9.dp * look.spacing, horizontal = 2.dp)) {
-                    if (look.extraAbove) { romanised(false); translationLine(false) }
+                    if (look.extraAbove) { translationLine(false); readingBlock(false) }
                     LyricLineWords(
                         shown, line.timeMs, line.endMs, isActive, synced, progress = !browsing, clock, style, look, axisFamily, onCard, lineAlpha,
                         origin = when { centred && !line.alignEnd -> 0.5f; line.alignEnd != rtl -> 1f; else -> 0f },
                     )
-                    if (!look.extraAbove) romanised(true)
+                    if (!look.extraAbove) readingBlock(true)
                     // Background vocals, smaller under the line, lighting up word by word in their own time (#66).
                     shown.backgroundLine?.let { bg ->
                         val bgStyle = style.copy(fontSize = style.fontSize * look.backingSize, lineHeight = style.lineHeight * look.backingSize * 1.07f, fontWeight = FontWeight.Normal, shadow = look.shadow)
@@ -2040,25 +2123,6 @@ fun LyricsPanel(
                     style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.4f),
                 )
                 if (onChangeSource != null) Icon(PrismIcons.ChevronRight, null, Modifier.padding(start = 2.dp).size(14.dp), tint = Color.White.copy(alpha = 0.3f))
-            }
-            // Japanese kanji were spelled out by Google (no reading data yet): offer the proper readings.
-            val needsJapanese by c.romanizer.needsJapanese.collectAsState()
-            val models by c.models.states.collectAsState()
-            val ja = models[com.prism.music.data.ModelStore.Model.JAPANESE]
-            if (roman != null && needsJapanese && ja != com.prism.music.data.ModelStore.State.Ready) {
-                val scope = rememberCoroutineScope()
-                Text(
-                    when (ja) {
-                        is com.prism.music.data.ModelStore.State.Downloading -> tr(R.string.downloading_japanese_kanji_readings, (ja.fraction * 100).toInt())
-                        is com.prism.music.data.ModelStore.State.Failed -> tr(R.string.couldn_t_download_the_japanese_kanji)
-                        else -> tr(R.string.better_romaji_for_japanese_tap_to)
-                    },
-                    style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f),
-                    modifier = Modifier.padding(top = 10.dp).clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = ja !is com.prism.music.data.ModelStore.State.Downloading) {
-                            scope.launch { c.models.download(com.prism.music.data.ModelStore.Model.JAPANESE) }
-                        }.padding(vertical = 6.dp),
-                )
             }
         }
     }

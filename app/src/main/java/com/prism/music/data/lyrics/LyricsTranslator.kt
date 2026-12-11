@@ -33,11 +33,19 @@ import java.security.MessageDigest
  * both resting, [translate] throws [Unavailable] so the lyrics can say so and try again later.
  */
 class LyricsTranslator(private val http: OkHttpClient, private val dir: File? = null) {
-    /** A song's lines in another language; [translations] lines up with the lines asked about (null: nothing to show). */
+    /** A song's lines in another language; [translations] and optional [readings] (Korean Hangul pronunciation) line up with the lines asked about. */
     @Serializable
-    class Translation(val from: String?, val to: String, val translations: List<String?>) {
+    class Translation(
+        val from: String?,
+        val to: String,
+        val translations: List<String?>,
+        val readings: List<String?> = emptyList(),
+    ) {
         /** The song is already in [to]: nothing worth showing. */
         val sameLanguage: Boolean get() = from != null && from.substringBefore('-').equals(to.substringBefore('-'), true)
+
+        /** True when this translation includes at least one non-blank pronunciation reading (`reading_ko`). */
+        val hasReadings: Boolean get() = readings.any { !it.isNullOrBlank() }
     }
 
     /** Both endpoints are resting after Google refused them; worth asking again from [retryAtMs] (wall clock). */

@@ -150,11 +150,6 @@ val lyricsSingIndex: List<SettingEntry> by lazy {
             SettingEntry(page, g.language, "전체화면 영상 원문 · 번역 가사 크기", "전체화면 뮤직비디오 영상 가사 크기 원문 번역 fullscreen video lyrics size"),
             SettingEntry(page, g.language, "다이나믹 아일랜드 플로팅 가사", "플로팅 가사 다이나믹 아일랜드 오버레이 다른 앱 위에 표시 미니 가사 파형 투명도 크기 가로 너비 위치 잠금 터치 통과 자동 숨김 알림창 버튼 floating lyrics dynamic island overlay"),
             SettingEntry(page, g.language, "전역 화면 가장자리 분위기 링", "엣지 비주얼라이저 화면 가장자리 테두리 분위기 링 밝기 두께 edge visualizer ring"),
-            SettingEntry(
-                page, g.language, tr(R.string.romanize_lyrics),
-                listOf(R.string.romanization_romaji_pinyin_latin_letters_transli, R.string.romanize_my_own_language_too, R.string.romanization_native_script).joinToString(" ") { tr(it) },
-            ),
-            SettingEntry(page, g.language, tr(R.string.japanese_kanji_readings), tr(R.string.romaji_kanji_dictionary_download_kuromoji_japane)),
             SettingEntry(page, g.language, tr(R.string.translation_place), tr(R.string.translation_look) + " " + tr(R.string.translation_romanization_size_color_italic_above)),
             SettingEntry(page, g.language, tr(R.string.translation_size), tr(R.string.translation_romanization_size_color_italic_above)),
             SettingEntry(page, g.language, "번역 가사 명도", "번역 가사 명도 밝기 투명도 translation brightness opacity alpha"),
@@ -344,7 +339,6 @@ internal fun lyricsSingChanges(s: AppSettings, d: AppSettings): List<String> = b
     line(R.string.background_vocals, lsBackingText(p.backingSize), lsBackingText(q.backingSize))
     // Language and translations
     line(R.string.translate_into, translateLabel(translateToMerged(s.lyrics.translate, s.lyrics.translateTo)), translateLabel(translateToMerged(d.lyrics.translate, d.lyrics.translateTo)))
-    line(R.string.romanize_lyrics, romanizeLabel(romanizeToMerged(s.romanize, s.romanizeAll)), romanizeLabel(romanizeToMerged(d.romanize, d.romanizeAll)))
     line(R.string.translation_place, p.extraPlace.label, q.extraPlace.label)
     line(R.string.translation_size, lsPercent(p.extraSize), lsPercent(q.extraSize))
     line(R.string.translation_color, p.extraColor.label, q.extraColor.label)

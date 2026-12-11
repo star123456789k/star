@@ -214,4 +214,131 @@ class AudioSyncAndUiFixesTest {
             ),
         )
     }
+
+    @Test
+    fun lyricsDisplayModeFlagsAndStoredFallback() {
+        val orig = com.prism.music.custom.LyricsDisplayMode.ORIGINAL_ONLY
+        val trans = com.prism.music.custom.LyricsDisplayMode.TRANSLATION
+        val both = com.prism.music.custom.LyricsDisplayMode.PRONUNCIATION_AND_TRANSLATION
+
+        assertFalse(orig.showsTranslation)
+        assertFalse(orig.showsPronunciation)
+        assertTrue(trans.showsTranslation)
+        assertFalse(trans.showsPronunciation)
+        assertTrue(both.showsTranslation)
+        assertTrue(both.showsPronunciation)
+
+        assertEquals(orig, com.prism.music.custom.LyricsDisplayMode.fromStored("ORIGINAL_ONLY"))
+        assertEquals(both, com.prism.music.custom.LyricsDisplayMode.fromStored("PRONUNCIATION_AND_TRANSLATION"))
+        assertEquals(trans, com.prism.music.custom.LyricsDisplayMode.fromStored("UNKNOWN_VALUE"))
+        assertEquals(trans, com.prism.music.custom.LyricsDisplayMode.fromStored(null))
+    }
+
+    @Test
+    fun aiLyricsTranslatorParsesReadingKoAndLegacyJson() {
+        val withReadings = """
+            [
+              {"id": 0, "t": "너의 눈동자", "reading_ko": "키미노 히토미"},
+              {"id": 1, "t": "달빛 아래 춤춰", "reading_ko": "댄싱 인 더 문라이트"},
+              {"id": 2, "t": "사랑해", "reading_ko": ""},
+              {"id": 3, "t": "오늘도 안녕", "reading_ko": null}
+            ]
+        """.trimIndent()
+        val parsed = com.prism.music.custom.AiLyricsTranslator.parseTranslatedEntries(withReadings, 4)
+        assertEquals("너의 눈동자", parsed[0]?.translation)
+        assertEquals("키미노 히토미", parsed[0]?.readingKo)
+        assertEquals("달빛 아래 춤춰", parsed[1]?.translation)
+        assertEquals("댄싱 인 더 문라이트", parsed[1]?.readingKo)
+        assertEquals("사랑해", parsed[2]?.translation)
+        assertNull(parsed[2]?.readingKo)
+        assertEquals("오늘도 안녕", parsed[3]?.translation)
+        assertNull(parsed[3]?.readingKo)
+
+        // Legacy response without reading_ko
+        val legacyJson = """[{"id": 0, "t": "미러 튠"}]"""
+        val legacyParsed = com.prism.music.custom.AiLyricsTranslator.parseTranslatedEntries(legacyJson, 1)
+        assertEquals("미러 튠", legacyParsed[0]?.translation)
+        assertNull(legacyParsed[0]?.readingKo)
+    }
+
+    @Test
+    fun sanitizeReadingKoSuppressesPureKoreanLinesAndKeepsForeignLines() {
+        assertNull(com.prism.music.custom.AiLyricsTranslator.sanitizeReadingKo("사랑해", "사랑해"))
+        assertNull(com.prism.music.custom.AiLyricsTranslator.sanitizeReadingKo("오늘도 좋은 하루!", "오늘도 조은 하루"))
+        assertNull(com.prism.music.custom.AiLyricsTranslator.sanitizeReadingKo("3, 2, 1 시작해", "삼 이 일 시작해"))
+        assertNull(com.prism.music.custom.AiLyricsTranslator.sanitizeReadingKo("Hello", "null"))
+        assertNull(com.prism.music.custom.AiLyricsTranslator.sanitizeReadingKo("Hello", "   "))
+        assertEquals(
+            "키미노 히토미",
+            com.prism.music.custom.AiLyricsTranslator.sanitizeReadingKo("君の瞳", " 키미노 히토미 "),
+        )
+        assertEquals(
+            "댄싱 인 더 문라이트",
+            com.prism.music.custom.AiLyricsTranslator.sanitizeReadingKo("Dancing in the moonlight", "댄싱 인 더 문라이트"),
+        )
+    }
+
+    @Test
+    fun cachedTranslationJsonIsBackwardCompatibleAndRoundTripsReadings() {
+        // Legacy cached JSON without readings_ko
+        val legacyCache = """{"from":"ja","to":"ko","refined":false,"translations":["너의 눈동자",null]}"""
+        val parsedLegacy = com.prism.music.custom.AiLyricsTranslator.parseCachedTranslationJson(legacyCache)
+        assertNotNull(parsedLegacy)
+        assertEquals("너의 눈동자", parsedLegacy!!.translations[0])
+        assertNull(parsedLegacy.translations[1])
+        assertFalse(parsedLegacy.hasReadings)
+        assertTrue(parsedLegacy.readings.isEmpty())
+
+        // New cache with readings_ko round-trips cleanly
+        val modern = com.prism.music.data.lyrics.LyricsTranslator.Translation(
+            from = "auto",
+            to = "ko",
+            translations = listOf("너의 눈동자", "사랑해"),
+            readings = listOf("키미노 히토미", null),
+        )
+        val serialized = com.prism.music.custom.AiLyricsTranslator.serializeCachedTranslationJson(modern, refined = true)
+        val roundTripped = com.prism.music.custom.AiLyricsTranslator.parseCachedTranslationJson(serialized)
+        assertNotNull(roundTripped)
+        assertTrue(roundTripped!!.hasReadings)
+        assertEquals("키미노 히토미", roundTripped.readings[0])
+        assertNull(roundTripped.readings[1])
+    }
+
+    @Test
+    fun readingLineUsesAiReadingAndQuietlyFallsBackToRomanizerOnlyWhenMissing() {
+        val aiWithReadings = com.prism.music.data.lyrics.LyricsTranslator.Translation(
+            from = "auto",
+            to = "ko",
+            translations = listOf("너의 눈동자", "사랑해"),
+            readings = listOf("키미노 히토미", null),
+        )
+        // AI reading_ko takes priority over fallback Romanizer
+        assertEquals(
+            "키미노 히토미",
+            com.prism.music.ui.player.readingLine(aiWithReadings, 0, "君の瞳", fallbackRoman = "kimi no hitomi"),
+        )
+        // Pure Korean line never shows reading even if fallbackRoman is passed
+        assertNull(
+            com.prism.music.ui.player.readingLine(aiWithReadings, 1, "사랑해", fallbackRoman = "saranghae"),
+        )
+
+        // Legacy cache without readings_ko silently falls back to Romanizer for foreign lines
+        val legacyWithoutReadings = com.prism.music.data.lyrics.LyricsTranslator.Translation(
+            from = "ja",
+            to = "ko",
+            translations = listOf("너의 눈동자"),
+        )
+        assertEquals(
+            "kimi no hitomi",
+            com.prism.music.ui.player.readingLine(legacyWithoutReadings, 0, "君の瞳", fallbackRoman = "kimi no hitomi"),
+        )
+        // Before AI translation arrives (translation == null), silently falls back for foreign lines, omits Korean
+        assertEquals(
+            "kimi no hitomi",
+            com.prism.music.ui.player.readingLine(null, 0, "君の瞳", fallbackRoman = "kimi no hitomi"),
+        )
+        assertNull(
+            com.prism.music.ui.player.readingLine(null, 0, "사랑해", fallbackRoman = "saranghae"),
+        )
+    }
 }

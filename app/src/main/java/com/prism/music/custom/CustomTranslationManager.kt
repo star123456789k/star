@@ -386,7 +386,7 @@ Return ONLY the translated comment text with no quotes, prefixes, or explanation
                     merged[origIdx] = newText
                 }
             }
-            LyricsTranslator.Translation(res.from, res.to, merged)
+            LyricsTranslator.Translation(res.from, res.to, merged, res.readings)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

@@ -9,10 +9,33 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
+ * 가사 표시 모드 (가사 화면 및 미니 가사 카드 공통 적용).
+ */
+enum class LyricsDisplayMode(
+    val label: String,
+    val subtitle: String,
+) {
+    ORIGINAL_ONLY("원문만", "원문 가사만 표시"),
+    TRANSLATION("번역", "원문 + 번역"),
+    PRONUNCIATION_AND_TRANSLATION("발음+번역", "원문 + 한글 독음 + 번역");
+
+    val showsTranslation: Boolean get() = this != ORIGINAL_ONLY
+    val showsPronunciation: Boolean get() = this == PRONUNCIATION_AND_TRANSLATION
+
+    companion object {
+        val DEFAULT: LyricsDisplayMode = TRANSLATION
+
+        fun fromStored(raw: String?): LyricsDisplayMode =
+            entries.firstOrNull { it.name == raw } ?: DEFAULT
+    }
+}
+
+/**
  * 커스텀 설정값 관리 및 SharedPreferences 영속화
  */
 object CustomSettings {
     private const val PREFS_NAME = "star_custom_prefs"
+    private const val KEY_LYRICS_DISPLAY_MODE = "lyrics_display_mode"
     private const val KEY_STRIP_TRANSLATION = "strip_lyrics_translation"
     private const val KEY_STRIP_LYRICS_SCALE = "strip_lyrics_scale"
     private const val KEY_STRIP_TRANS_SCALE = "strip_trans_scale"
@@ -134,6 +157,29 @@ object CustomSettings {
     private var _liquidAmbientBackdropFlow: MutableStateFlow<Boolean>? = null
     private var _lyricsTransBrightnessFlow: MutableStateFlow<Float>? = null
     private var _disableDrcFlow: MutableStateFlow<Boolean>? = null
+    private var _lyricsDisplayModeFlow: MutableStateFlow<LyricsDisplayMode>? = null
+
+    private fun getLyricsDisplayModeFlow(context: Context): MutableStateFlow<LyricsDisplayMode> {
+        return _lyricsDisplayModeFlow ?: synchronized(this) {
+            _lyricsDisplayModeFlow ?: MutableStateFlow(getLyricsDisplayMode(context)).also {
+                _lyricsDisplayModeFlow = it
+            }
+        }
+    }
+
+    fun observeLyricsDisplayMode(context: Context): kotlinx.coroutines.flow.StateFlow<LyricsDisplayMode> =
+        getLyricsDisplayModeFlow(context.applicationContext)
+
+    fun getLyricsDisplayMode(context: Context): LyricsDisplayMode {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return LyricsDisplayMode.fromStored(prefs.getString(KEY_LYRICS_DISPLAY_MODE, null))
+    }
+
+    fun setLyricsDisplayMode(context: Context, mode: LyricsDisplayMode) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_LYRICS_DISPLAY_MODE, mode.name).commit()
+        getLyricsDisplayModeFlow(context).value = mode
+    }
 
     private fun getDisableDrcFlow(context: Context): MutableStateFlow<Boolean> {
         return _disableDrcFlow ?: synchronized(this) {
@@ -864,6 +910,7 @@ object CustomSettings {
         _liquidAmbientBackdropFlow?.value = isLiquidAmbientBackdropEnabled(context)
         _lyricsTransBrightnessFlow?.value = getLyricsTransBrightness(context)
         _disableDrcFlow?.value = isDisableDrcEnabled(context)
+        _lyricsDisplayModeFlow?.value = getLyricsDisplayMode(context)
     }
 
     @Composable
@@ -1134,6 +1181,14 @@ object CustomSettings {
     fun rememberDisableDrc(): Boolean {
         val context = LocalContext.current
         val flow = remember(context) { getDisableDrcFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberLyricsDisplayMode(): LyricsDisplayMode {
+        val context = LocalContext.current
+        val flow = remember(context) { getLyricsDisplayModeFlow(context) }
         val state by flow.collectAsState()
         return state
     }

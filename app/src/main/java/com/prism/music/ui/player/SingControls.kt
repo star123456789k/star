@@ -133,13 +133,14 @@ fun LyricsButtonsRow(
     val source = settings.lyrics.sourceButton
     val hasLyrics = !song.isEpisode && state.lines.any { !it.isGap && it.text.isNotBlank() }
     val canAnalyze = hasLyrics
+    val displayMode = com.prism.music.custom.CustomSettings.rememberLyricsDisplayMode()
     val aiConfigKey = com.prism.music.custom.CustomTranslationManager.rememberConfigKey()
-    val canRetranslateAi = hasLyrics && settings.lyrics.translate && remember(aiConfigKey) {
+    val canRetranslateAi = hasLyrics && displayMode.showsTranslation && remember(aiConfigKey) {
         com.prism.music.custom.CustomTranslationManager.isAiTranslationEnabled(context)
     }
     val refining = com.prism.music.custom.CustomTranslationManager.rememberIsRefining(song.id)
     var localShowAnalysis by remember(song.id) { mutableStateOf(false) }
-    if (!source && !canAnalyze && !canRetranslateAi) return
+    if (!source && !canAnalyze && !hasLyrics && !canRetranslateAi) return
     Row(
         modifier.fillMaxWidth().padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -152,6 +153,17 @@ fun LyricsButtonsRow(
         }
         if (canAnalyze) LyricsAnalyzeButton {
             if (onAnalyze != null) onAnalyze() else localShowAnalysis = true
+        }
+        if (hasLyrics) {
+            LyricsDisplayMenuButton(
+                mode = displayMode,
+                onSelect = { selected ->
+                    com.prism.music.custom.CustomSettings.setLyricsDisplayMode(context, selected)
+                    if (selected.showsTranslation != settings.lyrics.translate) {
+                        c.settings.setLyricsTranslate(selected.showsTranslation)
+                    }
+                },
+            )
         }
         if (canRetranslateAi) {
             LyricsTranslateMenuButton(
@@ -181,6 +193,149 @@ fun LyricsButtonsRow(
             lyricsLines = state.lines,
             onDismiss = { localShowAnalysis = false },
         )
+    }
+}
+
+@Composable
+private fun LyricsDisplayMenuButton(
+    mode: com.prism.music.custom.LyricsDisplayMode,
+    onSelect: (com.prism.music.custom.LyricsDisplayMode) -> Unit,
+) {
+    val shape = LocalUi.current.button
+    val haptics = rememberHaptics()
+    var menuOpen by remember { mutableStateOf(false) }
+    val isAccentMode = mode == com.prism.music.custom.LyricsDisplayMode.PRONUNCIATION_AND_TRANSLATION
+    Box {
+        com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+            modifier = Modifier
+                .height(SING_BUTTON)
+                .clip(shape)
+                .clickable(onClickLabel = "가사 표시 모드 선택") {
+                    haptics.tick()
+                    menuOpen = true
+                }
+                .testTag("lyrics_display_menu_button"),
+            shape = shape,
+            active = menuOpen || isAccentMode,
+            elevation = 6.dp,
+            fallbackBg = Color.White.copy(alpha = if (menuOpen || isAccentMode) 0.18f else 0.12f),
+            fallbackBorder = Color.White.copy(alpha = if (menuOpen || isAccentMode) 0.28f else 0.20f),
+        ) {
+            Row(
+                Modifier.padding(start = 11.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = PrismIcons.Visible,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.92f),
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    text = "표시",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White.copy(alpha = 0.94f),
+                    maxLines = 1,
+                )
+                Icon(
+                    imageVector = PrismIcons.ChevronDown,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.65f),
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
+        if (menuOpen) {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val risePx = with(density) { (SING_BUTTON + 8.dp).roundToPx() }
+            androidx.compose.ui.window.Popup(
+                alignment = Alignment.BottomCenter,
+                offset = androidx.compose.ui.unit.IntOffset(0, -risePx),
+                onDismissRequest = { menuOpen = false },
+                properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+            ) {
+                val popupShape = RoundedCornerShape(18.dp)
+                val itemShape = RoundedCornerShape(com.prism.music.custom.CustomLiquidGlass.concentricRadius(18.dp, 6.dp))
+                com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+                    modifier = Modifier
+                        .widthIn(min = 216.dp)
+                        .testTag("lyrics_display_glass_menu"),
+                    shape = popupShape,
+                    elevation = 12.dp,
+                    fallbackBg = com.prism.music.custom.CustomLiquidGlass.recessedGlassFill(dark = true, alpha = 0.72f),
+                    fallbackBorder = Color.White.copy(alpha = 0.24f),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .background(Color.Black.copy(alpha = 0.14f), popupShape)
+                            .then(
+                                with(com.prism.music.custom.CustomLiquidGlass) {
+                                    Modifier.specularGlassBorder(
+                                        shape = popupShape,
+                                        dark = true,
+                                        width = 1.dp,
+                                        elevated = true,
+                                    )
+                                }
+                            )
+                            .padding(6.dp),
+                    ) {
+                        val entries = com.prism.music.custom.LyricsDisplayMode.entries
+                        entries.forEachIndexed { index, option ->
+                            val selected = option == mode
+                            if (index > 0) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp)
+                                        .height(0.6.dp)
+                                        .background(Color.White.copy(alpha = 0.12f)),
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(itemShape)
+                                    .background(if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent, itemShape)
+                                    .clickable {
+                                        menuOpen = false
+                                        haptics.tick()
+                                        onSelect(option)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    .testTag("lyrics_display_option_${option.name.lowercase()}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = option.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = Color.White.copy(alpha = if (selected) 0.98f else 0.90f),
+                                        maxLines = 1,
+                                    )
+                                    Text(
+                                        text = option.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = if (selected) 0.72f else 0.56f),
+                                        maxLines = 1,
+                                    )
+                                }
+                                if (selected) {
+                                    Icon(
+                                        imageVector = PrismIcons.Check,
+                                        contentDescription = "선택됨",
+                                        tint = Color.White.copy(alpha = 0.95f),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

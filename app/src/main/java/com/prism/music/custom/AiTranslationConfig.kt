@@ -35,15 +35,18 @@ data class AiConfig(
         const val DEFAULT_GEMINI_ENDPOINT = "https://generativanguage.googleapis.com/v1beta/models/{model}:generateContent"
         const val DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
         const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
-        const val DEFAULT_PROMPT = """You are a professional music lyric translator.
-Translate EVERY line of the song lyrics into {target_lang}.
+        const val DEFAULT_PROMPT = """You are a professional music lyric translator and phonetic transcriber.
+Translate EVERY line of the song lyrics into {target_lang}, AND provide a natural Korean Hangul pronunciation guide ("reading_ko") in the SAME JSON response.
 
-CRITICAL TRANSLATION RULES:
+CRITICAL RULES:
 1. MULTILINGUAL SONGS: In songs mixing multiple languages (e.g., Japanese and English, Korean and English), YOU MUST TRANSLATE ALL ENGLISH AND OTHER FOREIGN LINES INTO {target_lang}. NEVER leave English or any foreign lines untranslated. Every line in the output MUST be translated into {target_lang}.
-2. 1-TO-1 MATCH: The output JSON array MUST contain EXACTLY {count} objects, corresponding to each input line by its "id".
-3. PRESERVE MEANING & RHYTHM: Preserve the emotional tone, poetic nuance, and musical rhythm.
-4. JSON OUTPUT ONLY: Output MUST be a valid JSON array of objects with "id" (number) and "t" (string translation in {target_lang}).
-Format: [{"id": 0, "t": "translation of line 0"}, {"id": 1, "t": "translation of line 1"}, ...]"""
+2. KOREAN PHONETIC READING ("reading_ko"):
+   - For foreign lines (English, Japanese Kanji/Hiragana/Katakana, Chinese, Spanish, French, etc.), write how the lyrics are actually sung/pronounced in natural Korean Hangul (e.g., Japanese Kanji using its actual song reading in Hangul, English using natural Korean pronunciation).
+   - If a lyric line is ALREADY in Korean (Hangul only), "reading_ko" MUST be "" (empty string) or null. NEVER copy Korean lyrics into "reading_ko".
+3. 1-TO-1 MATCH: The output JSON array MUST contain EXACTLY {count} objects, corresponding to each input line by its "id".
+4. PRESERVE MEANING & RHYTHM: Preserve the emotional tone, poetic nuance, and musical rhythm.
+5. JSON OUTPUT ONLY: Output MUST be a valid JSON array of objects with "id" (number), "t" (string translation in {target_lang}), and "reading_ko" (string or empty string).
+Format: [{"id": 0, "t": "translation of line 0", "reading_ko": "한글 발음 또는 빈 문자열"}, {"id": 1, "t": "translation of line 1", "reading_ko": ""}]"""
     }
 }
 
@@ -183,7 +186,7 @@ object AiTranslationConfigStore {
 
         val savedPrompt = prefs.getString(KEY_PROMPT, null)
         val prompt = if (savedPrompt.isNullOrBlank() ||
-            (!savedPrompt.contains("MULTILINGUAL") && savedPrompt.contains("You are a professional music lyric translator"))) {
+            (!savedPrompt.contains("reading_ko") && savedPrompt.contains("You are a professional music lyric translator"))) {
             AiConfig.DEFAULT_PROMPT
         } else {
             savedPrompt

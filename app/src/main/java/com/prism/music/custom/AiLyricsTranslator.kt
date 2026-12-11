@@ -12,6 +12,16 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -51,6 +61,11 @@ object AiLyricsTranslator {
     internal data class UniqueLyricGroup(
         val text: String,
         val indices: List<Int>,
+    )
+
+    data class TranslatedLineEntry(
+        val translation: String,
+        val readingKo: String? = null,
     )
 
     fun clearMemoryCache() {
@@ -129,6 +144,47 @@ object AiLyricsTranslator {
         return File(cacheDir(context), "$key.json")
     }
 
+    @Serializable
+    private data class CachedAiTranslationPayload(
+        val from: String? = "auto",
+        val to: String = "",
+        val refined: Boolean = false,
+        val translations: List<String?> = emptyList(),
+        @SerialName("readings_ko") val readingsKo: List<String?> = emptyList(),
+    )
+
+    private val cacheJson = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        isLenient = true
+    }
+
+    internal fun parseCachedTranslationJson(text: String): LyricsTranslator.Translation? {
+        return runCatching {
+            val payload = cacheJson.decodeFromString<CachedAiTranslationPayload>(text)
+            val list = payload.translations.map { it?.takeIf { s -> s.isNotBlank() } }
+            if (list.none { it != null }) return@runCatching null
+            val readings = payload.readingsKo.map { raw ->
+                raw?.trim()?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+            }
+            LyricsTranslator.Translation(payload.from ?: "auto", payload.to, list, readings)
+        }.getOrNull()
+    }
+
+    internal fun serializeCachedTranslationJson(
+        translation: LyricsTranslator.Translation,
+        refined: Boolean = false,
+    ): String {
+        val payload = CachedAiTranslationPayload(
+            from = translation.from ?: "auto",
+            to = translation.to,
+            refined = refined,
+            translations = translation.translations,
+            readingsKo = translation.readings.map { it?.takeIf { s -> s.isNotBlank() } },
+        )
+        return cacheJson.encodeToString(payload)
+    }
+
     private fun loadFromCache(context: Context, key: String): LyricsTranslator.Translation? {
         synchronized(memCache) {
             memCache[key]?.let { return it }
@@ -139,19 +195,7 @@ object AiLyricsTranslator {
 
         return runCatching {
             val text = file.readText(Charsets.UTF_8)
-            val json = JSONObject(text)
-            val from = json.optString("from", "auto")
-            val to = json.optString("to", "")
-            val arr = json.getJSONArray("translations")
-            val list = mutableListOf<String?>()
-            var nonEmpty = 0
-            for (i in 0 until arr.length()) {
-                val v = if (arr.isNull(i)) null else arr.getString(i).takeIf { it.isNotBlank() }
-                if (v != null) nonEmpty++
-                list.add(v)
-            }
-            if (nonEmpty == 0) return@runCatching null
-            val translation = LyricsTranslator.Translation(from, to, list)
+            val translation = parseCachedTranslationJson(text) ?: return@runCatching null
             synchronized(memCache) { memCache[key] = translation }
             translation
         }.getOrNull()
@@ -168,18 +212,9 @@ object AiLyricsTranslator {
         }
 
         runCatching {
-            val json = JSONObject().apply {
-                put("from", translation.from ?: "auto")
-                put("to", translation.to)
-                put("refined", refined)
-                val arr = JSONArray()
-                translation.translations.forEach { line ->
-                    if (line == null) arr.put(JSONObject.NULL) else arr.put(line)
-                }
-                put("translations", arr)
-            }
+            val serialized = serializeCachedTranslationJson(translation, refined)
             val file = getCacheFile(context, key)
-            file.writeText(json.toString(), Charsets.UTF_8)
+            file.writeText(serialized, Charsets.UTF_8)
         }
     }
 
@@ -210,6 +245,37 @@ object AiLyricsTranslator {
 
     private fun containsCyrillic(text: String): Boolean {
         return text.any { it in '\u0400'..'\u04FF' }
+    }
+
+    /**
+     * 원문이 이미 순수 한국어(한글+숫자/기호만 포함, 외국어 문자 없음)인지 판별합니다.
+     * 순수 한국어 가사에는 한글 독음(reading_ko)이 중복 노출되지 않도록 차단합니다.
+     */
+    internal fun isPureKoreanLine(text: String): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return false
+        val hasHangul = containsHangul(trimmed)
+        if (!hasHangul) return false
+        val hasForeign = trimmed.any { ch ->
+            ch in 'a'..'z' || ch in 'A'..'Z' ||
+                ch in '\u3040'..'\u30FF' ||
+                ch in '\u4E00'..'\u9FFF' ||
+                ch in '\u0400'..'\u04FF' ||
+                (ch.isLetter() && ch !in '\uAC00'..'\uD7A3' && ch !in '\u3131'..'\u318E')
+        }
+        return !hasForeign
+    }
+
+    /**
+     * AI가 반환한 reading_ko를 정제합니다.
+     * - 빈 문자열 / "null" / 원문과 동일한 문자열 / 순수 한국어 가사인 경우 null 반환.
+     */
+    internal fun sanitizeReadingKo(origLine: String, rawReading: String?): String? {
+        val cleaned = rawReading?.trim() ?: return null
+        if (cleaned.isEmpty() || cleaned.equals("null", ignoreCase = true)) return null
+        if (isPureKoreanLine(origLine)) return null
+        if (cleaned.equals(origLine.trim(), ignoreCase = true)) return null
+        return cleaned
     }
 
     /**
@@ -347,7 +413,7 @@ object AiLyricsTranslator {
 
             val client = aiClient(http)
             val useIdObjects = config.prompt.contains("\"id\"")
-            val uniqueResultMap = ConcurrentHashMap<Int, String>()
+            val uniqueResultMap = ConcurrentHashMap<Int, TranslatedLineEntry>()
 
             // 고유 라인 55줄 이하(일반 곡 90~110줄 상당)는 1회 호출, 초대형 곡은 최대 2청크 병렬 처리
             val indexedGroups = uniqueGroups.withIndex().toList()
@@ -369,15 +435,16 @@ object AiLyricsTranslator {
 
             // 다국어 혼합곡(영어·일본어·중국어 등) 미번역 누수 라인을 고유 그룹 단위로 2차 집중 보완
             val repairGroups = indexedGroups.filter { (groupIdx, group) ->
-                needsTargetRepair(group.text, uniqueResultMap[groupIdx], targetLang)
+                needsTargetRepair(group.text, uniqueResultMap[groupIdx]?.translation, targetLang)
             }
             if (repairGroups.isNotEmpty() && repairGroups.size <= UNIQUE_CHUNK_SIZE) {
                 val langName = getReadableLang(targetLang)
-                val repairPrompt = """You are a music lyric translator.
-Translate ALL of the following lines into $langName.
+                val repairPrompt = """You are a music lyric translator and phonetic transcriber.
+Translate ALL of the following lines into $langName and provide a natural Korean Hangul pronunciation ("reading_ko").
 IMPORTANT: These lines are untranslated foreign phrases (English, Japanese, Chinese, etc.) from a multilingual song.
 YOU MUST TRANSLATE EVERY SINGLE LINE INTO NATURAL $langName. NEVER copy the source text back unchanged.
-Return ONLY a JSON array of objects with "id" (number) and "t" (string translation in $langName): [{"id": 0, "t": "..."}]"""
+For Korean-only lines, "reading_ko" MUST be "".
+Return ONLY a JSON array of objects with "id" (number), "t" (string translation in $langName), and "reading_ko" (string): [{"id": 0, "t": "...", "reading_ko": "..."}]"""
 
                 val repairArray = JSONArray()
                 repairGroups.forEachIndexed { localId, (_, group) ->
@@ -391,11 +458,18 @@ Return ONLY a JSON array of objects with "id" (number) and "t" (string translati
                         AiProvider.OPENAI -> callOpenAi(client, config, repairPrompt, repairArray, targetLang)
                         AiProvider.GEMINI -> callGemini(client, config, repairPrompt, repairArray, targetLang)
                     }
-                    val repairedMap = parseTranslatedLines(repairRaw, repairGroups.size)
+                    val repairedMap = parseTranslatedEntries(repairRaw, repairGroups.size)
                     for (localId in repairGroups.indices) {
-                        val newTrans = repairedMap[localId]
-                        if (!newTrans.isNullOrBlank()) {
-                            uniqueResultMap[repairGroups[localId].index] = newTrans
+                        val repairedEntry = repairedMap[localId]
+                        if (repairedEntry != null && repairedEntry.translation.isNotBlank()) {
+                            val groupIdx = repairGroups[localId].index
+                            val origText = repairGroups[localId].value.text
+                            val prevReading = uniqueResultMap[groupIdx]?.readingKo
+                            val reading = sanitizeReadingKo(origText, repairedEntry.readingKo) ?: prevReading
+                            uniqueResultMap[groupIdx] = TranslatedLineEntry(
+                                translation = repairedEntry.translation,
+                                readingKo = reading,
+                            )
                         }
                     }
                 }
@@ -403,13 +477,17 @@ Return ONLY a JSON array of objects with "id" (number) and "t" (string translati
 
             // 고유 그룹 결과를 원본의 모든 반복 인덱스(후렴 등)로 일관되게 전개
             val resultMap = mutableMapOf<Int, String>()
+            val readingMap = mutableMapOf<Int, String>()
             var translatableLineCount = 0
             uniqueGroups.forEachIndexed { groupIdx, group ->
                 translatableLineCount += group.indices.size
-                val trans = uniqueResultMap[groupIdx]
-                if (!trans.isNullOrBlank()) {
+                val entry = uniqueResultMap[groupIdx]
+                if (entry != null && entry.translation.isNotBlank()) {
                     for (origIdx in group.indices) {
-                        resultMap[origIdx] = trans
+                        resultMap[origIdx] = entry.translation
+                        if (!entry.readingKo.isNullOrBlank()) {
+                            readingMap[origIdx] = entry.readingKo
+                        }
                     }
                 }
             }
@@ -421,7 +499,8 @@ Return ONLY a JSON array of objects with "id" (number) and "t" (string translati
             }
 
             val fullTranslations = lines.indices.map { resultMap[it] }
-            val result = LyricsTranslator.Translation("auto", targetLang, fullTranslations)
+            val fullReadings = if (readingMap.isNotEmpty()) lines.indices.map { readingMap[it] } else emptyList()
+            val result = LyricsTranslator.Translation("auto", targetLang, fullTranslations, fullReadings)
 
             // 검증 통과 시 로컬 파일 캐시에 저장
             saveToCache(context, key, result)
@@ -435,7 +514,7 @@ Return ONLY a JSON array of objects with "id" (number) and "t" (string translati
         chunk: List<IndexedValue<UniqueLyricGroup>>,
         useIdObjects: Boolean,
         targetLang: String,
-        outMap: ConcurrentHashMap<Int, String>,
+        outMap: ConcurrentHashMap<Int, TranslatedLineEntry>,
     ) {
         val inputJsonArray = JSONArray()
         chunk.forEachIndexed { localId, (_, group) ->
@@ -454,11 +533,15 @@ Return ONLY a JSON array of objects with "id" (number) and "t" (string translati
             AiProvider.GEMINI -> callGemini(client, config, config.prompt, inputJsonArray, targetLang)
         }
 
-        val parsedMap = parseTranslatedLines(raw, chunk.size)
+        val parsedMap = parseTranslatedEntries(raw, chunk.size)
         for (localId in chunk.indices) {
-            val trans = parsedMap[localId]
-            if (!trans.isNullOrBlank()) {
-                outMap[chunk[localId].index] = trans
+            val entry = parsedMap[localId]
+            if (entry != null && entry.translation.isNotBlank()) {
+                val origText = chunk[localId].value.text
+                outMap[chunk[localId].index] = TranslatedLineEntry(
+                    translation = entry.translation,
+                    readingKo = sanitizeReadingKo(origText, entry.readingKo),
+                )
             }
         }
     }
@@ -483,7 +566,9 @@ Return ONLY a JSON array of objects with "id" (number) and "t" (string translati
         pruneIdleLocks()
         val mutex = inFlightLocks.computeIfAbsent("refine_$key") { Mutex() }
         mutex.withLock {
-            val existingDraft = loadFromCache(context, key)?.translations
+            val existingCached = loadFromCache(context, key)
+            val existingDraft = existingCached?.translations
+            val existingReadings = existingCached?.readings
             val wantedEntries = mutableListOf<Pair<Int, String>>()
             lines.forEachIndexed { index, line ->
                 val trimmed = line.trim()
@@ -511,7 +596,7 @@ Return ONLY a JSON array of objects with "id" (number) and "t" (string translati
             }
 
             val refineSystemPrompt = """You are an acclaimed lyricist, literary translator, and music director specializing in translating song lyrics into $langName.
-Your task is to REFINE and ELEVATE the translation of the following song lyrics beyond mere literal meaning transfer.
+Your task is to REFINE and ELEVATE the translation of the following song lyrics beyond mere literal meaning transfer, while also providing accurate Korean Hangul pronunciation ("reading_ko") in the same JSON response.
 
 ${if (songMeta.isNotBlank()) "Song Context: $songMeta\n" else ""}Guidelines for Musical & Literary Refinement:
 1. Musicality & Rhythm (음악적 요소): Shape each line's cadence, syllable flow, breath phrasing, and natural rhythm so it feels lyrical and singable alongside the melody. Preserve subtle rhyme, assonance, and euphony where natural.
@@ -519,15 +604,16 @@ ${if (songMeta.isNotBlank()) "Song Context: $songMeta\n" else ""}Guidelines for 
 3. Chorus & Motif Consistency (후렴·반복미): Shape hooks and key phrases into memorable, emotionally resonant refrains.
 4. Faithful Essence (원곡 정서 보존): Never invent unrelated ideas or distort the core meaning/emotion of the original lyric.
 5. Complete Translation (누락 금지): Translate ALL lines into natural $langName (including mixed English/foreign phrases). Never leave foreign lines untranslated unless it is a pure proper noun.
-6. Strict Line Alignment (1:1 줄 매칭): Each input item has an "id", "orig" (original lyric), and optionally "draft" (existing translation to critique and improve). Return ONLY a valid JSON array of objects with exact matching "id" and refined "t":
-[{"id": 0, "t": "..."}, {"id": 1, "t": "..."}]
+6. Korean Pronunciation ("reading_ko"): For foreign lines (English, Japanese Kanji/Kana, Chinese, etc.), include natural Korean Hangul pronunciation of how the lyric is sung. If the original line is ALREADY in Korean (Hangul only), "reading_ko" MUST be "" (empty string) or null.
+7. Strict Line Alignment (1:1 줄 매칭): Each input item has an "id", "orig" (original lyric), and optionally "draft" (existing translation to critique and improve). Return ONLY a valid JSON array of objects with exact matching "id", refined "t", and "reading_ko":
+[{"id": 0, "t": "...", "reading_ko": "..."}, {"id": 1, "t": "...", "reading_ko": ""}]
 Do NOT include explanations, markdown fences, or extra keys."""
 
             // 중복 제거된 고유 라인 기준 70줄 이하(원곡 120~150줄 상당)는 1회 호출로 전체 정서 일관성 극대화
             val chunkSize = if (uniqueGroups.size <= 70) uniqueGroups.size else 50
             val indexedGroups = uniqueGroups.withIndex().toList()
             val chunks = indexedGroups.chunked(chunkSize)
-            val uniqueRefinedMap = ConcurrentHashMap<Int, String>()
+            val uniqueRefinedMap = ConcurrentHashMap<Int, TranslatedLineEntry>()
 
             val semaphore = Semaphore(MAX_CONCURRENT_CHUNKS)
             coroutineScope {
@@ -546,7 +632,7 @@ Do NOT include explanations, markdown fences, or extra keys."""
                                     }
                                 })
                             }
-                            val userContent = "Refine ALL ${chunk.size} unique lines below into poetic, musical $langName lyrics (JSON Array):\n$inputArray"
+                            val userContent = "Refine ALL ${chunk.size} unique lines below into poetic, musical $langName lyrics with Korean pronunciation reading_ko (JSON Array):\n$inputArray"
                             val raw = when (config.provider) {
                                 AiProvider.OPENAI -> requestOpenAi(
                                     client, config, refineSystemPrompt, userContent,
@@ -557,11 +643,15 @@ Do NOT include explanations, markdown fences, or extra keys."""
                                     temperature = 0.55, maxTokens = 8192, jsonOutput = true
                                 )
                             }
-                            val parsedMap = parseTranslatedLines(raw, chunk.size)
+                            val parsedMap = parseTranslatedEntries(raw, chunk.size)
                             for (localId in chunk.indices) {
-                                val refined = parsedMap[localId]
-                                if (!refined.isNullOrBlank()) {
-                                    uniqueRefinedMap[chunk[localId].index] = refined
+                                val entry = parsedMap[localId]
+                                if (entry != null && entry.translation.isNotBlank()) {
+                                    val origText = chunk[localId].value.text
+                                    uniqueRefinedMap[chunk[localId].index] = TranslatedLineEntry(
+                                        translation = entry.translation,
+                                        readingKo = sanitizeReadingKo(origText, entry.readingKo),
+                                    )
                                 }
                             }
                         }
@@ -569,18 +659,27 @@ Do NOT include explanations, markdown fences, or extra keys."""
                 }.awaitAll()
             }
 
-            // 고유 그룹 결과를 원본의 모든 반복 인덱스로 전개 (누락 시 기존 초안 폴백)
+            // 고유 그룹 결과를 원본의 모든 반복 인덱스로 전개 (누락 시 기존 초안·독음 폴백)
             val resultMap = mutableMapOf<Int, String>()
+            val readingMap = mutableMapOf<Int, String>()
             var translatableLineCount = 0
             uniqueGroups.forEachIndexed { groupIdx, group ->
                 translatableLineCount += group.indices.size
-                val refined = uniqueRefinedMap[groupIdx]
+                val refinedEntry = uniqueRefinedMap[groupIdx]
+                val refined = refinedEntry?.translation
                     ?: group.indices.firstNotNullOfOrNull { idx ->
                         existingDraft?.getOrNull(idx)?.takeIf { it.isNotBlank() }
+                    }
+                val reading = refinedEntry?.readingKo
+                    ?: group.indices.firstNotNullOfOrNull { idx ->
+                        sanitizeReadingKo(group.text, existingReadings?.getOrNull(idx))
                     }
                 if (!refined.isNullOrBlank()) {
                     for (origIdx in group.indices) {
                         resultMap[origIdx] = refined
+                        if (!reading.isNullOrBlank()) {
+                            readingMap[origIdx] = reading
+                        }
                     }
                 }
             }
@@ -591,7 +690,8 @@ Do NOT include explanations, markdown fences, or extra keys."""
             }
 
             val fullTranslations = lines.indices.map { resultMap[it] }
-            val result = LyricsTranslator.Translation("auto", targetLang, fullTranslations)
+            val fullReadings = if (readingMap.isNotEmpty()) lines.indices.map { readingMap[it] } else emptyList()
+            val result = LyricsTranslator.Translation("auto", targetLang, fullTranslations, fullReadings)
             saveToCache(context, key, result, refined = true)
             result
         }
@@ -1006,9 +1106,74 @@ Do NOT include explanations, markdown fences, or extra keys."""
         return extracted
     }
 
-    fun parseTranslatedLines(rawContent: String, wantedCount: Int): Map<Int, String> {
+    private fun JSONObject.optNonNullString(vararg keys: String): String? {
+        for (key in keys) {
+            if (!has(key) || isNull(key)) continue
+            val value = optString(key, "").trim()
+            if (value.isNotEmpty() && !value.equals("null", ignoreCase = true)) {
+                return value
+            }
+        }
+        return null
+    }
+
+    private fun JsonObject.optNonNullKxString(vararg keys: String): String? {
+        for (key in keys) {
+            val elem = this[key] ?: continue
+            if (elem is JsonNull) continue
+            val value = (elem as? JsonPrimitive)?.contentOrNull?.trim() ?: continue
+            if (value.isNotEmpty() && !value.equals("null", ignoreCase = true)) {
+                return value
+            }
+        }
+        return null
+    }
+
+    private fun parseKxJsonArray(arr: JsonArray, out: MutableMap<Int, TranslatedLineEntry>) {
+        arr.forEachIndexed { i, item ->
+            when (item) {
+                is JsonObject -> {
+                    val id = (item["id"] as? JsonPrimitive)?.intOrNull ?: i
+                    val trans = item.optNonNullKxString("t", "trans", "translation", "text")
+                    val reading = item.optNonNullKxString("reading_ko", "readingKo", "pronunciation_ko", "reading")
+                    if (!trans.isNullOrBlank()) {
+                        out[id] = TranslatedLineEntry(translation = trans, readingKo = reading)
+                    }
+                }
+                is JsonPrimitive -> {
+                    if (item.isString) {
+                        val trans = item.content.trim()
+                        if (trans.isNotBlank()) {
+                            out[i] = TranslatedLineEntry(translation = trans, readingKo = null)
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    fun parseTranslatedEntries(rawContent: String, wantedCount: Int): Map<Int, TranslatedLineEntry> {
         val text = AiJsonUtils.stripCodeFences(rawContent)
-        val resultMap = mutableMapOf<Int, String>()
+        val resultMap = mutableMapOf<Int, TranslatedLineEntry>()
+
+        // 0. kotlinx.serialization fast-path (works identically on Android & JVM tests)
+        runCatching {
+            val elem = cacheJson.parseToJsonElement(text)
+            when (elem) {
+                is JsonArray -> parseKxJsonArray(elem, resultMap)
+                is JsonObject -> {
+                    for (v in elem.values) {
+                        if (v is JsonArray) {
+                            parseKxJsonArray(v, resultMap)
+                            if (resultMap.isNotEmpty()) break
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+        if (resultMap.isNotEmpty()) return resultMap
 
         // 1. 문자열·이스케이프 인식 견고한 JSONArray 파싱 (trailing comma, MAX_TOKENS 절단 복구 포함)
         val jsonArr = AiJsonUtils.parseJsonArrayRobust(text)
@@ -1017,21 +1182,16 @@ Do NOT include explanations, markdown fences, or extra keys."""
                 when (val item = jsonArr.opt(i)) {
                     is JSONObject -> {
                         val id = item.optInt("id", i)
-                        val trans = item.optString("t", "").ifBlank {
-                            item.optString("trans", "").ifBlank {
-                                item.optString("translation", "").ifBlank {
-                                    item.optString("text", "")
-                                }
-                            }
-                        }.trim()
-                        if (trans.isNotBlank()) {
-                            resultMap[id] = trans
+                        val trans = item.optNonNullString("t", "trans", "translation", "text")
+                        val reading = item.optNonNullString("reading_ko", "readingKo", "pronunciation_ko", "reading")
+                        if (!trans.isNullOrBlank()) {
+                            resultMap[id] = TranslatedLineEntry(translation = trans, readingKo = reading)
                         }
                     }
                     is String -> {
                         val trans = item.trim()
                         if (trans.isNotBlank()) {
-                            resultMap[i] = trans
+                            resultMap[i] = TranslatedLineEntry(translation = trans, readingKo = null)
                         }
                     }
                 }
@@ -1041,29 +1201,38 @@ Do NOT include explanations, markdown fences, or extra keys."""
 
         // 2. JSON 객체가 wrapped object(예: {"translations": [...]})인 경우 복구
         val objWrap = AiJsonUtils.parseJsonObjectRobust(text)
-        if (objWrap != null) {
-            val keys = objWrap.keys()
+        val keys = objWrap?.keys()
+        if (objWrap != null && keys != null) {
             while (keys.hasNext()) {
                 val arr = objWrap.optJSONArray(keys.next())
                 if (arr != null) {
-                    val inner = parseTranslatedLines(arr.toString(), wantedCount)
+                    val inner = parseTranslatedEntries(arr.toString(), wantedCount)
                     if (inner.isNotEmpty()) return inner
                 }
             }
         }
 
-        // 3. 부분 손상된 JSON에서 {"id": N, "t": "..."} 정규식 추출 복구
-        val pairRegex = Regex("""\{[^}]*?"id"\s*:\s*(\d+)[^}]*?"(?:t|trans|translation|text)"\s*:\s*"((?:[^"\\]|\\.)*)"[^}]*?\}""")
-        val matches = pairRegex.findAll(text).toList()
+        // 3. 부분 손상된 JSON에서 개별 오브젝트 추출 복구 (id, t, reading_ko)
+        val objRegex = Regex("""\{[^{}]*"id"\s*:\s*(\d+)[^{}]*\}""")
+        val tRegex = Regex(""""(?:t|trans|translation|text)"\s*:\s*"((?:[^"\\]|\\.)*)"""")
+        val rRegex = Regex(""""(?:reading_ko|readingKo|pronunciation_ko|reading)"\s*:\s*"((?:[^"\\]|\\.)*)"""")
+        val matches = objRegex.findAll(text).toList()
         if (matches.isNotEmpty()) {
             for (m in matches) {
                 val id = m.groupValues[1].toIntOrNull() ?: continue
-                val t = m.groupValues[2]
+                val block = m.value
+                val tMatch = tRegex.find(block) ?: continue
+                val t = tMatch.groupValues[1]
                     .replace("\\\"", "\"")
                     .replace("\\n", " ")
                     .trim()
+                val r = rRegex.find(block)?.groupValues?.get(1)
+                    ?.replace("\\\"", "\"")
+                    ?.replace("\\n", " ")
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
                 if (t.isNotBlank()) {
-                    resultMap[id] = t
+                    resultMap[id] = TranslatedLineEntry(translation = t, readingKo = r)
                 }
             }
             if (resultMap.isNotEmpty()) return resultMap
@@ -1088,9 +1257,12 @@ Do NOT include explanations, markdown fences, or extra keys."""
 
         fallbackLines.forEachIndexed { index, line ->
             if (index < wantedCount) {
-                resultMap[index] = line
+                resultMap[index] = TranslatedLineEntry(translation = line, readingKo = null)
             }
         }
         return resultMap
     }
+
+    fun parseTranslatedLines(rawContent: String, wantedCount: Int): Map<Int, String> =
+        parseTranslatedEntries(rawContent, wantedCount).mapValues { it.value.translation }
 }

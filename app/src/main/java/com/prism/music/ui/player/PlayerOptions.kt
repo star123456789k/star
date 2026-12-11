@@ -261,19 +261,20 @@ fun PlayerOptionsSheet(
     // Lyrics
     put(MenuAction.LYRICS_SOURCE, ActionItem(PrismIcons.Lyrics, tr(R.string.lyrics_source), onClick = onLyricsSource))
     put(MenuAction.LYRICS_TIMING, ActionItem(PrismIcons.Timer, tr(R.string.lyrics_timing), onClick = onLyricsTiming))
+    val appContext = androidx.compose.ui.platform.LocalContext.current
+    val currentDisplayMode = com.prism.music.custom.CustomSettings.rememberLyricsDisplayMode()
     put(
         MenuAction.TRANSLATE,
-        ActionItem(PrismIcons.Translate, tr(R.string.translate_lyrics), value = if (translating) tr(R.string.into, translateInto) else tr(R.string.off), active = translating, keepOpen = true) {
-            c.settings.setLyricsTranslate(!translating)
+        ActionItem(PrismIcons.Translate, tr(R.string.translate_lyrics), value = if (currentDisplayMode.showsTranslation) tr(R.string.into, translateInto) else tr(R.string.off), active = currentDisplayMode.showsTranslation, keepOpen = true) {
+            val nextOn = !currentDisplayMode.showsTranslation
+            c.settings.setLyricsTranslate(nextOn)
+            com.prism.music.custom.CustomSettings.setLyricsDisplayMode(
+                appContext,
+                if (nextOn) com.prism.music.custom.LyricsDisplayMode.TRANSLATION else com.prism.music.custom.LyricsDisplayMode.ORIGINAL_ONLY,
+            )
         },
     )
-    // This song in Latin letters, or not (whatever Settings → Lyrics says for songs in general).
-    if (romanizable) {
-        val romanOn = romanizeMode(song.id) != com.prism.music.data.prefs.RomanizeMode.OFF
-        put(MenuAction.ROMANIZE, ActionItem(PrismIcons.Romanize, tr(R.string.romanize_lyrics), value = if (romanOn) tr(R.string.on_2) else tr(R.string.off), active = romanOn, keepOpen = true) {
-            c.romanizer.setOverride(song.id, !romanOn)
-        })
-    }
+    // Legacy standalone ROMANIZE action removed; pronunciation display is unified under the lyrics '표시' menu.
     put(MenuAction.LYRICS_AGAIN, ActionItem(PrismIcons.Refresh, tr(R.string.download_lyrics_again)) { onRedownloadLyrics(); toast(tr(R.string.downloading_lyrics_again)) })
     // Into your own FLAC / MP3 file, for other players (#16).
     if (local || c.downloads.downloads.value[song.id]?.lossless == true) put(MenuAction.LYRICS_INTO_FILE, ActionItem(PrismIcons.Download, tr(R.string.save_lyrics_into_the_file)) { c.lyricsToFiles.request(listOf(song)) })
@@ -1018,7 +1019,7 @@ fun MenuEditorContent(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
         ) else QuickActions(tiles.map { a -> ActionItem(menuIcon(a), menuLabel(a)) { onTiles(tiles - a) } }) { it.onClick() }
         MenuGroup.entries.forEach { g ->
-            val actions = MenuAction.entries.filter { it != MenuAction.SING && it != MenuAction.BEST_PART && it.group == g && (!it.fromPlayer || (it.foldable && it in fromPlayer)) }
+            val actions = MenuAction.entries.filter { it != MenuAction.SING && it != MenuAction.BEST_PART && it != MenuAction.ROMANIZE && it.group == g && (!it.fromPlayer || (it.foldable && it in fromPlayer)) }
             Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp)) {
                 Eyebrow(g.label, Modifier.padding(start = 8.dp, bottom = 8.dp))
                 Column(Modifier.fillMaxWidth().pane(LocalUi.current.card)) {

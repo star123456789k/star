@@ -370,12 +370,24 @@ internal fun LsColorRows(d: AppSettings) {
 internal fun LsLanguageRows(d: AppSettings) {
     val s = LocalAppSettings.current
     val prefs = LocalContainer.current.settings
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val translate = translateToMerged(s.lyrics.translate, s.lyrics.translateTo)
     PickListRow(
         tr(R.string.translate_into), listOf(LS_TRANSLATE_OFF) + LS_TRANSLATE_LANGUAGES.map { it.first }, translate, ::translateLabel,
         info = tr(R.string.for_songs_in_another_language_machine),
         changed = translate != translateToMerged(d.lyrics.translate, d.lyrics.translateTo), searchable = true,
-        onPick = { code -> if (code == LS_TRANSLATE_OFF) prefs.setLyricsTranslate(false) else { prefs.setLyricsTranslateTo(code); prefs.setLyricsTranslate(true) } },
+        onPick = { code ->
+            if (code == LS_TRANSLATE_OFF) {
+                prefs.setLyricsTranslate(false)
+                com.prism.music.custom.CustomSettings.setLyricsDisplayMode(ctx, com.prism.music.custom.LyricsDisplayMode.ORIGINAL_ONLY)
+            } else {
+                prefs.setLyricsTranslateTo(code)
+                prefs.setLyricsTranslate(true)
+                if (com.prism.music.custom.CustomSettings.getLyricsDisplayMode(ctx) == com.prism.music.custom.LyricsDisplayMode.ORIGINAL_ONLY) {
+                    com.prism.music.custom.CustomSettings.setLyricsDisplayMode(ctx, com.prism.music.custom.LyricsDisplayMode.TRANSLATION)
+                }
+            }
+        },
     )
     com.prism.music.custom.AiTranslationSettingsUi.AiTranslationSection()
     com.prism.music.custom.CustomSettingsUi.TitleTranslationSettingRow()
@@ -386,14 +398,6 @@ internal fun LsLanguageRows(d: AppSettings) {
     com.prism.music.custom.CustomSettingsUi.StripTopGapRow()
     com.prism.music.custom.CustomSettingsUi.FullscreenVideoLyricsScaleRows()
     com.prism.music.custom.FloatingLyricsSettingsUi.FloatingLyricsSection()
-    val romanize = romanizeToMerged(s.romanize, s.romanizeAll)
-    PickListRow(
-        tr(R.string.romanize_lyrics), romanizeOptions(s.romanizeAll), romanize, ::romanizeLabel,
-        info = tr(R.string.other_scripts_in_latin_letters_to) + " " + tr(R.string.korean_japanese_russian_and_greek_are),
-        changed = romanizeLabel(romanize) != romanizeLabel(romanizeToMerged(d.romanize, d.romanizeAll)), searchable = false,
-        onPick = { romanizeToStored(it).let { (mode, all) -> prefs.setRomanize(mode); prefs.setRomanizeAll(all) } },
-    )
-    LsKanjiRow()
     ChoiceRow(
         tr(R.string.translation_place), LyricsExtraPlace.entries, s.lyricsExtraPlace, { it.label }, info = tr(R.string.how_a_translation_or_a_line),
         changed = s.lyricsExtraPlace != d.lyricsExtraPlace,
