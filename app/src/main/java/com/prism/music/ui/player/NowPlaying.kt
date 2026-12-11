@@ -203,7 +203,13 @@ internal fun deckSpacing(shown: List<com.prism.music.data.prefs.DeckPart>, volum
     val spare = if (!hiddenVolume) 0.dp else VOLUME_ROW_HEIGHT + if (shown.last() != volume) DECK_GAP_AFTER.getValue(volume) else 0.dp
     val gaps = parts.dropLast(1).map { DECK_GAP_AFTER[it] ?: 8.dp }
     if (gaps.isEmpty()) return DeckSpacing(parts, gaps, spare)
-    return DeckSpacing(parts, stripBalanced(parts, gaps.map { it + spare / gaps.size }), 0.dp)
+    // 가사/대기열 패널을 열면 STRIP만 숨겨지므로, 숨긴 볼륨 바의 여분(spare)을 STRIP이 아닌
+    // 고정 컨트롤 간격에만 분배해 시크바·재생 컨트롤이 위로 점프하지 않도록 앵커를 고정합니다.
+    val fixedIndices = parts.dropLast(1).indices.filter { parts[it] != com.prism.music.data.prefs.DeckPart.STRIP }
+    val targetIndices = fixedIndices.ifEmpty { gaps.indices.toList() }
+    val bonus = spare / targetIndices.size
+    val distributed = gaps.mapIndexed { idx, gap -> if (idx in targetIndices) gap + bonus else gap }
+    return DeckSpacing(parts, stripBalanced(parts, distributed), 0.dp)
 }
 
 /** Whether the current lyric at [index] of [parts] is in its first place, right over the progress bar, where it hugs the bar. */
@@ -1817,7 +1823,8 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         // #293: closer together over a full-bleed picture ("More room for the picture").
-                        val tightDeck = bleedRoomy && !lyricsOpen && !queueOpen && !statsOpen
+                        // 가사·대기열 패널 전환 시에도 하단 덱 간격을 유지해 시크바·재생 버튼이 위로 점프하지 않게 고정합니다.
+                        val tightDeck = bleedRoomy
                         val deckGap = if (tightDeck) 8.dp else if (roomyCover) 12.dp else 18.dp
                         // With the lyrics open: Sing's one button at their lower right (1.7.8, V; their source is a line
                         // at their end), and the source as a button at the lower left when asked for (1.7.9).

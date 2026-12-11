@@ -1,0 +1,117 @@
+package com.prism.music
+
+import com.prism.music.custom.AudioSyncPresetStore
+import com.prism.music.custom.CalibrationMetronomeEngine
+import com.prism.music.custom.HapticDelayQueue
+import com.prism.music.data.prefs.DeckPart
+import com.prism.music.ui.player.deckSpacing
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 오디오 싱크 캘리브레이션, 기기별 자동 프리셋, 햅틱 지연 큐, 플레이어 덱 수직 앵커 고정 검증 테스트.
+ */
+class AudioSyncAndUiFixesTest {
+
+    @Test
+    fun calibrationDropsWarmupAndOutliersThenComputesMedian() {
+        // 처음 2회 워밍업(120, 490) + 극단치(40, 480)를 제외하고 중앙값(340ms)을 산출해야 함
+        val taps = listOf(120L, 490L, 40L, 336L, 340L, 344L, 338L, 480L)
+        val result = AudioSyncPresetStore.computeCalibratedOffsetMs(taps)
+        assertEquals(339, result)
+    }
+
+    @Test
+    fun calibrationClampsToValidRange0To1200Ms() {
+        assertEquals(0, AudioSyncPresetStore.clampOffsetMs(-150))
+        assertEquals(340, AudioSyncPresetStore.clampOffsetMs(340))
+        assertEquals(1200, AudioSyncPresetStore.clampOffsetMs(2400))
+    }
+
+    @Test
+    fun calibrationHandlesZeroBoundaryAnticipationOnBuiltInSpeaker() {
+        // 0ms 내장 스피커에서 사용자가 약간 빠르게 탭(488ms)하거나 약간 늦게 탭(12ms)하는 경우
+        val taps = listOf(200L, 300L, 488L, 8L, 492L, 12L, 4L, 10L)
+        val result = AudioSyncPresetStore.computeCalibratedOffsetMs(taps)
+        assertTrue("Expected near-zero offset for built-in speaker taps, got $result", result in 0..15)
+    }
+
+    @Test
+    fun applySyncedPositionNeverGoesNegative() {
+        assertEquals(0L, AudioSyncPresetStore.applySyncedPosition(200L, 340))
+        assertEquals(660L, AudioSyncPresetStore.applySyncedPosition(1000L, 340))
+        assertEquals(1000L, AudioSyncPresetStore.applySyncedPosition(1000L, 0))
+    }
+
+    @Test
+    fun resolveAndPrioritizeAudioOutputDevices() {
+        val speaker = AudioSyncPresetStore.resolveDeviceInfo(AudioSyncPresetStore.TYPE_BUILTIN_SPEAKER, null)
+        val wired = AudioSyncPresetStore.resolveDeviceInfo(AudioSyncPresetStore.TYPE_WIRED_HEADPHONES, null)
+        val buds = AudioSyncPresetStore.resolveDeviceInfo(AudioSyncPresetStore.TYPE_BLUETOOTH_A2DP, "Galaxy Buds")
+
+        assertEquals("내장 스피커", speaker.name)
+        assertFalse(speaker.isWireless)
+        assertEquals("유선 이어폰", wired.name)
+        assertFalse(wired.isWireless)
+        assertEquals("Galaxy Buds", buds.name)
+        assertTrue(buds.isWireless)
+        assertEquals("Galaxy Buds · 340ms", AudioSyncPresetStore.formatDeviceSummary(buds, 340))
+
+        // 블루투스 A2DP > 유선 이어폰 > 내장 스피커 우선순위
+        assertEquals(buds, AudioSyncPresetStore.selectPrimaryOutputDevice(listOf(speaker, wired, buds)))
+        assertEquals(wired, AudioSyncPresetStore.selectPrimaryOutputDevice(listOf(speaker, wired)))
+        assertEquals(speaker, AudioSyncPresetStore.selectPrimaryOutputDevice(listOf(speaker)))
+    }
+
+    @Test
+    fun metronomeSynthesizes500MsSineBurstWithTrailingSilence() {
+        val pcm = CalibrationMetronomeEngine.generate120BpmClickFrame()
+        // 44.1kHz * 0.5s = 22,050 samples (120 BPM)
+        assertEquals(22_050, pcm.size)
+        val peakHead = pcm.take(1000).maxOf { kotlin.math.abs(it.toInt()) }
+        val peakTail = pcm.drop(1500).maxOf { kotlin.math.abs(it.toInt()) }
+        assertTrue("Expected audible sine burst in click head, peak=$peakHead", peakHead > 5000)
+        assertEquals("Expected digital silence after click burst", 0, peakTail)
+    }
+
+    @Test
+    fun hapticDelayQueueDelaysAndCancelsImmediatelyOnClear() {
+        val queue = HapticDelayQueue()
+        queue.enqueue(nowMs = 1000L, delayMs = 340L, bassImpact = 0.85f, subBassEnergy = 0.70f, level = 2)
+        // 아직 340ms가 지나지 않아 트리거되지 않음
+        assertNull(queue.pollDue(1339L))
+        // 340ms 도달 시 정상 발화
+        val due = queue.pollDue(1340L)
+        assertNotNull(due)
+        assertEquals(0.85f, due!!.bassImpact, 0.0001f)
+
+        // 곡 변경·일시정지 시 clear() 호출하면 예약된 햅틱 즉시 취소
+        queue.enqueue(nowMs = 2000L, delayMs = 340L, bassImpact = 0.90f, subBassEnergy = 0.80f, level = 2)
+        queue.clear()
+        assertEquals(0, queue.size)
+        assertNull(queue.pollDue(5000L))
+    }
+
+    @Test
+    fun deckSpacingAnchorsScrubberAndTransportWhenStripHidesForLyricsOrQueue() {
+        val coverParts = listOf(DeckPart.STRIP, DeckPart.SCRUBBER, DeckPart.TRANSPORT, DeckPart.VOLUME, DeckPart.BUTTONS)
+        val panelParts = listOf(DeckPart.SCRUBBER, DeckPart.TRANSPORT, DeckPart.VOLUME, DeckPart.BUTTONS)
+
+        val coverSpacing = deckSpacing(coverParts, volumeShown = false, small = false, tight = false)
+        val panelSpacing = deckSpacing(panelParts, volumeShown = false, small = false, tight = false)
+
+        val coverScrubberIdx = coverSpacing.parts.indexOf(DeckPart.SCRUBBER)
+        val coverTransportIdx = coverSpacing.parts.indexOf(DeckPart.TRANSPORT)
+        val panelScrubberIdx = panelSpacing.parts.indexOf(DeckPart.SCRUBBER)
+        val panelTransportIdx = panelSpacing.parts.indexOf(DeckPart.TRANSPORT)
+
+        // 가사·대기열 패널이 열려 STRIP이 숨겨져도 SCRUBBER→TRANSPORT, TRANSPORT→BUTTONS 간격은 완전히 동일해야 함
+        assertEquals(coverSpacing.gaps[coverScrubberIdx], panelSpacing.gaps[panelScrubberIdx])
+        assertEquals(coverSpacing.gaps[coverTransportIdx], panelSpacing.gaps[panelTransportIdx])
+        assertEquals(coverSpacing.below, panelSpacing.below)
+    }
+}

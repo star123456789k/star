@@ -81,10 +81,19 @@ import com.prism.music.ui.components.PrismTextButton
 import com.prism.music.ui.components.RoundAction
 import com.prism.music.ui.components.SUBPAGE_MAX_WIDTH
 import com.prism.music.ui.components.TopScrollEdge
+import com.prism.music.ui.components.dissolveBottom
 import com.prism.music.ui.components.pageTitleStyle
+import com.prism.music.ui.theme.LocalIsDark
 import com.prism.music.ui.theme.LocalUi
 import com.prism.music.ui.theme.PrismIcons
 import com.prism.music.ui.theme.PrismTokens
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazePerformanceMode
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.HazeColorEffect
+import dev.chrisbanes.haze.blur.hazeBlur
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -274,14 +283,24 @@ fun SettingsPageScaffold(
     }
     var menuOpen by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
-    val melts = LocalFrosted.current && LocalPageBackdrop.current != null
+    val dark = LocalIsDark.current
+    val hasBackdrop = LocalPageBackdrop.current != null
+    val listHaze = rememberHazeState()
+    val blurWash = if (dark) scheme.surface.copy(alpha = 0.22f) else scheme.surface.copy(alpha = 0.34f)
+    val topBlurStyle = remember(blurWash) {
+        HazeBlurStyle {
+            blurRadius(18.dp)
+            noiseFactor(0.06f)
+            colorEffects(listOf(HazeColorEffect.tint(blurWash)))
+        }
+    }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         // On a wide window the page keeps a readable width in the middle.
         val side = 16.dp + ((maxWidth - SUBPAGE_MAX_WIDTH) / 2).coerceAtLeast(0.dp)
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().testTag(SettingsTags.PAGE_LIST),
+            modifier = Modifier.fillMaxSize().hazeSource(listHaze).testTag(SettingsTags.PAGE_LIST),
             contentPadding = PaddingValues(start = side, end = side, top = statusTop + BAR, bottom = bottomPadding + 28.dp),
         ) {
             item(key = TITLE_KEY) {
@@ -312,19 +331,37 @@ fun SettingsPageScaffold(
             }
         }
         if (preview != null) PinnedPreview(previewOffset, listState, full, statusTop + BAR, side, pinned, preview)
-        if (melts && !pinned) TopScrollEdge({ bar }, BAR)
-        // On the ambient frost the content melts away under the bar; on a plain page the bar turns solid once scrolled
-        // (fully, while the preview is pinned under it).
-        // (Drawn, not composed: the bar's fade runs while a fling starts, and reading it here recomposed the page on
-        // every one of its frames.)
+        // 플레이리스트 화면과 동일하게 스크롤 시 검은 단색 바 대신 자연스러운 상단 블러 + 디졸브 엣지 적용
+        if (!pinned && hasBackdrop) TopScrollEdge({ bar }, BAR)
+        if (!pinned && android.os.Build.VERSION.SDK_INT >= 31 && bar > 0.005f) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(statusTop + BAR + 34.dp)
+                    .graphicsLayer { alpha = bar }
+                    .dissolveBottom(0.58f)
+                    .hazeBlur(
+                        input = HazeInput.Backdrop(listHaze),
+                        style = topBlurStyle,
+                        performanceMode = HazePerformanceMode.Performance,
+                    ),
+            )
+        }
         val barColor = scheme.surface
         Box(
             Modifier.fillMaxWidth()
                 .drawBehind {
                     if (pinned) {
                         drawRect(barColor)
-                    } else if (bar > 0.005f) {
-                        drawRect(barColor.copy(alpha = (if (melts) 0.92f else 0.95f) * bar))
+                    } else if (bar > 0.005f && !hasBackdrop) {
+                        // 백드롭이 없는 화면(단독 프리뷰/테스트)에서도 딱딱한 사각형 대신 부드러운 상단 그라데이션 페이드 적용
+                        drawRect(
+                            Brush.verticalGradient(
+                                0.0f to barColor.copy(alpha = 0.74f * bar),
+                                0.65f to barColor.copy(alpha = 0.36f * bar),
+                                1.0f to Color.Transparent,
+                            ),
+                        )
                     }
                 }
                 .statusBarsPadding().height(BAR),

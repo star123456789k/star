@@ -896,7 +896,11 @@ class FloatingLyricsController(
                 lastNs = nowNs
 
                 val matched = if (isNowPlaying) {
-                    ReactiveAudioEngine.sampleAt(player.currentPosition, songId.hashCode(), audioFrame)
+                    val syncedPosMs = AudioSyncPresetStore.applySyncedPosition(
+                        player.currentPosition,
+                        AudioSyncPresetStore.currentOffsetMs(context),
+                    )
+                    ReactiveAudioEngine.sampleAt(syncedPosMs, songId.hashCode(), audioFrame)
                 } else {
                     false
                 }

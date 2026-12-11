@@ -901,8 +901,11 @@ internal fun rememberReactiveVisualizer(
     if (style == VisualizerStyle.OFF || reduceMotion) return null
 
     val pc = LocalContainer.current.player
+    val context = androidx.compose.ui.platform.LocalContext.current
     val view = LocalView.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val audioSyncOffsetMs by com.prism.music.custom.AudioSyncPresetStore.observeActiveOffsetMs(context).collectAsState()
+    val audioSyncOffsetRef = androidx.compose.runtime.rememberUpdatedState(audioSyncOffsetMs)
 
     var lifecycleStarted by remember(lifecycle) {
         mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
@@ -985,7 +988,11 @@ internal fun rememberReactiveVisualizer(
                 lastNanos = nowNanos
 
                 if (isPlaying) {
-                    val matched = ReactiveAudioEngine.sampleAt(shownPosMs.toLong(), mediaIdHash, state.frame)
+                    val syncedPosMs = com.prism.music.custom.AudioSyncPresetStore.applySyncedPosition(
+                        shownPosMs.toLong(),
+                        audioSyncOffsetRef.value,
+                    )
+                    val matched = ReactiveAudioEngine.sampleAt(syncedPosMs, mediaIdHash, state.frame)
                     if (!matched) state.frame.decay(dtSec)
                 } else {
                     state.frame.decay(dtSec * 1.15f)
@@ -1026,7 +1033,10 @@ internal fun rememberReactiveVocalState(
     if (!needVocal) return null
 
     val pc = LocalContainer.current.player
+    val context = androidx.compose.ui.platform.LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val audioSyncOffsetMs by com.prism.music.custom.AudioSyncPresetStore.observeActiveOffsetMs(context).collectAsState()
+    val audioSyncOffsetRef = androidx.compose.runtime.rememberUpdatedState(audioSyncOffsetMs)
 
     var lifecycleStarted by remember(lifecycle) {
         mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
@@ -1087,7 +1097,11 @@ internal fun rememberReactiveVocalState(
                 }
                 lastNanos = nowNanos
 
-                val matched = ReactiveAudioEngine.sampleAt(shownPosMs.toLong(), mediaIdHash, frame)
+                val syncedPosMs = com.prism.music.custom.AudioSyncPresetStore.applySyncedPosition(
+                    shownPosMs.toLong(),
+                    audioSyncOffsetRef.value,
+                )
+                val matched = ReactiveAudioEngine.sampleAt(syncedPosMs, mediaIdHash, frame)
                 if (!matched) frame.decay(dtSec)
 
                 val targetV = (frame.midHighEnergy * 0.74f + frame.rmsEnergy * 0.26f).coerceIn(0f, 1f)

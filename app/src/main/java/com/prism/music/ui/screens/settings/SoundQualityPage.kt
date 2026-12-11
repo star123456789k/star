@@ -24,6 +24,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.prism.music.R
+import com.prism.music.custom.AudioSyncCalibrationSheet
+import com.prism.music.custom.AudioSyncPresetStore
 import com.prism.music.custom.CustomSettings
 import com.prism.music.data.local.LocalLossless
 import com.prism.music.data.prefs.AppSettings
@@ -101,6 +103,9 @@ fun SoundQualityPage(bottomPadding: Dp, find: String? = null, showBack: Boolean 
     }
     val ctx = LocalContext.current
     val disableDrc = CustomSettings.rememberDisableDrc()
+    val activeAudioDevice = AudioSyncPresetStore.rememberActiveDevice()
+    val activeAudioSyncOffsetMs = AudioSyncPresetStore.rememberActiveOffsetMs()
+    var showAudioSyncSheet by rememberSaveable { mutableStateOf(false) }
     val albumsChanged = reset.add(tr(R.string.albums_as_they_are), s.sound.normalizeAlbums, d.sound.normalizeAlbums, onOff) { prefs.setNormalizeAlbums(it) }
     val disableDrcChanged = reset.add("DRC 해제", disableDrc, false, onOff) {
         CustomSettings.setDisableDrcEnabled(ctx, it)
@@ -186,7 +191,18 @@ fun SoundQualityPage(bottomPadding: Dp, find: String? = null, showBack: Boolean 
                 tr(R.string.skip_silence), TrimSilence.entries, silence, { it.label },
                 info = tr(R.string.skip_silence_choice_info), changed = silenceChanged,
             ) { SoundChoices.setTrimSilence(prefs, it) }
+            LinkRow(
+                title = "오디오 싱크 맞추기",
+                value = AudioSyncPresetStore.formatDeviceSummary(activeAudioDevice, activeAudioSyncOffsetMs),
+                info = "블루투스·외부 DAC 등 출력 기기별 오디오 지연을 120 BPM 클릭음으로 측정하고 기기 전환 시 자동으로 적용해요. 가사·808 햅틱·비주얼라이저에 반영됩니다.",
+                changed = activeAudioSyncOffsetMs > 0,
+            ) {
+                showAudioSyncSheet = true
+            }
         }
+    }
+    if (showAudioSyncSheet) {
+        AudioSyncCalibrationSheet(onDismiss = { showAudioSyncSheet = false })
     }
 }
 
@@ -315,6 +331,7 @@ val soundQualityIndex: List<SettingEntry> by lazy {
             SettingEntry(page, sound, tr(R.string.albums_as_they_are), tr(R.string.album_mode_normalize_album_gain), needs = turnOn(tr(R.string.normalize_volume)) { it.normalize }),
             SettingEntry(page, sound, "DRC 해제", "drc drc=1 다이내믹 레인지 압축 해제 원음 트랙 후순위 dynamic range compression"),
             SettingEntry(page, sound, tr(R.string.skip_silence), tr(R.string.trim_silence_songs_gaps) + " " + tr(R.string.trim_silence) + " " + tr(R.string.skip_silence_in_podcasts) + " " + tr(R.string.trim_silence_episodes_pauses_talk)),
+            SettingEntry(page, sound, "오디오 싱크 맞추기", "오디오 싱크 캘리브레이션 블루투스 지연 오프셋 프리셋 가사 햅틱 비주얼라이저 audio sync latency calibration"),
         )
     }
 }

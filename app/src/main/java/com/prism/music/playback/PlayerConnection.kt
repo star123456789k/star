@@ -221,20 +221,31 @@ class PlayerConnection(private val context: Context, private val c: AppContainer
     val lyricShift: StateFlow<Long> = _lyricShift
     /** Settings → Lyrics → timing (#404), as last read: for every song, on top of [lyricOffset]. */
     private var lyricsSettingMs = 0
+    /** 출력 기기별 오디오 싱크 프리셋 오프셋(ms, 0..1200). 양수일수록 가사를 늦게 표시해 블루투스/DSP 지연과 동기화합니다. */
+    private var audioSyncOffsetMs = 0
 
     init {
         // A change applies at once, while the song plays: every reader of the lyrics' time goes through [lyricShift].
         scope.launch {
             c.settings.flow.map { it.behavior.lyricsOffsetMs }.distinctUntilChanged().collect { lyricsSettingMs = it; updateShift() }
         }
+        scope.launch {
+            com.prism.music.custom.AudioSyncPresetStore.observeActiveOffsetMs(context).collect { offset ->
+                audioSyncOffsetMs = offset
+                updateShift()
+            }
+        }
     }
     private var syncKey: String? = null
     private var syncJob: kotlinx.coroutines.Job? = null
 
     /** The playhead in the song's (lyrics') timeline. */
-    val lyricPosition: Long get() = position + _lyricShift.value
+    val lyricPosition: Long get() = (position + _lyricShift.value).coerceAtLeast(0L)
 
-    fun seekToLyric(ms: Long) = seekTo((ms - _lyricShift.value).coerceAtLeast(0))
+    fun seekToLyric(ms: Long) {
+        val baseShift = _lyricShift.value + audioSyncOffsetMs
+        seekTo((ms - baseShift).coerceAtLeast(0L))
+    }
 
     private fun offsetKey(): String? {
         val song = _current.value ?: return null
@@ -286,7 +297,7 @@ class PlayerConnection(private val context: Context, private val c: AppContainer
 
     private fun updateShift() {
         val lag = (_videoSync.value as? VideoSyncState.Synced)?.lagMs ?: 0L
-        _lyricShift.value = lyricShiftOf(_lyricOffset.value, lyricsSettingMs, lag)
+        _lyricShift.value = lyricShiftOf(_lyricOffset.value, lyricsSettingMs, lag) - audioSyncOffsetMs.toLong()
     }
 
     private val _episodeSpeed = MutableStateFlow(1f)
