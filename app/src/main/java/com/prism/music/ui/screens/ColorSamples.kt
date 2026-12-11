@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -288,11 +289,19 @@ private fun StageSwitch(c: ThemeColors) {
  * stands in for an artist or album page's own color.
  */
 @Composable
-fun ColorSample(c: ThemeColors, modifier: Modifier = Modifier, marks: Boolean = false, pageAccent: Color? = null, height: Dp = 150.dp) {
+fun ColorSample(
+    c: ThemeColors,
+    modifier: Modifier = Modifier,
+    marks: Boolean = false,
+    marksAlpha: Float = 1f,
+    pageAccent: Color? = null,
+    height: Dp = 150.dp,
+) {
     val s = c.scheme
     val accent = pageAccent ?: s.primary
     val run = c.run
     val shape = RoundedCornerShape(14.dp)
+    val showMarks = marks && marksAlpha > 0.01f
     Box(modifier.fillMaxWidth().height(height).clip(shape).border(1.dp, c.line, shape)) {
         PageGround(c, Modifier.matchParentSize())
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -304,10 +313,10 @@ fun ColorSample(c: ThemeColors, modifier: Modifier = Modifier, marks: Boolean = 
                     Text(tr(R.string.after_hours), color = s.onBackground, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(tr(R.string.the_weeknd), color = accent, fontSize = 9.5.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                        if (marks) PartMark(ColorPart.ACCENT, c, Modifier.padding(start = 5.dp))
+                        if (showMarks) PartMark(ColorPart.ACCENT, c, Modifier.padding(start = 5.dp).graphicsLayer { alpha = marksAlpha })
                     }
                 }
-                Icon(PrismIcons.StarFilled, null, Modifier.padding(end = if (marks) 16.dp else 0.dp).size(13.dp), tint = accent)
+                Icon(PrismIcons.StarFilled, null, Modifier.padding(end = if (showMarks) (16f * marksAlpha).dp else 0.dp).size(13.dp), tint = accent)
             }
             // A card of songs: the playing one written in the light, as lists write it.
             Column(
@@ -338,13 +347,13 @@ fun ColorSample(c: ThemeColors, modifier: Modifier = Modifier, marks: Boolean = 
                 Box(Modifier.width(26.dp).height(15.dp).clip(CircleShape).background(Brush.horizontalGradient(*run.toTypedArray())), contentAlignment = Alignment.CenterEnd) {
                     Box(Modifier.padding(end = 2.dp).size(11.dp).clip(CircleShape).background(if (c.white && c.whiteAccent == null) s.background else Color.White))
                 }
-                if (marks) PartMark(ColorPart.LIGHT, c, Modifier.padding(start = 5.dp))
+                if (showMarks) PartMark(ColorPart.LIGHT, c, Modifier.padding(start = 5.dp).graphicsLayer { alpha = marksAlpha })
                 Spacer(Modifier.weight(1f))
                 Text("MORE", color = accent, fontSize = 8.5.sp, lineHeight = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
             }
         }
         // ③ in the page's corner (① and ② sit beside their parts above).
-        if (marks) PartMark(ColorPart.BACKGROUND, c, Modifier.align(Alignment.TopEnd).offset(x = (-4).dp, y = 4.dp))
+        if (showMarks) PartMark(ColorPart.BACKGROUND, c, Modifier.align(Alignment.TopEnd).offset(x = (-4).dp, y = 4.dp).graphicsLayer { alpha = marksAlpha })
     }
 }
 

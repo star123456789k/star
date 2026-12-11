@@ -2,6 +2,8 @@ package com.prism.music.data
 
 import com.prism.music.data.db.PlayEventEntity
 import com.prism.music.data.db.SongPlays
+import com.prism.music.data.db.canonicalizeArtists
+import com.prism.music.data.db.mergeByArtistId
 import com.prism.music.data.db.mergeUploads
 import com.prism.music.data.imports.ImportSource
 import com.prism.music.data.imports.PlayStats
@@ -123,9 +125,9 @@ object RewindBuild {
     ): RewindSnapshot {
         val (from, end) = RewindCalendar.bounds(year, zone)
         val to = minOf(end, now)
+        val artists = dao.topArtists(from, to, 48).mergeByArtistId().take(20)
         val raw = dao.topSongs(from, to, 150)
-        val songs = raw.mergeUploads().take(100)
-        val artists = dao.topArtists(from, to, 20)
+        val songs = raw.mergeUploads().canonicalizeArtists(artists).take(100)
         val totalMs = dao.totalMs(from, to)
         val genreMap = genresOf(songs)
         val genres = songs.groupBy { genreMap[it.songId] ?: "" }.filterKeys { it.isNotEmpty() }

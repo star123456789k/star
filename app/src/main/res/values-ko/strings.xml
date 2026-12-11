@@ -2364,7 +2364,7 @@
     <string name="translation_unavailable_right_now_prism_will">지금은 번역을 사용할 수 없어요. 잠시 후 YT Music이 다시 시도해요.</string>
     <string name="open_lyrics">가사 열기</string>
     <string name="intro">인트로</string>
-    <string name="instrumental">연주곡</string>
+    <string name="instrumental">간주</string>
     <string name="tap_to_load_lyrics">탭하여 가사 불러오기</string>
     <string name="lyrics_not_available">가사를 사용할 수 없어요</string>
     <string name="looking_for_lyrics">가사를 찾는 중…</string>

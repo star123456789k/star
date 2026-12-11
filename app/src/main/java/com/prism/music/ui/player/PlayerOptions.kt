@@ -387,90 +387,89 @@ fun PlayerOptionsSheet(
             selectedTab = activeTab,
             onSelectTab = { activeTab = it },
         )
-        if (activeTab == 0) {
-            QuickActions(layout.tiles.mapNotNull { a -> items[a]?.firstOrNull()?.tile(a) }) { runAction(it, close) }
-            layout.groups.forEach { (group, actions) ->
-                val groupLabel = if (group == MenuGroup.HELP) "정보 및 진단" else group.label
-                ActionGroup(groupLabel, actions.flatMap { items[it].orEmpty() }) { runAction(it, close) }
-            }
-            // Hidden with Edit this menu: folded here, a tap away.
-            if (layout.more.isNotEmpty()) {
-                val fold = ActionItem(if (moreOpen) PrismIcons.ChevronUp else PrismIcons.ChevronDown, tr(R.string.more), value = if (moreOpen) null else "${layout.more.size}", keepOpen = true) { moreOpen = !moreOpen }
-                ActionGroup(null, listOf(fold) + if (moreOpen) layout.more.flatMap { items[it].orEmpty() } else emptyList()) { runAction(it, close) }
-            }
-            // The player's look, changed right here over the player ("Customize this", 1.7.3), with the whole Player page a
-            // tap further; Settings → Player where there's no sheet to open. Edit this menu beside it. Both always stay.
             val customize = com.prism.music.ui.components.LocalCustomize.current
             val settingsRow = ActionItem(PrismIcons.Settings, tr(R.string.player_settings)) {
                 if (customize != null) customize(com.prism.music.ui.components.CustomizeTarget.PLAYER, null)
                 else { onCollapse(); nav.go(Routes.settings(com.prism.music.ui.screens.SettingsSection.PLAYER.key)) }
             }
-            val sortArtistRow = if (song.isEpisode) null else ActionItem(
-                PrismIcons.Person,
-                "정렬 아티스트명 변경",
-                value = customSortArtist,
-                active = customSortArtist != null,
-                keepOpen = true,
-            ) { editSortArtist = true }
-            val titleTargetLang = settings.lyrics.translateTo.ifBlank { defaultTranslateTarget() }
-            val currentTranslatedTitle = remember(song.shown.id, titleCacheVersion, titleTargetLang) {
-                com.prism.music.custom.CustomTitleTranslator.getBestCached(context, song.shown, titleTargetLang)
+            if (activeTab == 0) {
+                QuickActions(layout.tiles.mapNotNull { a -> items[a]?.firstOrNull()?.tile(a) }) { runAction(it, close) }
+                layout.groups.forEach { (group, actions) ->
+                    val groupLabel = if (group == MenuGroup.HELP) "정보 및 진단" else group.label
+                    ActionGroup(groupLabel, actions.flatMap { items[it].orEmpty() }) { runAction(it, close) }
+                }
+                // Hidden with Edit this menu: folded here, a tap away.
+                if (layout.more.isNotEmpty()) {
+                    val fold = ActionItem(if (moreOpen) PrismIcons.ChevronUp else PrismIcons.ChevronDown, tr(R.string.more), value = if (moreOpen) null else "${layout.more.size}", keepOpen = true) { moreOpen = !moreOpen }
+                    ActionGroup(null, listOf(fold) + if (moreOpen) layout.more.flatMap { items[it].orEmpty() } else emptyList()) { runAction(it, close) }
+                }
+                val sortArtistRow = if (song.isEpisode) null else ActionItem(
+                    PrismIcons.Person,
+                    "정렬 아티스트명 변경",
+                    value = customSortArtist,
+                    active = customSortArtist != null,
+                    keepOpen = true,
+                ) { editSortArtist = true }
+                val titleTargetLang = settings.lyrics.translateTo.ifBlank { defaultTranslateTarget() }
+                val currentTranslatedTitle = remember(song.shown.id, titleCacheVersion, titleTargetLang) {
+                    com.prism.music.custom.CustomTitleTranslator.getBestCached(context, song.shown, titleTargetLang)
+                }
+                val hasManualTranslatedTitle = remember(song.shown.id, titleCacheVersion) {
+                    com.prism.music.custom.CustomTitleTranslator.getManualTranslation(context, song.shown.id) != null
+                }
+                val editTranslatedTitleRow = if (song.isEpisode) null else ActionItem(
+                    PrismIcons.Edit,
+                    "번역 제목 직접 입력",
+                    value = currentTranslatedTitle?.take(18),
+                    active = hasManualTranslatedTitle,
+                    keepOpen = true,
+                ) { editTranslatedTitle = true }
+                val retranslateTitleRow = if (song.isEpisode) null else ActionItem(
+                    PrismIcons.Refresh,
+                    "곡명 다시 번역",
+                ) {
+                    com.prism.music.custom.CustomTitleTranslator.launchSongRetranslate(context, c.http, c.translator, song, titleTargetLang)
+                }
+                val editRow = ActionItem(PrismIcons.Edit, tr(R.string.edit_this_menu), keepOpen = true) { editing = true }
+                ActionGroup("표시 및 번역", listOfNotNull(editTranslatedTitleRow, retranslateTitleRow, sortArtistRow, editRow)) { runAction(it, close) }
+            } else {
+                // 비주얼라이저 · 서브우퍼 햅틱 · 분위기 자동 이펙트 (화면·효과 전용 탭)
+                val storedViz = c.settings.stored.collectAsState().value.visualizer
+                val bassHapticLevel = com.prism.music.custom.CustomSettings.rememberBassHapticLevel()
+                val bassHapticSyncMs = com.prism.music.custom.CustomSettings.rememberBassHapticSyncMs()
+                val moodEffectEnabled = com.prism.music.custom.CustomSettings.rememberMoodEffectEnabled()
+                val moodEffectOverride = com.prism.music.custom.CustomSettings.rememberMoodEffectOverride()
+                val activeMood by com.prism.music.custom.CustomMoodEffects.activeMoodFlow.collectAsState()
+                val noLyricsAccent by com.prism.music.custom.CustomMoodEffects.noLyricsAccentFlow.collectAsState()
+                val hapticPreview = remember(context) { BassHapticEngine(context.applicationContext) }
+                VisualizerModeQuickCard(
+                    visualizerOn = storedViz != VisualizerStyle.OFF,
+                    bassHapticLevel = bassHapticLevel,
+                    bassHapticSyncMs = bassHapticSyncMs,
+                    moodEffectEnabled = moodEffectEnabled,
+                    moodEffectOverride = moodEffectOverride,
+                    activeMood = activeMood,
+                    noLyricsAccent = noLyricsAccent,
+                    pausedNotice = null,
+                    onSetVisualizerOn = { on ->
+                        c.settings.setVisualizer(if (on) VisualizerStyle.AUTO else VisualizerStyle.OFF)
+                    },
+                    onSelectBassHapticLevel = { lvl ->
+                        com.prism.music.custom.CustomSettings.setBassHapticLevel(context, lvl)
+                        if (lvl > 0) hapticPreview.preview(lvl)
+                    },
+                    onChangeBassHapticSyncMs = { com.prism.music.custom.CustomSettings.setBassHapticSyncMs(context, it) },
+                    onSetMoodEffectEnabled = { on ->
+                        com.prism.music.custom.CustomSettings.setMoodEffectEnabled(context, on)
+                    },
+                    onSelectMoodOverride = { themeKey ->
+                        com.prism.music.custom.CustomSettings.setMoodEffectOverride(context, themeKey)
+                    },
+                )
+                ActionGroup("플레이어", listOf(settingsRow)) { runAction(it, close) }
             }
-            val hasManualTranslatedTitle = remember(song.shown.id, titleCacheVersion) {
-                com.prism.music.custom.CustomTitleTranslator.getManualTranslation(context, song.shown.id) != null
-            }
-            val editTranslatedTitleRow = if (song.isEpisode) null else ActionItem(
-                PrismIcons.Edit,
-                "번역 제목 직접 입력",
-                value = currentTranslatedTitle?.take(18),
-                active = hasManualTranslatedTitle,
-                keepOpen = true,
-            ) { editTranslatedTitle = true }
-            val retranslateTitleRow = if (song.isEpisode) null else ActionItem(
-                PrismIcons.Refresh,
-                "곡명 다시 번역",
-            ) {
-                com.prism.music.custom.CustomTitleTranslator.launchSongRetranslate(context, c.http, c.translator, song, titleTargetLang)
-            }
-            val editRow = ActionItem(PrismIcons.Edit, tr(R.string.edit_this_menu), keepOpen = true) { editing = true }
-            ActionGroup(null, listOfNotNull(editTranslatedTitleRow, retranslateTitleRow, sortArtistRow, settingsRow, editRow)) { runAction(it, close) }
-        } else {
-            // 비주얼라이저 · 서브우퍼 햅틱 · 분위기 자동 이펙트 (화면·효과 전용 탭)
-            val storedViz = c.settings.stored.collectAsState().value.visualizer
-            val bassHapticLevel = com.prism.music.custom.CustomSettings.rememberBassHapticLevel()
-            val bassHapticSyncMs = com.prism.music.custom.CustomSettings.rememberBassHapticSyncMs()
-            val moodEffectEnabled = com.prism.music.custom.CustomSettings.rememberMoodEffectEnabled()
-            val moodEffectOverride = com.prism.music.custom.CustomSettings.rememberMoodEffectOverride()
-            val activeMood by com.prism.music.custom.CustomMoodEffects.activeMoodFlow.collectAsState()
-            val noLyricsAccent by com.prism.music.custom.CustomMoodEffects.noLyricsAccentFlow.collectAsState()
-            val hapticPreview = remember(context) { BassHapticEngine(context.applicationContext) }
-            VisualizerModeQuickCard(
-                visualizerOn = storedViz != VisualizerStyle.OFF,
-                bassHapticLevel = bassHapticLevel,
-                bassHapticSyncMs = bassHapticSyncMs,
-                moodEffectEnabled = moodEffectEnabled,
-                moodEffectOverride = moodEffectOverride,
-                activeMood = activeMood,
-                noLyricsAccent = noLyricsAccent,
-                pausedNotice = null,
-                onSetVisualizerOn = { on ->
-                    c.settings.setVisualizer(if (on) VisualizerStyle.AUTO else VisualizerStyle.OFF)
-                },
-                onSelectBassHapticLevel = { lvl ->
-                    com.prism.music.custom.CustomSettings.setBassHapticLevel(context, lvl)
-                    if (lvl > 0) hapticPreview.preview(lvl)
-                },
-                onChangeBassHapticSyncMs = { com.prism.music.custom.CustomSettings.setBassHapticSyncMs(context, it) },
-                onSetMoodEffectEnabled = { on ->
-                    com.prism.music.custom.CustomSettings.setMoodEffectEnabled(context, on)
-                },
-                onSelectMoodOverride = { themeKey ->
-                    com.prism.music.custom.CustomSettings.setMoodEffectOverride(context, themeKey)
-                },
-            )
         }
     }
-}
 
 @Composable
 private fun PlayerOptionsTabBar(
@@ -940,7 +939,7 @@ private fun ActionItem.tile(a: MenuAction): ActionItem {
         MenuAction.SLEEP -> tr(R.string.sleep)
         else -> return this
     }
-    return ActionItem(icon, short, value, active, keepOpen, danger, toggle, onClick)
+    return ActionItem(icon, short, value, active, keepOpen, danger, toggle, onClick = onClick)
 }
 
 /** An action's icon and name in Edit this menu, whatever song is playing. */

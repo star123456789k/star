@@ -17,10 +17,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -237,6 +240,7 @@ private sealed interface ThemePicking {
  * glass); choices that are a color are chips, and the preview shows them. Reads and writes what the old Customize
  * Prism (theme, Motion), Color and Glass & backgrounds pages did.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean = true, onSearch: (() -> Unit)? = null) {
     val s = LocalAppSettings.current
@@ -247,9 +251,20 @@ fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean =
     val white = s.lightStyle == LightStyle.WHITE
     val widgets = placedWidgets()
     var picking by remember { mutableStateOf<ThemePicking?>(null) }
+    val listState = rememberSettingsListState()
+    // 색상 섹션(테마·빛·강조·페이지)을 지나 유리 섹션 이하로 내려가면 ① ② ③ 번호 뱃지를 부드럽게 페이드아웃
+    val showColorMarks by remember(listState) {
+        derivedStateOf { listState.firstVisibleItemIndex < 6 }
+    }
+    val marksAlpha by animateFloatAsState(
+        targetValue = if (showColorMarks) 1f else 0f,
+        animationSpec = tween(durationMillis = 240),
+        label = "themePreviewMarksAlpha",
+    )
 
     SettingsPageScaffold(
         page.title, bottomPadding, showBack = showBack, onSearch = onSearch, find = find,
+        listState = listState,
         reset = PageReset(themeColorsChanges(s, dark)) {
             val player = s.backdrops[PLAYER_BACKDROP]
             prefs.resetLookKeys(themeColorsLookKeys)
@@ -258,7 +273,7 @@ fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean =
             // How screens change isn't part of a Look: put back by its own setter.
             LookChoices.setScreenChange(prefs, LookChoices.screenChange(d))
         },
-        preview = { strip -> ThemePreview(strip) }, previewHeight = 170.dp,
+        preview = { strip -> ThemePreview(strip, marksAlpha) }, previewHeight = 170.dp,
     ) {
         group(tr(R.string.tl_theme_and_motion)) {
             val theme = themeToMerged(s.themeMode, s.pureBlack)
@@ -591,14 +606,14 @@ fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean =
  * light, ② the accent, ③ the background); as a strip, one row of it in the mode Prism is in.
  */
 @Composable
-private fun ThemePreview(strip: Boolean) {
+private fun ThemePreview(strip: Boolean, marksAlpha: Float = 1f) {
     val s = LocalAppSettings.current
     if (strip) {
         val song by LocalContainer.current.player.currentSong.collectAsState()
         Box(Modifier.fillMaxSize().padding(3.dp), contentAlignment = Alignment.Center) { ColorStage(rememberColors(s, LocalIsDark.current), song, compact = true) }
     } else Row(Modifier.fillMaxSize().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        ColorSample(rememberColors(s, true), Modifier.weight(1f), marks = true)
-        ColorSample(rememberColors(s, false), Modifier.weight(1f), marks = true)
+        ColorSample(rememberColors(s, true), Modifier.weight(1f), marks = true, marksAlpha = marksAlpha)
+        ColorSample(rememberColors(s, false), Modifier.weight(1f), marks = true, marksAlpha = marksAlpha)
     }
 }
 

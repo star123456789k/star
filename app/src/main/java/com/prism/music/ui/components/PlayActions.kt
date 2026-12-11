@@ -140,7 +140,13 @@ fun rememberPlayMenu(): (Playable) -> Unit {
  * rows (e.g. delete), in a group of their own under [extraTitle] when it's given.
  */
 @Composable
-fun PlayActionsSheet(target: Playable, extra: List<SheetItem> = emptyList(), extraTitle: String? = null, onDismiss: () -> Unit) {
+fun PlayActionsSheet(
+    target: Playable,
+    extra: List<SheetItem> = emptyList(),
+    extraTitle: String? = null,
+    aiActions: List<ActionItem> = emptyList(),
+    onDismiss: () -> Unit,
+) {
     val item = (target as? Playable.Of)?.item
     if (item is SongItem) { SongActionsSheet(item.song, extra, onDismiss = onDismiss); return }
     val c = LocalContainer.current
@@ -154,7 +160,7 @@ fun PlayActionsSheet(target: Playable, extra: List<SheetItem> = emptyList(), ext
     var adding by remember { mutableStateOf<List<Song>?>(null) }
     var playlistCover by remember { mutableStateOf<Pair<String, List<Song>>?>(null) }
     var preprocessSongs by remember { mutableStateOf<List<Song>?>(null) }
-    var showRefineSheet by remember { mutableStateOf(false) }
+    var refineSongs by remember { mutableStateOf<List<Song>?>(null) }
     var editingPrism by remember { mutableStateOf<com.prism.music.data.PrismList?>(null) }
     var deletingPlaylist by remember { mutableStateOf<PlaylistItem?>(null) }
     val ui = com.prism.music.ui.theme.LocalUi.current
@@ -181,8 +187,11 @@ fun PlayActionsSheet(target: Playable, extra: List<SheetItem> = emptyList(), ext
         com.prism.music.custom.PlaylistPreprocessSheet(title, songs) { preprocessSongs = null; onDismiss() }
         return
     }
-    if (showRefineSheet) {
-        com.prism.music.custom.PlaylistLyricsRefineSheet { showRefineSheet = false; onDismiss() }
+    refineSongs?.let { songs ->
+        com.prism.music.custom.PlaylistLyricsRefineSheet(
+            playlistTitle = title,
+            pendingSongs = songs,
+        ) { refineSongs = null; onDismiss() }
         return
     }
     editingPrism?.let { pl ->
@@ -270,7 +279,7 @@ fun PlayActionsSheet(target: Playable, extra: List<SheetItem> = emptyList(), ext
                 }
             }
         }
-        QuickActions(quick) { runAction(it, close) }
+        QuickActions(quick, unifiedTone = true) { runAction(it, close) }
         // An album in the library can be taken out from here, by the library's own entry (a remaster or other edition
         // opens as another album page, whose bookmark didn't reach this one).
         val inLibrary = item is AlbumItem && settings.isLoggedIn && c.library.albums.value.any { it.id == item.id }
@@ -409,27 +418,40 @@ fun PlayActionsSheet(target: Playable, extra: List<SheetItem> = emptyList(), ext
                         com.prism.music.AppShortcuts.pin(context, playlistItem)
                     })
                 }
-                add(ActionItem(com.prism.music.custom.CustomCommentIcons.Sparkle, "전체 곡 AI 사전 처리 (가사·분위기·인기도·해석)", keepOpen = true) {
+            }
+            val aiBatchActions = listOf(
+                ActionItem(
+                    com.prism.music.custom.CustomCommentIcons.Sparkle,
+                    "전체 곡 AI 사전 처리",
+                    subtitle = "가사 · 분위기 · 인기도 · 해석 일괄 준비",
+                    keepOpen = true,
+                ) {
                     withPlaylistSongs { songs -> preprocessSongs = songs }
-                })
-                add(ActionItem(com.prism.music.custom.CustomCommentIcons.Sparkle, "전체 곡 가사 번역 개선 (AI 감성·문학)", keepOpen = true) {
-                    withPlaylistSongs { songs ->
-                        val started = if (com.prism.music.custom.PlaylistLyricsRefineManager.isRunning()) {
-                            true
-                        } else {
-                            com.prism.music.custom.PlaylistLyricsRefineManager.start(context, c, title, songs)
-                        }
-                        if (started) showRefineSheet = true
-                    }
-                })
-                add(ActionItem(PrismIcons.Translate, "전체 곡 제목 다시 번역") {
+                },
+                ActionItem(
+                    com.prism.music.custom.CustomCommentIcons.Sparkle,
+                    "전체 곡 가사 번역 개선",
+                    subtitle = "AI 감성 · 문학 번역 일괄 다듬기",
+                    keepOpen = true,
+                ) {
+                    withPlaylistSongs { songs -> refineSongs = songs }
+                },
+                ActionItem(
+                    PrismIcons.Translate,
+                    "전체 곡 제목 다시 번역",
+                    subtitle = "다국어 곡명 번역 캐시 일괄 갱신",
+                ) {
                     withPlaylistSongs { songs ->
                         val targetLang = c.settings.current.lyrics.translateTo.ifBlank { com.prism.music.ui.player.defaultTranslateTarget() }
                         com.prism.music.custom.CustomTitleTranslator.launchPlaylistRetranslate(context, c.http, c.translator, songs, targetLang)
                     }
-                })
-                addAll(extra.map { it.toAction() })
-                if (remove.isNotEmpty()) addAll(remove)
+                },
+            )
+            val extraActions = extra.map { it.toAction() }
+            val corePlaylistActions = unifiedPlaylistActions + extraActions.filterNot { it.danger } + remove.filterNot { it.danger }
+            val dangerPlaylistActions = buildList {
+                addAll(extraActions.filter { it.danger })
+                addAll(remove.filter { it.danger })
                 if (playlistItem != null && (isPrismList || inMyYtLibrary)) {
                     add(ActionItem(PrismIcons.Delete, tr(R.string.delete_playlist_2), danger = true, keepOpen = true) {
                         deletingPlaylist = playlistItem
@@ -437,7 +459,11 @@ fun PlayActionsSheet(target: Playable, extra: List<SheetItem> = emptyList(), ext
                 }
             }
             ActionGroup(null, addTo + djSet + copy) { runAction(it, close) }
-            ActionGroup(extraTitle ?: tr(R.string.this_playlist), unifiedPlaylistActions) { runAction(it, close) }
+            ActionGroup(extraTitle ?: tr(R.string.this_playlist), corePlaylistActions) { runAction(it, close) }
+            ActionGroup("AI 일괄 처리", aiBatchActions) { runAction(it, close) }
+            if (dangerPlaylistActions.isNotEmpty()) {
+                ActionGroup(null, dangerPlaylistActions) { runAction(it, close) }
+            }
             return@ActionSheet
         }
 
@@ -459,10 +485,19 @@ fun PlayActionsSheet(target: Playable, extra: List<SheetItem> = emptyList(), ext
         val cover = if (item is AlbumItem) listOf(ActionItem(PrismIcons.Photo, tr(R.string.change_cover), active = c.covers.custom(c.covers.albumKey(item.id)) != null, keepOpen = true) {
             coverFor = CoverFor.OfAlbum(item.id, item.title, item.thumbnail, c.covers.albumKey(item.id))
         }) else emptyList()
+        val extraActions = extra.map { it.toAction() }
+        val nonDangerExtra = extraActions.filterNot { it.danger }
+        val dangerExtra = extraActions.filter { it.danger }
         if (extraTitle != null) {
             ActionGroup(null, addTo + djSet + copy + pin + cover + remove) { runAction(it, close) }
-            ActionGroup(extraTitle, extra.map { it.toAction() }) { runAction(it, close) }
-        } else ActionGroup(null, addTo + djSet + copy + pin + cover + extra.map { it.toAction() } + remove) { runAction(it, close) }
+            ActionGroup(extraTitle, nonDangerExtra) { runAction(it, close) }
+        } else ActionGroup(null, addTo + djSet + copy + pin + cover + nonDangerExtra + remove) { runAction(it, close) }
+        if (aiActions.isNotEmpty()) {
+            ActionGroup("AI 일괄 처리", aiActions) { runAction(it, close) }
+        }
+        if (dangerExtra.isNotEmpty()) {
+            ActionGroup(null, dangerExtra) { runAction(it, close) }
+        }
     }
 }
 

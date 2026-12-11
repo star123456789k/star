@@ -5,6 +5,8 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,8 +26,12 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -33,6 +39,7 @@ import com.prism.music.AppContainer
 import com.prism.music.data.SongVersions
 import com.prism.music.data.model.Song
 import com.prism.music.ui.player.defaultTranslateTarget
+import com.prism.music.ui.theme.LocalContainer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -195,16 +202,25 @@ object PlaylistLyricsRefineManager {
                     )
 
                     val ok = runCatching {
-                        AiLyricsTranslator.refineLyrics(
-                            context = appCtx,
-                            http = container.http,
-                            songId = song.id,
-                            songTitle = shown.title,
-                            artistName = shown.artistText,
-                            lines = texts,
-                            targetLang = targetLang,
-                            config = config,
-                        )
+                        PlaylistAiPreprocessManager.runWithRateLimitRetry(
+                            onRateLimitWait = { attempt, waitMs ->
+                                _state.value = _state.value.copy(
+                                    currentSongTitle = shown.title,
+                                    currentStep = "API 한도 대기 중 (${waitMs / 1000}초 후 재시도 ${attempt + 1}/3)...",
+                                )
+                            },
+                        ) {
+                            AiLyricsTranslator.refineLyrics(
+                                context = appCtx,
+                                http = container.http,
+                                songId = song.id,
+                                songTitle = shown.title,
+                                artistName = shown.artistText,
+                                lines = texts,
+                                targetLang = targetLang,
+                                config = config,
+                            )
+                        }
                     }.onFailure { e ->
                         if (e is CancellationException) throw e
                         Log.w(TAG, "Refine failed for ${song.id}: $e")
@@ -261,11 +277,29 @@ object PlaylistLyricsRefineManager {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaylistLyricsRefineSheet(
+    playlistTitle: String? = null,
+    pendingSongs: List<Song>? = null,
     onDismiss: () -> Unit,
 ) {
     val state by PlaylistLyricsRefineManager.state.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val container = LocalContainer.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val config = remember { AiTranslationConfigStore.getConfig(context) }
+    val aiConfigured = config.apiKey.isNotBlank()
+    val targetLang = remember(container) {
+        container.settings.current.lyrics.translateTo.ifBlank { defaultTranslateTarget() }
+    }
+    val uniquePending = remember(pendingSongs) {
+        pendingSongs?.filterNot { it.isEpisode }?.distinctBy { it.id }.orEmpty()
+    }
+    var startedFromSheet by remember(playlistTitle, pendingSongs) { mutableStateOf(false) }
+    val showPreRunConfirm = !state.running && !startedFromSheet && !playlistTitle.isNullOrBlank() && uniquePending.isNotEmpty()
+    val cachedCount = remember(showPreRunConfirm, uniquePending, targetLang, config) {
+        if (!showPreRunConfirm) 0
+        else uniquePending.count { AiLyricsTranslator.isRefinedCached(context, it.id, targetLang, config) }
+    }
+    val remainingCount = (uniquePending.size - cachedCount).coerceAtLeast(0)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -288,86 +322,143 @@ fun PlaylistLyricsRefineSheet(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "${state.playlistTitle} · 음악적 리듬·운율 & 문학적 감성 다듬기",
+                text = "${(playlistTitle ?: state.playlistTitle).ifBlank { "플레이리스트" }} · 음악적 리듬·운율 & 문학적 감성 다듬기",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
 
-            val progress = if (state.total > 0) (state.processed.toFloat() / state.total.toFloat()).coerceIn(0f, 1f) else 0f
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier.fillMaxWidth().height(8.dp),
-            )
+            if (showPreRunConfirm) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.20f))
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = if (remainingCount > 0) {
+                            "대상 ${uniquePending.size}곡 중 미처리 ${remainingCount}곡 · 예상 AI 요청 약 ${remainingCount}회"
+                        } else {
+                            "전체 ${uniquePending.size}곡 모두 이미 번역 개선이 완료되었습니다."
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = if (!aiConfigured) {
+                            "AI API 키가 설정되지 않았습니다. 설정 → 가사 및 노래 → AI 번역 설정에서 API 키를 먼저 등록해 주세요."
+                        } else {
+                            "이미 개선된 ${cachedCount}곡은 자동 건너뛰며, API 한도 초과(429) 시 지수 백오프로 자동 재시도합니다. 진행 중 언제든 중단할 수 있습니다."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
 
-            Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(20.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "${state.processed} / ${state.total}곡",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("취소")
+                    }
+                    Button(
+                        onClick = {
+                            if (PlaylistLyricsRefineManager.start(context, container, playlistTitle.orEmpty(), uniquePending)) {
+                                startedFromSheet = true
+                            }
+                        },
+                        enabled = aiConfigured && remainingCount > 0,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("번역 개선 시작")
+                    }
+                }
+            } else {
+                val progress = if (state.total > 0) (state.processed.toFloat() / state.total.toFloat()).coerceIn(0f, 1f) else 0f
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth().height(8.dp),
                 )
-                Text(
-                    text = "개선 ${state.refinedCount} · 건너뜀 ${state.skippedCount}" +
-                        if (state.failedCount > 0) " · 실패 ${state.failedCount}" else "",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
 
-            Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(10.dp))
 
-            if (state.currentSongTitle.isNotBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${state.processed} / ${state.total}곡",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "개선 ${state.refinedCount} · 건너뜀 ${state.skippedCount}" +
+                            if (state.failedCount > 0) " · 실패 ${state.failedCount}" else "",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                if (state.currentSongTitle.isNotBlank()) {
+                    Text(
+                        text = state.currentSongTitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                }
                 Text(
-                    text = state.currentSongTitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
+                    text = state.currentStep,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(2.dp))
-            }
-            Text(
-                text = state.currentStep,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
 
-            Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(20.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (state.running) {
-                    OutlinedButton(
-                        onClick = { PlaylistLyricsRefineManager.cancel(context) },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("중단")
-                    }
-                    Button(
-                        onClick = onDismiss,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("백그라운드 계속")
-                    }
-                } else {
-                    Button(
-                        onClick = onDismiss,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("닫기")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (state.running) {
+                        OutlinedButton(
+                            onClick = { PlaylistLyricsRefineManager.cancel(context) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("중단")
+                        }
+                        Button(
+                            onClick = onDismiss,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("백그라운드 계속")
+                        }
+                    } else {
+                        Button(
+                            onClick = onDismiss,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("닫기")
+                        }
                     }
                 }
             }

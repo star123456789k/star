@@ -46,7 +46,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
@@ -196,19 +200,55 @@ fun InlineQueue(onRevealPlayer: () -> Unit, onHidePlayer: () -> Unit, modifier: 
                 QueueChip(tr(R.string.add_to_playlist)) { if (enabled) adding = pc.songsAt(picked()).filter { !it.isLive && !it.isEpisode } }
                 QueueChip(tr(R.string.remove)) { if (enabled) { pc.removeMany(picked()); selected = null } }
             }
-        } else QueueHeader(
-            title = tr(R.string.queue),
-            dj = if (order.size > 1 && settings.view.queueDjChip) dj else null, onDj = { pc.setDjMode(!dj) },
-            djWhy = queueDjWhy(lastWhy?.why, dj || settings.mix.on),
-            onSave = if (queue.size > 1) ({ saving = true }) else null,
-            onClear = if (order.isNotEmpty()) ({ pc.clearUpcoming() }) else null,
-            locked = locked, onLock = { c.settings.setQueueLocked(!locked) },
-            modifier = pullToClose,
-        )
+        } else {
+            val smartShuffle by c.queue.smartShuffle.collectAsState()
+            val repeatMode by pc.repeatMode.collectAsState()
+            QueueHeader(
+                title = tr(R.string.queue),
+                dj = if (order.size > 1 && settings.view.queueDjChip) dj else null, onDj = { pc.setDjMode(!dj) },
+                djWhy = queueDjWhy(lastWhy?.why, dj || settings.mix.on),
+                onSave = if (queue.size > 1) ({ saving = true }) else null,
+                onClear = if (order.isNotEmpty()) ({ pc.clearUpcoming() }) else null,
+                locked = locked, onLock = { c.settings.setQueueLocked(!locked) },
+                modifier = pullToClose,
+            )
+            Spacer(Modifier.height(8.dp))
+            // 재생 모드 툴바: 셔플 / 반복 / 자동재생 (하단 3탭 고정 유지)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .testTag("queue_mode_toolbar"),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                QueueModeToggleChip(
+                    icon = if (smartShuffle) PrismIcons.SmartShuffle else PrismIcons.Shuffle,
+                    label = tr(R.string.shuffle),
+                    active = shuffled,
+                    onClick = { pc.toggleShuffle() },
+                    tag = "queue_shuffle_chip",
+                )
+                QueueModeToggleChip(
+                    icon = PrismIcons.Repeat,
+                    label = if (repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) "${tr(R.string.repeat)} 1" else tr(R.string.repeat),
+                    active = repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF,
+                    onClick = { pc.cycleRepeat() },
+                    tag = "queue_repeat_chip",
+                )
+                QueueModeToggleChip(
+                    icon = PrismIcons.Autoplay,
+                    label = tr(R.string.autoplay),
+                    active = settings.autoplay,
+                    onClick = { c.settings.setAutoplay(!settings.autoplay) },
+                    tag = "queue_autoplay_chip",
+                )
+            }
+        }
         // Q4 (1.8.8.5, #405): with "Song lengths in the queue", how many songs are still to come and how long they last.
         if (!selecting && settings.view.queueLengths) {
             com.prism.music.playback.QueueEdit.summary((queued + upcoming).map { it.song })?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.6f), maxLines = 1, modifier = Modifier.padding(top = 2.dp).testTag("queueSummary"))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.6f), maxLines = 1, modifier = Modifier.padding(top = 4.dp).testTag("queueSummary"))
             }
         }
         if (dj) {
@@ -251,7 +291,31 @@ fun InlineQueue(onRevealPlayer: () -> Unit, onHidePlayer: () -> Unit, modifier: 
         // A dropped song shows where it was dropped until the queue comes back with it moved (or a moment has passed).
         LaunchedEffect(queue, upNext) { if (dragging.value?.settled == true) dragging.value = null }
         LaunchedEffect(dragging.value) { if (dragging.value?.settled == true) { kotlinx.coroutines.delay(1_000); dragging.value = null } }
-        LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().nestedScroll(controlsOnScroll), contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                .drawWithContent {
+                    drawContent()
+                    val fadePx = 32.dp.toPx().coerceAtMost(size.height * 0.25f)
+                    if (fadePx > 1f && size.height > fadePx) {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.Black,
+                                    ((size.height - fadePx) / size.height).coerceIn(0f, 1f) to Color.Black,
+                                    1.0f to Color.Transparent,
+                                ),
+                            ),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    }
+                }
+                .nestedScroll(controlsOnScroll),
+            contentPadding = PaddingValues(bottom = 32.dp),
+        ) {
             if (!headings) item(key = "h-gap") { Spacer(Modifier.height(8.dp)) }
             val rows = SectionRows(selected, toggle, startSelecting, { menuFor = it }, locked, onDragStart = onHidePlayer, settings.view.queueLengths, settings.view.queueTidy, dragging)
             if (played.isNotEmpty()) {
@@ -501,6 +565,33 @@ private fun QueueChip(label: String, selected: Boolean = false, onClick: () -> U
     )
 }
 
+@Composable
+private fun QueueModeToggleChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    tag: String,
+) {
+    val bg = if (active) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.09f)
+    val stroke = if (active) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.16f)
+    val tint = if (active) Color.White else Color.White.copy(alpha = 0.72f)
+    Row(
+        modifier = Modifier
+            .testTag(tag)
+            .clip(CircleShape)
+            .background(bg)
+            .border(0.85.dp, stroke, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(14.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = tint, maxLines = 1, softWrap = false)
+    }
+}
+
 /** A scanned song's key on the Camelot wheel and its tempo ("8A · 124"), as DJ mode sees them (what's clear of them). */
 private fun djBadge(key: com.prism.music.playback.MusicKey?, bpmValue: Double?): String? {
     val k = key?.takeIf { it.sure }?.camelot
@@ -651,8 +742,11 @@ internal fun QueueRow(
             Spacer(Modifier.width(8.dp))
         }
         if (isCurrent) {
+            Spacer(Modifier.width(12.dp))
             Icon(PrismIcons.Equalizer, tr(R.string.widget_now_playing), tint = Color.White, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(8.dp))
+        } else {
+            Spacer(Modifier.width(8.dp))
         }
         if (onMore != null && pick == null) Box(Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onMore), contentAlignment = Alignment.Center) {
             Icon(PrismIcons.More, tr(R.string.more_for, song.title), tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(18.dp))

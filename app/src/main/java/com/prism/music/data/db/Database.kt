@@ -288,6 +288,51 @@ fun List<SongPlays>.mergeUploads(): List<SongPlays> {
 data class ArtistPlays(val artistName: String, val plays: Int, val ms: Long, val thumbnail: String?, val artistId: String?)
 
 /**
+ * Merges duplicate artist rows that point to the same YouTube Music channel/browse `artistId`
+ * under different localized spellings (e.g., "Yorushika" and "ヨルシカ"), keeping the most-played
+ * display name and combining total plays and listening duration.
+ */
+fun List<ArtistPlays>.mergeByArtistId(): List<ArtistPlays> {
+    if (size <= 1) return this
+    return groupBy { a ->
+        val id = a.artistId?.trim()?.takeIf { it.isNotEmpty() }
+        if (id != null) "id:$id" else "name:${a.artistName.trim().lowercase()}"
+    }.values.map { same ->
+        val primary = same.maxWith(compareBy<ArtistPlays> { it.ms }.thenBy { it.plays })
+        primary.copy(
+            plays = same.sumOf { it.plays },
+            ms = same.sumOf { it.ms },
+            thumbnail = primary.thumbnail ?: same.firstNotNullOfOrNull { it.thumbnail },
+        )
+    }.sortedWith(compareByDescending<ArtistPlays> { it.ms }.thenByDescending { it.plays })
+}
+
+/**
+ * Unifies single-artist display names across [SongPlays] using the canonical display name per `artistId`
+ * produced by [mergeByArtistId], preventing mixed spellings (e.g. "Yorushika" vs "ヨルシカ") in Top Songs.
+ */
+fun List<SongPlays>.canonicalizeArtists(canonicalArtists: List<ArtistPlays>): List<SongPlays> {
+    if (isEmpty() || canonicalArtists.isEmpty()) return this
+    val nameById = canonicalArtists.mapNotNull { a ->
+        val id = a.artistId?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        id to a.artistName
+    }.toMap()
+    if (nameById.isEmpty()) return this
+    return map { s ->
+        val id = s.artistId?.trim()?.takeIf { it.isNotEmpty() } ?: return@map s
+        val canonical = nameById[id] ?: return@map s
+        val isSingleArtist = s.primaryArtist.isBlank() || s.artistName.trim().equals(s.primaryArtist.trim(), ignoreCase = true)
+        if (isSingleArtist && s.artistName != canonical) {
+            s.copy(artistName = canonical, primaryArtist = canonical)
+        } else if (s.primaryArtist.isNotBlank() && s.primaryArtist != canonical) {
+            s.copy(primaryArtist = canonical)
+        } else {
+            s
+        }
+    }
+}
+
+/**
  * An artist's id in the "top artists" queries, over rows already counted per (name, id): the id the most of the
  * artist's songs link to, then the most plays, then the id itself, so the same plays always give the same id. YouTube
  * sometimes links a credit to someone else (Reddit, 2026-11: "Mehrama" credits "Pritam" with Darshan Raval's page), and

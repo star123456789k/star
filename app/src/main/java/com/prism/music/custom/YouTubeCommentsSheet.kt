@@ -299,7 +299,6 @@ fun YouTubeCommentsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(with(CustomLiquidGlass) { Modifier.glassSheetSurface() })
                 .navigationBarsPadding()
                 .padding(bottom = 12.dp)
         ) {
@@ -980,7 +979,7 @@ private fun CommentsHeader(
             }
         }
 
-        // 정렬 옵션 칩 (YouTube API 토큰 우선, 없을 시 로컬 인기순/최신순 fallback 제공)
+        // 정렬 옵션 칩 (리퀴드 글래스 반투명 + 액센트 테두리 톤으로 통일)
         if (sortOptions.isNotEmpty()) {
             Row(
                 modifier = Modifier
@@ -994,11 +993,18 @@ private fun CommentsHeader(
                         onClick = { if (!opt.isSelected) onSelectSort(opt) },
                         label = { Text(opt.title, fontSize = 12.sp, fontWeight = if (opt.isSelected) FontWeight.SemiBold else FontWeight.Normal) },
                         shape = CircleShape,
-                        border = null,
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = opt.isSelected,
+                            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f),
+                            selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.58f),
+                            borderWidth = 1.dp,
+                            selectedBorderWidth = 1.dp,
+                        ),
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.onSurface,
-                            selectedLabelColor = MaterialTheme.colorScheme.surface,
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
+                            selectedLabelColor = MaterialTheme.colorScheme.primary,
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f),
                             labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     )
@@ -1016,11 +1022,18 @@ private fun CommentsHeader(
                     onClick = { onSelectLocalSort(true) },
                     label = { Text("인기순", fontSize = 12.sp, fontWeight = if (localSortByLikes) FontWeight.SemiBold else FontWeight.Normal) },
                     shape = CircleShape,
-                    border = null,
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = localSortByLikes,
+                        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f),
+                        selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.58f),
+                        borderWidth = 1.dp,
+                        selectedBorderWidth = 1.dp,
+                    ),
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.onSurface,
-                        selectedLabelColor = MaterialTheme.colorScheme.surface,
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
+                        selectedLabelColor = MaterialTheme.colorScheme.primary,
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f),
                         labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 )
@@ -1029,11 +1042,18 @@ private fun CommentsHeader(
                     onClick = { onSelectLocalSort(false) },
                     label = { Text("최신순", fontSize = 12.sp, fontWeight = if (!localSortByLikes) FontWeight.SemiBold else FontWeight.Normal) },
                     shape = CircleShape,
-                    border = null,
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = !localSortByLikes,
+                        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f),
+                        selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.58f),
+                        borderWidth = 1.dp,
+                        selectedBorderWidth = 1.dp,
+                    ),
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.onSurface,
-                        selectedLabelColor = MaterialTheme.colorScheme.surface,
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
+                        selectedLabelColor = MaterialTheme.colorScheme.primary,
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f),
                         labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 )

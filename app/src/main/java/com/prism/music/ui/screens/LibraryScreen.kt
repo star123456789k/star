@@ -568,11 +568,7 @@ fun LibraryScreen(bottomPadding: Dp) {
                     }
                 }
             }
-            // This tab's own view (1.7.6); the others keep theirs.
-            if (viewTab != null) com.prism.music.ui.components.RoundAction(
-                if (asList) PrismIcons.Customize else PrismIcons.Queue,
-                if (asList) tr(R.string.show_as_grid) else tr(R.string.show_as_list),
-            ) { c.settings.setLibraryTabView(viewTab.name, if (asList) com.prism.music.data.prefs.LibraryView.GRID else com.prism.music.data.prefs.LibraryView.LIST) }
+            // 보기 전환(그리드/리스트) 버튼은 하단 정렬 바(≡ 내 순서 옆)로 이동해 상단 헤더를 간결하게 유지합니다.
             Box {
                 com.prism.music.ui.components.RoundAction(PrismIcons.More, tr(R.string.more)) {
                     headerMenuOpen = true
@@ -844,11 +840,34 @@ fun LibraryScreen(bottomPadding: Dp) {
                             // The count and sort on a line of their own: beside the two buttons, on a 448 dp phone, the
                             // count was squeezed into a column a letter wide.
                             Column(Modifier.padding(end = 8.dp)) {
+                            val togglePlaylistView: @Composable () -> Unit = {
+                                com.prism.music.ui.components.RoundAction(
+                                    if (asList) PrismIcons.Customize else PrismIcons.Queue,
+                                    if (asList) tr(R.string.show_as_grid) else tr(R.string.show_as_list),
+                                    Modifier.testTag("library_view_toggle_playlists"),
+                                ) {
+                                    c.settings.setLibraryTabView(
+                                        LibTab.PLAYLISTS.name,
+                                        if (asList) com.prism.music.data.prefs.LibraryView.GRID else com.prism.music.data.prefs.LibraryView.LIST,
+                                    )
+                                }
+                            }
                             if (rearranging) Text(
                                 tr(R.string.hold_and_drag_or_the_grip), style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp),
-                            ) else if (myPlaylists.size > 1) SortBar(trp(R.plurals.n_playlists, myPlaylists.size), PlaylistSort.entries, playlistSort, { it.label }) {
+                            ) else if (myPlaylists.size > 1) SortBar(
+                                trp(R.plurals.n_playlists, myPlaylists.size),
+                                PlaylistSort.entries,
+                                playlistSort,
+                                { it.label },
+                                trailing = togglePlaylistView,
+                            ) {
                                 c.library.setPlaylistSort(it.name)
+                            } else if (myPlaylists.isNotEmpty()) {
+                                Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(trp(R.plurals.n_playlists, myPlaylists.size), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                                    togglePlaylistView()
+                                }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
                                 if (rearranging) com.prism.music.ui.components.PrismChip(
@@ -978,7 +997,24 @@ fun LibraryScreen(bottomPadding: Dp) {
                     LibTab.ALBUMS -> {
                         findField(albumQuery, tr(R.string.search_albums), albums.size) { albumQuery = it }
                         if (albums.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-                            SortBar(trp(R.plurals.n_albums, if (albumQuery.isBlank() && !onlyDownloadedAlbums) albums.size else shownAlbums.size), AlbumSort.entries, albumSort, { it.label }) { albumSort = it; c.library.setSort("library:albums", it.name) }
+                            SortBar(
+                                trp(R.plurals.n_albums, if (albumQuery.isBlank() && !onlyDownloadedAlbums) albums.size else shownAlbums.size),
+                                AlbumSort.entries,
+                                albumSort,
+                                { it.label },
+                                trailing = {
+                                    com.prism.music.ui.components.RoundAction(
+                                        if (asList) PrismIcons.Customize else PrismIcons.Queue,
+                                        if (asList) tr(R.string.show_as_grid) else tr(R.string.show_as_list),
+                                        Modifier.testTag("library_view_toggle_albums"),
+                                    ) {
+                                        c.settings.setLibraryTabView(
+                                            LibTab.ALBUMS.name,
+                                            if (asList) com.prism.music.data.prefs.LibraryView.GRID else com.prism.music.data.prefs.LibraryView.LIST,
+                                        )
+                                    }
+                                },
+                            ) { albumSort = it; c.library.setSort("library:albums", it.name) }
                         }
                         // Albums or singles and EPs (Reddit, 1.7.9.1: YouTube's library fills with singles), when there are
                         // both; and (#537) only the albums with downloads, when anything is downloaded.
@@ -999,7 +1035,24 @@ fun LibraryScreen(bottomPadding: Dp) {
                     LibTab.ARTISTS -> {
                         findField(artistQuery, tr(R.string.search_artists), artists.size) { artistQuery = it }
                         if (artists.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-                            SortBar(trp(R.plurals.n_artists, if (artistQuery.isBlank()) artists.size else shownArtists.size), ArtistSort.entries, artistSort, { it.label }) { artistSort = it; c.library.setSort("library:artists", it.name) }
+                            SortBar(
+                                trp(R.plurals.n_artists, if (artistQuery.isBlank()) artists.size else shownArtists.size),
+                                ArtistSort.entries,
+                                artistSort,
+                                { it.label },
+                                trailing = {
+                                    com.prism.music.ui.components.RoundAction(
+                                        if (asList) PrismIcons.Customize else PrismIcons.Queue,
+                                        if (asList) tr(R.string.show_as_grid) else tr(R.string.show_as_list),
+                                        Modifier.testTag("library_view_toggle_artists"),
+                                    ) {
+                                        c.settings.setLibraryTabView(
+                                            LibTab.ARTISTS.name,
+                                            if (asList) com.prism.music.data.prefs.LibraryView.GRID else com.prism.music.data.prefs.LibraryView.LIST,
+                                        )
+                                    }
+                                },
+                            ) { artistSort = it; c.library.setSort("library:artists", it.name) }
                         }
                         items(shownArtists, key = { "r" + it.id }) { a -> LibraryItem(shown(a), asList, onLongClick = { itemMenu = a }) { nav.open(a, onSong) } }
                         if (artists.isNotEmpty() && shownArtists.isEmpty() && artistQuery.isNotBlank()) nothingFound(tr(R.string.artists), artistQuery)

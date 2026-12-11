@@ -1,6 +1,11 @@
 package com.prism.music.custom
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
+import android.os.PowerManager
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -19,10 +24,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -75,6 +86,86 @@ object CustomLiquidGlass {
     private val CrystalRose = Color(0xFFFBCFE8)
     private val CrystalSapphire = Color(0xFF7DD3FC)
 
+    /**
+     * 절전 모드 / 기기 발열(THERMAL_STATUS_MODERATE 이상) 시 유리 강도를 자동으로 1단계 완화하는 순수 함수.
+     * - 정상: [baseScale] 그대로 유지
+     * - 절전 모드 또는 MODERATE(2): 0.72배 감쇠 (0.55f..0.85f)
+     * - SEVERE(3) 이상: 0.55배 감쇠 (0.45f..0.72f)
+     */
+    fun effectiveGlassIntensityScale(
+        baseScale: Float,
+        isPowerSaveMode: Boolean,
+        thermalStatus: Int,
+    ): Float {
+        if (baseScale <= 0f) return 0f
+        return when {
+            thermalStatus >= PowerManager.THERMAL_STATUS_SEVERE -> (baseScale * 0.55f).coerceIn(0.45f, 0.72f)
+            isPowerSaveMode || thermalStatus >= PowerManager.THERMAL_STATUS_MODERATE ->
+                (baseScale * 0.72f).coerceIn(0.55f, 0.85f)
+            else -> baseScale
+        }
+    }
+
+    /** 절전 모드 또는 기기 발열(MODERATE 이상) 시 고비용 크리스탈 색분산 패스를 자동 완화 */
+    fun shouldAllowCrystalDispersion(
+        crystalEnabled: Boolean,
+        isPowerSaveMode: Boolean,
+        thermalStatus: Int,
+    ): Boolean = crystalEnabled && !isPowerSaveMode && thermalStatus < PowerManager.THERMAL_STATUS_MODERATE
+
+    /** 절전 모드 또는 심각한 발열(SEVERE 이상) 시 실시간 백드롭 블러 샘플링을 경량 유리 폴백으로 전환 */
+    fun shouldThrottleBackdropSampling(
+        isPowerSaveMode: Boolean,
+        thermalStatus: Int,
+    ): Boolean = isPowerSaveMode || thermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
+
+    @Composable
+    private fun rememberPowerThermalGuardrail(): Pair<Boolean, Int> {
+        val context = LocalContext.current
+        val pm = remember(context) { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }
+        var powerSave by remember(pm) { mutableStateOf(pm?.isPowerSaveMode == true) }
+        var thermal by remember(pm) {
+            mutableIntStateOf(
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    runCatching { pm?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE }
+                        .getOrDefault(PowerManager.THERMAL_STATUS_NONE)
+                } else {
+                    PowerManager.THERMAL_STATUS_NONE
+                },
+            )
+        }
+        DisposableEffect(context, pm) {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context?, intent: Intent?) {
+                    powerSave = pm?.isPowerSaveMode == true
+                }
+            }
+            val filter = IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                } else {
+                    @Suppress("DEPRECATION")
+                    context.registerReceiver(receiver, filter)
+                }
+            }
+            val thermalListener = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && pm != null) {
+                PowerManager.OnThermalStatusChangedListener { status -> thermal = status }.also { listener ->
+                    runCatching { pm.addThermalStatusListener(listener) }
+                }
+            } else {
+                null
+            }
+            onDispose {
+                runCatching { context.unregisterReceiver(receiver) }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && pm != null && thermalListener != null) {
+                    runCatching { pm.removeThermalStatusListener(thermalListener) }
+                }
+            }
+        }
+        return powerSave to thermal
+    }
+
     /** 리퀴드 글래스 확장 옵션이 켜져 있고 유리 효과 자체가 활성 상태인지 */
     @Composable
     fun isEnabled(): Boolean {
@@ -82,15 +173,25 @@ object CustomLiquidGlass {
         return CustomSettings.rememberExtendedLiquidGlass() && (s.liquidGlass || s.frostedGlass)
     }
 
-    /** 선명하고 화려한 크리스탈 톤 확장(ON/OFF)이 활성 상태인지 */
+    /** 선명하고 화려한 크리스탈 톤 확장(ON/OFF)이 활성 상태인지 (절전/발열 시 자동 완화) */
     @Composable
-    fun isCrystalTone(): Boolean = isEnabled() && CustomSettings.rememberLiquidGlassCrystal()
+    fun isCrystalTone(): Boolean {
+        if (!isEnabled()) return false
+        val (powerSave, thermal) = rememberPowerThermalGuardrail()
+        return shouldAllowCrystalDispersion(
+            crystalEnabled = CustomSettings.rememberLiquidGlassCrystal(),
+            isPowerSaveMode = powerSave,
+            thermalStatus = thermal,
+        )
+    }
 
-    /** iOS 26 리퀴드 글래스 강도 배율 (은은하게 0.72 / 균형 1.00 / 선명하게 1.32, 비활성 시 0f) */
+    /** iOS 26 리퀴드 글래스 강도 배율 (은은하게 0.72 / 균형 1.00 / 선명하게 1.32, 절전/발열 시 자동 완화, 비활성 시 0f) */
     @Composable
     fun intensityScale(): Float {
         if (!isEnabled()) return 0f
-        return CustomSettings.liquidGlassIntensityMultiplier(CustomSettings.rememberLiquidGlassTone())
+        val (powerSave, thermal) = rememberPowerThermalGuardrail()
+        val base = CustomSettings.liquidGlassIntensityMultiplier(CustomSettings.rememberLiquidGlassTone())
+        return effectiveGlassIntensityScale(base, powerSave, thermal)
     }
 
     /** 비주얼라이저 및 분위기 이펙트용 광학 유리 질감 강도 (성능 모드/개별 토글 반영) */
@@ -110,10 +211,12 @@ object CustomLiquidGlass {
         return intensityScale()
     }
 
-    /** 현재 기기/설정에서 형제 HazeSource 샘플링이 활성화되어야 하는지 */
+    /** 현재 기기/설정에서 형제 HazeSource 샘플링이 활성화되어야 하는지 (절전/고발열 시 경량 유리 폴백) */
     @Composable
     fun shouldSampleBackdrop(): Boolean {
         val s = LocalAppSettings.current
+        val (powerSave, thermal) = rememberPowerThermalGuardrail()
+        if (shouldThrottleBackdropSampling(powerSave, thermal)) return false
         return CustomSettings.rememberExtendedLiquidGlass() &&
             glassSamplesThePage(Build.VERSION.SDK_INT, s.liquidGlass, s.frostedGlass)
     }

@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -25,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -107,6 +111,66 @@ object PlaylistAiPreprocessManager {
 
     fun isRunning(): Boolean = _state.value.running
 
+    /** HTTP 429 / AI 공급자 레이트 리밋·할당량 일시 초과 오류 여부 판별 (테스트 가능 순수 함수) */
+    fun isRateLimitError(error: Throwable?): Boolean {
+        var cur = error
+        var depth = 0
+        while (cur != null && depth < 5) {
+            val msg = cur.message?.lowercase().orEmpty()
+            if (
+                msg.contains("429") ||
+                msg.contains("rate limit") ||
+                msg.contains("rate_limit") ||
+                msg.contains("too many requests") ||
+                msg.contains("resource_exhausted") ||
+                msg.contains("quota exceeded")
+            ) {
+                return true
+            }
+            cur = cur.cause
+            depth++
+        }
+        return false
+    }
+
+    /** 429 레이트 리밋 재시도 지수 백오프 시간(ms): 2초 → 4초 → 8초 → 16초 (최대 32초) */
+    fun rateLimitBackoffMs(attempt: Int): Long {
+        val clamped = attempt.coerceIn(0, 4)
+        return 2000L shl clamped
+    }
+
+    /** 선택한 옵션과 곡 수 기준 최대 예상 AI API 요청 횟수 산출 */
+    fun estimatePreprocessApiCalls(songCount: Int, options: Options, aiEnabled: Boolean): Int {
+        if (songCount <= 0) return 0
+        val titleCalls = if (options.translateTitle) (songCount + 24) / 25 else 0
+        val lyricsCalls = if (options.fetchAndTranslateLyrics && aiEnabled) songCount else 0
+        val moodCalls = if (options.classifyMoodEffect && aiEnabled) songCount else 0
+        val analysisCalls = if (options.analyzeSongMeaning && aiEnabled) songCount else 0
+        return titleCalls + lyricsCalls + moodCalls + analysisCalls
+    }
+
+    /** HTTP 429 등 레이트 리밋 오류 시 지수 백오프로 최대 [maxRetries]회 자동 재시도 */
+    internal suspend fun <T> runWithRateLimitRetry(
+        maxRetries: Int = 3,
+        onRateLimitWait: (attempt: Int, delayMs: Long) -> Unit = { _, _ -> },
+        block: suspend () -> T,
+    ): T {
+        var attempt = 0
+        while (true) {
+            try {
+                return block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (attempt >= maxRetries || !isRateLimitError(e)) throw e
+                val waitMs = rateLimitBackoffMs(attempt)
+                onRateLimitWait(attempt, waitMs)
+                delay(waitMs)
+                attempt++
+            }
+        }
+    }
+
     fun cancel(context: Context) {
         activeJob?.cancel()
         activeJob = null
@@ -182,13 +246,22 @@ object PlaylistAiPreprocessManager {
                             currentStep = "곡명 ${uncachedTitles}곡 일괄 배치 번역 중...",
                         )
                         runCatching {
-                            CustomTitleTranslator.translateTitlesBatchForPreprocess(
-                                context = appCtx,
-                                http = container.http,
-                                translator = container.translator,
-                                songs = uniqueSongs,
-                                targetLang = targetLang,
-                            )
+                            runWithRateLimitRetry(
+                                onRateLimitWait = { attempt, waitMs ->
+                                    _state.value = _state.value.copy(
+                                        currentSongTitle = playlistTitle,
+                                        currentStep = "API 한도 대기 중 (${waitMs / 1000}초 후 재시도 ${attempt + 1}/3)...",
+                                    )
+                                },
+                            ) {
+                                CustomTitleTranslator.translateTitlesBatchForPreprocess(
+                                    context = appCtx,
+                                    http = container.http,
+                                    translator = container.translator,
+                                    songs = uniqueSongs,
+                                    targetLang = targetLang,
+                                )
+                            }
                         }.onFailure { e ->
                             if (e is CancellationException) throw e
                             Log.w(TAG, "Batch title preprocess failed, will fallback per song: $e")
@@ -240,13 +313,22 @@ object PlaylistAiPreprocessManager {
                                 currentStep = "곡명 번역 보완 중...",
                             )
                             runCatching {
-                                CustomTitleTranslator.translateTitle(
-                                    context = appCtx,
-                                    http = container.http,
-                                    translator = container.translator,
-                                    song = shown,
-                                    targetLang = targetLang,
-                                )
+                                runWithRateLimitRetry(
+                                    onRateLimitWait = { attempt, waitMs ->
+                                        _state.value = _state.value.copy(
+                                            currentSongTitle = shown.title,
+                                            currentStep = "API 한도 대기 중 (${waitMs / 1000}초 후 재시도 ${attempt + 1}/3)...",
+                                        )
+                                    },
+                                ) {
+                                    CustomTitleTranslator.translateTitle(
+                                        context = appCtx,
+                                        http = container.http,
+                                        translator = container.translator,
+                                        song = shown,
+                                        targetLang = targetLang,
+                                    )
+                                }
                             }.onFailure { e ->
                                 if (e is CancellationException) throw e
                                 localError = true
@@ -317,14 +399,23 @@ object PlaylistAiPreprocessManager {
                                         if (l.isGap || (l.text.startsWith("[") && l.text.endsWith("]"))) "" else l.text
                                     }
                                     runCatching {
-                                        CustomTranslationManager.translateSongLyrics(
-                                            context = appCtx,
-                                            http = container.http,
-                                            translator = container.translator,
-                                            song = song,
-                                            lines = texts,
-                                            targetLang = targetLang,
-                                        )
+                                        runWithRateLimitRetry(
+                                            onRateLimitWait = { attempt, waitMs ->
+                                                _state.value = _state.value.copy(
+                                                    currentSongTitle = shown.title,
+                                                    currentStep = "가사 번역 API 한도 대기 중 (${waitMs / 1000}초 후 재시도 ${attempt + 1}/3)...",
+                                                )
+                                            },
+                                        ) {
+                                            CustomTranslationManager.translateSongLyrics(
+                                                context = appCtx,
+                                                http = container.http,
+                                                translator = container.translator,
+                                                song = song,
+                                                lines = texts,
+                                                targetLang = targetLang,
+                                            )
+                                        }
                                         true
                                     }.onFailure { e ->
                                         if (e is CancellationException) throw e
@@ -336,9 +427,18 @@ object PlaylistAiPreprocessManager {
                             val moodJob = if (needMoodAi) {
                                 async(Dispatchers.IO) {
                                     runCatching {
-                                        val moodRes = CustomMoodEffects.classifyWithAiIfAvailable(
-                                            appCtx, container.http, song, lyrics.lines
-                                        )
+                                        val moodRes = runWithRateLimitRetry(
+                                            onRateLimitWait = { attempt, waitMs ->
+                                                _state.value = _state.value.copy(
+                                                    currentSongTitle = shown.title,
+                                                    currentStep = "분위기 분석 API 한도 대기 중 (${waitMs / 1000}초 후 재시도 ${attempt + 1}/3)...",
+                                                )
+                                            },
+                                        ) {
+                                            CustomMoodEffects.classifyWithAiIfAvailable(
+                                                appCtx, container.http, song, lyrics.lines
+                                            )
+                                        }
                                         if (moodRes != null && container.player.currentSong.value?.id == song.id) {
                                             CustomMoodEffects.updateActiveMood(moodRes)
                                         }
@@ -368,7 +468,16 @@ object PlaylistAiPreprocessManager {
                                     currentStep = "AI 노래·가사 종합 해석 생성 중...",
                                 )
                                 runCatching {
-                                    AiSongAnalyzer.analyze(appCtx, container.http, song, lyrics.lines)
+                                    runWithRateLimitRetry(
+                                        onRateLimitWait = { attempt, waitMs ->
+                                            _state.value = _state.value.copy(
+                                                currentSongTitle = shown.title,
+                                                currentStep = "곡 해석 API 한도 대기 중 (${waitMs / 1000}초 후 재시도 ${attempt + 1}/3)...",
+                                            )
+                                        },
+                                    ) {
+                                        AiSongAnalyzer.analyze(appCtx, container.http, song, lyrics.lines)
+                                    }
                                 }.onFailure { e ->
                                     if (e is CancellationException) throw e
                                     localError = true
@@ -514,6 +623,44 @@ fun PlaylistPreprocessSheet(
                     enabled = aiConfigured,
                 ) { options = options.copy(analyzeSongMeaning = it) }
 
+                val uniqueSongCount = remember(songs) { songs.distinctBy { it.id }.size }
+                val effectiveOptions = options.copy(
+                    classifyMoodEffect = options.classifyMoodEffect && aiConfigured,
+                    analyzeSongMeaning = options.analyzeSongMeaning && aiConfigured,
+                )
+                val estimatedAiCalls = PlaylistAiPreprocessManager.estimatePreprocessApiCalls(
+                    songCount = uniqueSongCount,
+                    options = effectiveOptions,
+                    aiEnabled = aiConfigured,
+                )
+                var confirmLargeBatch by remember { mutableStateOf(false) }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.20f))
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = if (estimatedAiCalls > 0) {
+                            "대상 ${uniqueSongCount}곡 · 예상 AI 요청 최대 약 ${estimatedAiCalls}회"
+                        } else {
+                            "대상 ${uniqueSongCount}곡 · AI API 요청 없이 메타데이터·가사 캐시만 준비"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = "이미 저장된 곡은 자동 건너뛰며, 한도 초과(429) 시 지수 백오프로 자동 재시도합니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
                 HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
 
                 Row(
@@ -528,18 +675,46 @@ fun PlaylistPreprocessSheet(
                     }
                     Button(
                         onClick = {
-                            val effective = options.copy(
-                                classifyMoodEffect = options.classifyMoodEffect && aiConfigured,
-                                analyzeSongMeaning = options.analyzeSongMeaning && aiConfigured,
-                            )
-                            PlaylistAiPreprocessManager.start(context, c, playlistTitle, songs, effective)
-                            showConfig = false
+                            if (estimatedAiCalls >= 15) {
+                                confirmLargeBatch = true
+                            } else {
+                                PlaylistAiPreprocessManager.start(context, c, playlistTitle, songs, effectiveOptions)
+                                showConfig = false
+                            }
                         },
                         enabled = options.anySelected(),
                         modifier = Modifier.weight(1f),
                     ) {
                         Text("사전 처리 시작")
                     }
+                }
+
+                if (confirmLargeBatch) {
+                    AlertDialog(
+                        onDismissRequest = { confirmLargeBatch = false },
+                        title = { Text("대량 AI 사전 처리 확인") },
+                        text = {
+                            Text(
+                                "'$playlistTitle'의 ${uniqueSongCount}곡에 대해 최대 약 ${estimatedAiCalls}회의 AI 요청이 발생할 수 있습니다.\n\n이미 캐시된 곡은 자동으로 건너뛰며, 진행 중 언제든 중단할 수 있습니다. 시작할까요?"
+                            )
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    confirmLargeBatch = false
+                                    PlaylistAiPreprocessManager.start(context, c, playlistTitle, songs, effectiveOptions)
+                                    showConfig = false
+                                },
+                            ) {
+                                Text("시작")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { confirmLargeBatch = false }) {
+                                Text("취소")
+                            }
+                        },
+                    )
                 }
             } else {
                 Text(

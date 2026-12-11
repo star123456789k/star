@@ -3,6 +3,8 @@ package com.prism.music.ui.screens
 import com.prism.music.R
 import com.prism.music.tr
 import com.prism.music.trp
+import com.prism.music.data.db.canonicalizeArtists
+import com.prism.music.data.db.mergeByArtistId
 import com.prism.music.data.db.mergeUploads
 import com.prism.music.ui.theme.PrismIcons
 import android.content.Context
@@ -235,8 +237,8 @@ private suspend fun loadPeriodStory(c: AppContainer, period: Period): ReplayStor
     val (from, to) = range(period)
     // Prism's plays, plus the imported sources the listener counts (1.8.1).
     val dao = c.imports.replay()
-    val songs = dao.topSongs(from, to, 150).mergeUploads().take(100)
-    val artists = dao.topArtists(from, to, 20)
+    val artists = dao.topArtists(from, to, 48).mergeByArtistId().take(20)
+    val songs = dao.topSongs(from, to, 150).mergeUploads().canonicalizeArtists(artists).take(100)
     val totalMs = dao.totalMs(from, to)
     val genreMap = c.meta.cachedGenres(songs.map { it.toSong() })
     val genres = songs.groupBy { genreMap[it.songId] ?: "" }.filterKeys { it.isNotEmpty() }

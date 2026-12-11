@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -238,26 +240,80 @@ private fun LyricsTranslateMenuButton(
                 }
             }
         }
-        androidx.compose.material3.DropdownMenu(
-            expanded = menuOpen,
-            onDismissRequest = { menuOpen = false },
-        ) {
-            androidx.compose.material3.DropdownMenuItem(
-                text = { Text("AI 감성 번역 개선") },
-                leadingIcon = { Icon(PrismIcons.Edit, null, Modifier.size(18.dp)) },
-                onClick = {
-                    menuOpen = false
-                    onRefine()
-                },
-            )
-            androidx.compose.material3.DropdownMenuItem(
-                text = { Text("가사 다시 번역") },
-                leadingIcon = { Icon(PrismIcons.Refresh, null, Modifier.size(18.dp)) },
-                onClick = {
-                    menuOpen = false
-                    onRetranslate()
-                },
-            )
+        if (menuOpen) {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val risePx = with(density) { (SING_BUTTON + 8.dp).roundToPx() }
+            androidx.compose.ui.window.Popup(
+                alignment = Alignment.BottomEnd,
+                offset = androidx.compose.ui.unit.IntOffset(0, -risePx),
+                onDismissRequest = { menuOpen = false },
+                properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+            ) {
+                val popupShape = RoundedCornerShape(16.dp)
+                com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+                    modifier = Modifier
+                        .widthIn(min = 188.dp)
+                        .testTag("lyrics_translate_glass_menu"),
+                    shape = popupShape,
+                    elevation = 12.dp,
+                    fallbackBg = Color(0xCC161820),
+                    fallbackBorder = Color.White.copy(alpha = 0.24f),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .background(Color.Black.copy(alpha = 0.34f))
+                            .padding(vertical = 6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    menuOpen = false
+                                    haptics.tick()
+                                    onRefine()
+                                }
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(PrismIcons.Edit, null, tint = Color.White.copy(alpha = 0.92f), modifier = Modifier.size(17.dp))
+                            Text(
+                                "AI 감성 번역 개선",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.White.copy(alpha = 0.96f),
+                                maxLines = 1,
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                                .height(0.6.dp)
+                                .background(Color.White.copy(alpha = 0.12f)),
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    menuOpen = false
+                                    haptics.tick()
+                                    onRetranslate()
+                                }
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(PrismIcons.Refresh, null, tint = Color.White.copy(alpha = 0.88f), modifier = Modifier.size(17.dp))
+                            Text(
+                                "가사 다시 번역",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.White.copy(alpha = 0.92f),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

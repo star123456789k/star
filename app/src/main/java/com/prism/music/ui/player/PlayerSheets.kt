@@ -32,7 +32,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -45,6 +51,7 @@ import androidx.compose.material3.SliderDefaults
 import com.prism.music.playback.VideoSyncState
 import com.prism.music.ui.theme.LocalContainer
 import com.prism.music.ui.theme.MonoStyle
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /** Plain-language codec name from a codec / mime string ("opus" → "Opus", "mp4a.40.2" → "AAC"). */
@@ -87,6 +94,47 @@ fun streamQualityNote(source: String, heldBack: com.prism.music.data.prefs.Audio
 
 fun sampleRateText(hz: Int): String = if (hz <= 0) "—" else if (hz % 1000 == 0) "${hz / 1000} kHz" else tr(R.string.t_1f_khz).format(hz / 1000f)
 
+private val AUDIO_ONLY_WEBM_ITAGS = setOf(249, 250, 251, 600, 774)
+private val AUDIO_ONLY_MP4_ITAGS = setOf(139, 140, 141, 256, 258, 327, 328, 599)
+
+/**
+ * Corrects ExoPlayer container MIME strings for audio-only adaptive streams
+ * (e.g. MatroskaExtractor reports `video/webm` for audio-only Opus itag 774 / 251).
+ */
+internal fun resolveAudioMimeType(itag: Int, rawMime: String, hasVideoTrack: Boolean = false): String {
+    val trimmed = rawMime.trim()
+    if (hasVideoTrack) return trimmed
+    return when {
+        itag in AUDIO_ONLY_WEBM_ITAGS && (trimmed.isEmpty() || trimmed.equals("video/webm", ignoreCase = true) || trimmed.equals("video/x-matroska", ignoreCase = true)) -> "audio/webm"
+        itag in AUDIO_ONLY_MP4_ITAGS && (trimmed.isEmpty() || trimmed.equals("video/mp4", ignoreCase = true)) -> "audio/mp4"
+        else -> trimmed
+    }
+}
+
+/** Formats bandwidth in kbps, switching cleanly to Mbps at >= 1000 kbps (e.g. `46415` -> `"약 46.4 Mbps"`). */
+internal fun formatBandwidthEstimate(kbps: Long): String = when {
+    kbps >= 1_000L -> "약 %.1f Mbps".format(Locale.US, kbps / 1_000.0)
+    kbps > 0L -> "약 %d kbps".format(Locale.US, kbps)
+    else -> "—"
+}
+
+/** Formats bitrate + file size with clean spacing around the middle dot (`255 kbps · 7.13 MB`). */
+internal fun formatStatsBitrateLine(kbps: Int, contentLengthBytes: Long): String = listOfNotNull(
+    kbps.takeIf { it > 0 }?.let { "$it kbps" },
+    contentLengthBytes.takeIf { it > 0L }?.let { "%.2f MB".format(Locale.US, it / 1_048_576f) },
+).joinToString(" · ")
+
+/** Formats loudness + gain with clean spacing around the middle dot (`-7.2 LUFS · 게인 -0.8 dB`). */
+internal fun formatStatsLoudnessLine(loudnessDb: Float, measured: Boolean, gainDb: Float): String {
+    val base = if (measured) "%.1f LUFS".format(Locale.US, loudnessDb) else "%.1f dB (YouTube)".format(Locale.US, loudnessDb)
+    val gain = "게인 %.1f dB".format(Locale.US, gainDb)
+    return "$base · $gain"
+}
+
+/** Formats buffer duration and estimated bandwidth (`117.1초 · 약 46.4 Mbps`). */
+internal fun formatStatsBufferLine(bufferMs: Long, bandwidthKbps: Long): String =
+    "%.1f초 · %s".format(Locale.US, bufferMs / 1000f, formatBandwidthEstimate(bandwidthKbps))
+
 /**
  * Stats for nerds as one of the player's panels: the artwork tucks into the header, as it does for
  * lyrics and the queue, and the stats sit on the player's own backdrop below it.
@@ -95,7 +143,33 @@ fun sampleRateText(hz: Int): String = if (hz <= 0) "—" else if (hz % 1000 == 0
 fun NerdStatsPanel(modifier: Modifier = Modifier) {
     val c = LocalContainer.current
     val stats by c.nerdStats.collectAsState()
-    Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
+    val scrollState = rememberScrollState()
+    Column(
+        modifier
+            .clipToBounds()
+            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+            .drawWithContent {
+                drawContent()
+                val h = size.height
+                val topFadePx = if (scrollState.value > 0) 20.dp.toPx().coerceAtMost(h * 0.14f) else 0f
+                val botFadePx = 28.dp.toPx().coerceAtMost(h * 0.18f)
+                if (h > topFadePx + botFadePx + 2f) {
+                    val stops = buildList {
+                        if (topFadePx > 1f) {
+                            add(0.0f to Color.Transparent)
+                            add((topFadePx / h).coerceIn(0f, 0.4f) to Color.Black)
+                        } else {
+                            add(0.0f to Color.Black)
+                        }
+                        add(((h - botFadePx) / h).coerceIn(0.6f, 1f) to Color.Black)
+                        add(1.0f to Color.Transparent)
+                    }.toTypedArray()
+                    drawRect(brush = Brush.verticalGradient(colorStops = stops), blendMode = BlendMode.DstIn)
+                }
+            }
+            .verticalScroll(scrollState)
+            .padding(top = 6.dp, bottom = 28.dp),
+    ) {
         Text(tr(R.string.stats_for_nerds), color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelLarge)
         Spacer(Modifier.height(10.dp))
         // A saved copy playing in its own format, or Premium's best held back by the mobile data quality (1.8.7, #373).
@@ -123,21 +197,33 @@ fun NerdStatsPanel(modifier: Modifier = Modifier) {
         Spacer(Modifier.height(8.dp))
         StatTile(tr(R.string.source), stats.source.ifBlank { "—" }, Modifier.fillMaxWidth())
         Spacer(Modifier.height(16.dp))
+        val resolvedMime = resolveAudioMimeType(
+            itag = stats.itag,
+            rawMime = stats.container,
+            hasVideoTrack = stats.videoResolution.isNotBlank(),
+        )
         val rows = listOf(
             tr(R.string.video_id) to stats.videoId,
             tr(R.string.source) to stats.source,
-            tr(R.string.stream) to listOfNotNull(stats.itag.takeIf { it > 0 }?.let { tr(R.string.itag, it) }, stats.container.takeIf { it.isNotBlank() }, stats.client.takeIf { it.isNotBlank() }?.let { tr(R.string.client, it) }).joinToString(" · "),
+            tr(R.string.stream) to listOfNotNull(
+                stats.itag.takeIf { it > 0 }?.let { tr(R.string.itag, it) },
+                resolvedMime.takeIf { it.isNotBlank() },
+                stats.client.takeIf { it.isNotBlank() }?.let { tr(R.string.client, it) },
+            ).joinToString(" · "),
             tr(R.string.codec) to listOfNotNull(stats.codec.takeIf { it.isNotBlank() }, stats.decoder.takeIf { it.isNotBlank() }).joinToString(" · "),
-            tr(R.string.bitrate) to tr(R.string.kbps_2, stats.streamBitrateKbps) + if (stats.contentLength > 0) tr(R.string.t_2f_mb).format(stats.contentLength / 1_048_576f) else "",
+            tr(R.string.bitrate) to formatStatsBitrateLine(stats.streamBitrateKbps, stats.contentLength),
             tr(R.string.format) to tr(R.string.hz_ch, stats.sampleRate, stats.channels),
-            tr(R.string.output) to tr(R.string.hz, stats.outputEncoding, stats.outputSampleRate) + if (stats.offload) tr(R.string.offload) else "",
+            tr(R.string.output) to listOfNotNull(
+                tr(R.string.hz, stats.outputEncoding, stats.outputSampleRate).takeIf { it.isNotBlank() },
+                if (stats.offload) tr(R.string.offload).trim().removePrefix("·").trim() else null,
+            ).joinToString(" · "),
             tr(R.string.device) to stats.outputDevice,
             tr(R.string.spatializer) to stats.spatializer,
             tr(R.string.loudness) to (stats.loudnessDb?.let {
-                (if (stats.loudnessMeasured) tr(R.string.t_1f_lufs).format(it) else tr(R.string.t_1f_db_youtube).format(it)) + tr(R.string.gain_1f_db).format(stats.normalizationGainDb)
+                formatStatsLoudnessLine(it.toFloat(), stats.loudnessMeasured, stats.normalizationGainDb)
             } ?: "—"),
             tr(R.string.effects) to stats.effects,
-            tr(R.string.buffer) to tr(R.string.t_1f_s_d_kbps_est).format(stats.bufferMs / 1000f, stats.bandwidthKbps),
+            tr(R.string.buffer) to formatStatsBufferLine(stats.bufferMs, stats.bandwidthKbps),
             tr(R.string.session) to tr(R.string.underruns, stats.audioSessionId, stats.underruns),
         ) + if (stats.videoResolution.isNotBlank()) listOf(tr(R.string.video) to tr(R.string.dropped, stats.videoResolution, stats.videoCodec, stats.droppedFrames)) else emptyList()
         rows.forEach { (k, v) ->

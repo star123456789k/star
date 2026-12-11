@@ -67,6 +67,7 @@ class ActionItem(
     val keepOpen: Boolean = false,
     val danger: Boolean = false,
     val toggle: Boolean? = null,
+    val subtitle: String? = null,
     val onClick: () -> Unit,
 )
 
@@ -216,13 +217,25 @@ fun SheetIconButton(icon: ImageVector, description: String, active: Boolean = fa
  * violet for four), its label under it.
  */
 @Composable
-fun QuickActions(items: List<ActionItem>, onPick: (ActionItem) -> Unit) {
+fun QuickActions(items: List<ActionItem>, unifiedTone: Boolean = false, onPick: (ActionItem) -> Unit) {
     if (items.isEmpty()) return
     val scheme = MaterialTheme.colorScheme
+    val dark = com.prism.music.ui.theme.LocalIsDark.current
     val step = if (items.size <= 4) 2 else 1
     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
         items.forEachIndexed { i, a ->
-            val hue = com.prism.music.ui.theme.PrismTokens.hue(i * step)
+            val hue = if (unifiedTone) scheme.primary else com.prism.music.ui.theme.PrismTokens.hue(i * step)
+            val circleBg = if (unifiedTone) {
+                if (i == 0 || a.active) hue.copy(alpha = if (dark) 0.30f else 0.22f)
+                else scheme.onSurface.copy(alpha = if (dark) 0.10f else 0.07f)
+            } else {
+                hue.copy(alpha = if (a.active) 0.42f else 0.22f)
+            }
+            val iconTint = if (unifiedTone) {
+                if (i == 0 || a.active) hue else scheme.onSurface.copy(alpha = 0.88f)
+            } else {
+                if (dark) hue else hue.copy(red = hue.red * 0.75f, green = hue.green * 0.75f, blue = hue.blue * 0.75f)
+            }
             Column(
                 Modifier.weight(1f).clip(LocalUi.current.tile).actionTap(a) { onPick(a) }
                     .padding(horizontal = 4.dp, vertical = 10.dp),
@@ -230,13 +243,17 @@ fun QuickActions(items: List<ActionItem>, onPick: (ActionItem) -> Unit) {
                 verticalArrangement = Arrangement.Center,
             ) {
                 Box(
-                    Modifier.size(46.dp).clip(CircleShape).background(hue.copy(alpha = if (a.active) 0.42f else 0.22f))
-                        .then(if (a.active) Modifier.spectrumRing(CircleShape) else Modifier),
+                    Modifier.size(46.dp).clip(CircleShape).background(circleBg)
+                        .then(
+                            if (unifiedTone && i == 0) Modifier.border(0.9.dp, hue.copy(alpha = 0.45f), CircleShape)
+                            else if (a.active) Modifier.spectrumRing(CircleShape)
+                            else Modifier,
+                        ),
                     contentAlignment = Alignment.Center,
-                ) { Icon(a.icon, null, Modifier.size(23.dp), tint = if (com.prism.music.ui.theme.LocalIsDark.current) hue else hue.copy(red = hue.red * 0.75f, green = hue.green * 0.75f, blue = hue.blue * 0.75f)) }
+                ) { Icon(a.icon, null, Modifier.size(23.dp), tint = iconTint) }
                 Spacer(Modifier.height(7.dp))
                 Text(
-                    a.value ?: a.label, style = MaterialTheme.typography.labelMedium, color = if (a.active) scheme.onSurface else scheme.onSurfaceVariant,
+                    a.value ?: a.label, style = MaterialTheme.typography.labelMedium, color = if (a.active || (unifiedTone && i == 0)) scheme.onSurface else scheme.onSurfaceVariant,
                     // Two lines: "Remove download" (#471) and longer words in other languages weren't cut short.
                     maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                 )
@@ -296,10 +313,21 @@ private fun ActionRow(a: ActionItem, onClick: () -> Unit) {
             tint = when { a.danger -> scheme.error; a.active -> scheme.onSurface; else -> scheme.onSurfaceVariant },
         )
         Spacer(Modifier.width(16.dp))
-        Text(
-            a.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
-            color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                a.label, style = MaterialTheme.typography.bodyLarge,
+                color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (!a.subtitle.isNullOrBlank()) {
+                Text(
+                    a.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         if (a.value != null) Text(
             a.value, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
             color = if (a.active) scheme.onSurface else scheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp),

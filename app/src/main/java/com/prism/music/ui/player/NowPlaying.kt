@@ -37,6 +37,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -1344,11 +1345,21 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                 },
                         ) {
                             // One video view at a time: full-bleed, it's drawn behind the player (see videoBehind).
+                            // 16:9 기본 모드(!videoFill)에서도 실제 영상 프레임에 20dp 라운드 코너와 하단 소프트 페더링이 동일하게 적용되도록 16:9 박스로 감쌉니다.
                             if (!videoBehind) MusicVideoSurface(
-                                Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 10.dp)
-                                    .clip(RoundedCornerShape(20.dp)),
+                                modifier = if (videoFill) {
+                                    Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 10.dp)
+                                        .clip(RoundedCornerShape(20.dp))
+                                } else {
+                                    Modifier
+                                        .align(Alignment.Center)
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp)
+                                        .aspectRatio(16f / 9f)
+                                        .clip(RoundedCornerShape(20.dp))
+                                },
                                 fill = videoFill,
                                 bottomFade = 0.14f,
                             )
@@ -1592,7 +1603,34 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                             if (showTranslatedLine || inHeader(PlayerPart.ARTIST)) {
                                 val transSize = (14f * titleTransScale).sp
                                 val pairedArtistSize = minOf(artistStyle.fontSize.value, 15f).sp
-                                Row(
+                                if (collapsePastHalf && showTranslatedLine && inHeader(PlayerPart.ARTIST) && song.artistText.isNotBlank()) {
+                                    // 축소 헤더(가사·대기열·통계): 번역 제목과 아티스트를 미니플레이어처럼 좌측 결합해 4글자 잘림 방지
+                                    val joined = "${translatedTitle!!} · ${song.artistText}"
+                                    Box(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+                                        PlayerMarquee(
+                                            joined,
+                                            MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = transSize,
+                                                lineHeight = transSize * 1.28f,
+                                                fontWeight = FontWeight.Medium,
+                                            ),
+                                            Color.White.copy(alpha = 0.78f),
+                                            scrolls,
+                                            Modifier.testTag("playerArtist").combinedClickable(enabled = linked.isNotEmpty() || menuHeld != null, onLongClick = menuHeld) {
+                                                if (linked.size > 1) pickArtist = true else linked.firstOrNull()?.let { onCollapse(); nav.go(Routes.artist(it)) }
+                                            },
+                                            delayMs = 4500,
+                                        )
+                                        DropdownMenu(pickArtist, { pickArtist = false }) {
+                                            linked.forEach { a ->
+                                                DropdownMenuItem(
+                                                    { Text(a.name) }, { pickArtist = false; onCollapse(); nav.go(Routes.artist(a)) },
+                                                    leadingIcon = { Icon(PrismIcons.Person, null) },
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else Row(
                                     Modifier.fillMaxWidth().padding(top = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -1609,7 +1647,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                             Modifier.weight(1f),
                                             delayMs = 4500,
                                         )
-                                    } else {
+                                    } else if (!collapsePastHalf) {
                                         Spacer(Modifier.weight(1f))
                                     }
                                     if (inHeader(PlayerPart.ARTIST)) {
@@ -1617,9 +1655,8 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                         Box(
                                             Modifier.widthIn(
                                                 max = when {
-                                                    showTranslatedLine && collapsePastHalf -> 110.dp
                                                     showTranslatedLine -> 150.dp
-                                                    collapsePastHalf -> 180.dp
+                                                    collapsePastHalf -> 220.dp
                                                     else -> 260.dp
                                                 },
                                             ),
@@ -1631,7 +1668,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                                 artistStyle.copy(
                                                     fontSize = if (showTranslatedLine) pairedArtistSize else artistStyle.fontSize,
                                                     lineHeight = if (showTranslatedLine) pairedArtistSize * 1.28f else artistStyle.lineHeight,
-                                                    textAlign = TextAlign.End,
+                                                    textAlign = if (collapsePastHalf && !showTranslatedLine) TextAlign.Start else TextAlign.End,
                                                 ),
                                                 Color.White.copy(alpha = 0.62f),
                                                 scrolls,
@@ -1714,19 +1751,21 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                         )
                     }
                     if (statsOpen && panelsSettled) {
+                        val panelTop = maxOf(HEADER_HEIGHT, headerHeight) + 8.dp
                         NerdStatsPanel(
-                            Modifier.fillMaxSize().padding(top = HEADER_HEIGHT + 8.dp).graphicsLayer {
+                            Modifier.fillMaxSize().padding(top = panelTop).graphicsLayer {
                                 alpha = panelFade
                                 translationY = (1f - panelFade) * 26.dp.toPx()
                             },
                         )
                     }
                     if (queueOpen && panelsSettled) {
+                        val panelTop = maxOf(HEADER_HEIGHT, headerHeight) + 8.dp
                         InlineQueue(
                             onRevealPlayer = { queueControlsOpen = true },
                             onHidePlayer = { if (!controlsStay) queueControlsOpen = false },
                             onClose = { haptics.gestureEnd(); toggleQueue() },
-                            modifier = Modifier.fillMaxSize().padding(top = HEADER_HEIGHT + 8.dp).graphicsLayer {
+                            modifier = Modifier.fillMaxSize().padding(top = panelTop).graphicsLayer {
                                 alpha = panelFade
                                 translationY = (1f - panelFade) * 26.dp.toPx()
                             },
@@ -1819,7 +1858,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                             // Small (#230): over the lyrics or the queue, only the progress, a smaller transport and the
                             // buttons (they switch between lyrics and queue), so the list keeps most of the screen.
                             val small = (lyricsOpen || queueOpen) && panelPlayer == com.prism.music.data.prefs.PanelPlayer.SMALL
-                            val parts = settings.player.deck.filter { it != com.prism.music.data.prefs.DeckPart.STRIP || (!lyricsOpen && settings.lyrics.onPlayer) }
+                            val parts = settings.player.deck.filter { it != com.prism.music.data.prefs.DeckPart.STRIP || (!lyricsOpen && !queueOpen && !statsOpen && settings.lyrics.onPlayer) }
                                 .filter { !small || it == com.prism.music.data.prefs.DeckPart.SCRUBBER || it == com.prism.music.data.prefs.DeckPart.TRANSPORT || it == com.prism.music.data.prefs.DeckPart.BUTTONS }
                                 // What's on the player (1.8.0): the progress bar and the buttons row can go too.
                                 .filter { it != com.prism.music.data.prefs.DeckPart.SCRUBBER || settings.shows(PlayerPart.PROGRESS) }

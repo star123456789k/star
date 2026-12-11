@@ -3,6 +3,8 @@ package com.prism.music.ui.screens
 import com.prism.music.R
 import com.prism.music.tr
 import com.prism.music.trp
+import com.prism.music.data.db.canonicalizeArtists
+import com.prism.music.data.db.mergeByArtistId
 import com.prism.music.data.db.mergeUploads
 import com.prism.music.ui.theme.lit
 import androidx.compose.foundation.border
@@ -352,8 +354,9 @@ internal fun ReplayContent(
         value = null
         val (from, to) = range(period)
         val dao = c.imports.replay()
+        val artists = dao.topArtists(from, to, 48).mergeByArtistId().take(12)
         // The top 250 are kept for Play / Shuffle; the screen itself shows the top 100 at most.
-        val top = dao.topSongs(from, to, 300).mergeUploads().take(250)
+        val top = dao.topSongs(from, to, 300).mergeUploads().canonicalizeArtists(artists).take(250)
         val songs = top.take(REPLAY_SONGS_SHOWN)
         val genreMap = c.meta.cachedGenres(songs.map { it.toSong() })
         val genres = songs.filter { genreMap[it.songId] != null }.groupBy { genreMap.getValue(it.songId) }
@@ -361,7 +364,7 @@ internal fun ReplayContent(
             .toList().sortedByDescending { it.second }.take(6)
         value = ReplayData(
             totalMs = dao.totalMs(from, to), plays = dao.count(from, to), activeDays = dao.activeDays(from, to),
-            songCount = dao.songCount(from, to), songs = songs, artists = dao.topArtists(from, to, 12), months = dao.monthly(from, to), genres = genres,
+            songCount = dao.songCount(from, to), songs = songs, artists = artists, months = dao.monthly(from, to), genres = genres,
             top250 = top, timeline = runCatching { loadTimeline(dao, period, from, to) }.getOrNull(),
         )
         // Fill in genres for the top tracks in the background so the next visit is richer.
@@ -412,7 +415,7 @@ internal fun ReplayContent(
     val scrolled by remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 24 } }
     val edge by androidx.compose.animation.core.animateFloatAsState(if (scrolled) 1f else 0f, tween(220), label = "edge")
     Box(Modifier.fillMaxSize()) {
-    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = bottomPadding + 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = bottomPadding + 44.dp)) {
         item {
             com.prism.music.ui.components.ScreenHeader(
                 tr(R.string.replay_2),
@@ -1379,45 +1382,101 @@ internal fun monthBarLabel(ms: Long, hours: Boolean): String {
     }
 }
 
+/**
+ * Pads sparse monthly listening totals (e.g. only 2 months of data) to at least [minSlots] consecutive months
+ * ending at the latest recorded month so bars never bloat across half the screen.
+ */
+internal fun padMonthlyChartSlots(months: List<MonthTotal>, minSlots: Int = 6): List<MonthTotal> {
+    if (months.isEmpty()) return emptyList()
+    val parsed = months.mapNotNull { m ->
+        val parts = m.month.split("-")
+        val y = parts.getOrNull(0)?.toIntOrNull() ?: return@mapNotNull null
+        val mo = parts.getOrNull(1)?.toIntOrNull()?.takeIf { it in 1..12 } ?: return@mapNotNull null
+        YearMonth.of(y, mo) to m.ms
+    }.toMap()
+    if (parsed.isEmpty()) return months
+    val latest = parsed.keys.max()
+    val earliest = parsed.keys.min()
+    val spanStart = minOf(earliest, latest.minusMonths((minSlots - 1).coerceAtLeast(0).toLong()))
+    val result = ArrayList<MonthTotal>()
+    var cur = spanStart
+    while (!cur.isAfter(latest)) {
+        val key = "%04d-%02d".format(Locale.US, cur.year, cur.monthValue)
+        result += MonthTotal(key, parsed[cur] ?: 0L)
+        cur = cur.plusMonths(1)
+    }
+    return result
+}
+
 @Composable
 private fun MonthChart(months: List<MonthTotal>, modifier: Modifier) {
     val primary = MaterialTheme.colorScheme.primary
     val tertiary = MaterialTheme.colorScheme.tertiary
     val label = MaterialTheme.colorScheme.onSurfaceVariant
-    val anim = remember(months) { Animatable(0f) }
-    LaunchedEffect(months) { anim.animateTo(1f, tween(900)) }
-    val names = listOf("J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D")
-    // 1.8.6: each bar says its own total over it ("116h"), so the graph reads without guessing from the tallest one.
+    val emptyStub = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    val slots = remember(months) { padMonthlyChartSlots(months, minSlots = 6) }
+    val anim = remember(slots) { Animatable(0f) }
+    LaunchedEffect(slots) { anim.animateTo(1f, tween(900)) }
     val hours = LocalAppSettings.current.replayHours
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val valueStyle = MaterialTheme.typography.labelSmall.copy(color = label)
-    val values = remember(months, hours, valueStyle) { months.map { measurer.measure(monthBarLabel(it.ms, hours), valueStyle, maxLines = 1, softWrap = false) } }
+    val values = remember(slots, hours, valueStyle) {
+        slots.map { measurer.measure(monthBarLabel(it.ms, hours), valueStyle, maxLines = 1, softWrap = false) }
+    }
+    val shortFormat = remember(slots.size) { com.prism.music.localDates(if (slots.size <= 6) "MMM" else "MMMMM") }
     Column(modifier) {
         Canvas(Modifier.fillMaxWidth().weight(1f)) {
-            val max = months.maxOf { it.ms }.coerceAtLeast(1)
-            val gap = 8.dp.toPx()
-            val w = (size.width - gap * (months.size - 1)) / months.size
-            // The tallest bar stops short of the top: its number sits there.
-            val room = (values.maxOfOrNull { it.size.height } ?: 0) + 4.dp.toPx()
+            if (slots.isEmpty()) return@Canvas
+            val max = slots.maxOf { it.ms }.coerceAtLeast(1)
+            val gap = (if (slots.size > 8) 6.dp else 10.dp).toPx()
+            val slotW = ((size.width - gap * (slots.size - 1)) / slots.size).coerceAtLeast(1f)
+            val barW = minOf(slotW, 40.dp.toPx())
+            val room = (values.maxOfOrNull { it.size.height } ?: 0) + 6.dp.toPx()
             val full = (size.height - room).coerceAtLeast(0f)
-            months.forEachIndexed { i, m ->
-                val h = full * (m.ms / max.toFloat()) * anim.value
-                drawRoundRect(
-                    Brush.verticalGradient(listOf(tertiary, primary)),
-                    topLeft = Offset(i * (w + gap), size.height - h),
-                    size = Size(w, h),
-                    cornerRadius = CornerRadius(6.dp.toPx()),
-                )
-                val text = values[i]
-                // Centred over its bar; a number wider than the bar runs over the gaps, kept inside the graph's edges.
-                val x = (i * (w + gap) + (w - text.size.width) / 2).coerceIn(0f, (size.width - text.size.width).coerceAtLeast(0f))
-                drawText(text, topLeft = Offset(x, size.height - h - text.size.height - 3.dp.toPx()), alpha = anim.value)
+            val radius = CornerRadius(minOf(8.dp.toPx(), barW / 2f))
+            slots.forEachIndexed { i, m ->
+                val slotLeft = i * (slotW + gap)
+                val barLeft = slotLeft + (slotW - barW) / 2f
+                if (m.ms <= 0L) {
+                    val stubH = 4.dp.toPx()
+                    drawRoundRect(
+                        color = emptyStub,
+                        topLeft = Offset(barLeft, size.height - stubH),
+                        size = Size(barW, stubH),
+                        cornerRadius = CornerRadius(2.dp.toPx()),
+                    )
+                } else {
+                    val h = (full * (m.ms / max.toFloat()) * anim.value).coerceAtLeast(6.dp.toPx())
+                    drawRoundRect(
+                        Brush.verticalGradient(listOf(tertiary, primary), startY = size.height - h, endY = size.height),
+                        topLeft = Offset(barLeft, size.height - h),
+                        size = Size(barW, h),
+                        cornerRadius = radius,
+                    )
+                    val text = values[i]
+                    val x = (barLeft + (barW - text.size.width) / 2f).coerceIn(0f, (size.width - text.size.width).coerceAtLeast(0f))
+                    drawText(text, topLeft = Offset(x, (size.height - h - text.size.height - 3.dp.toPx()).coerceAtLeast(0f)), alpha = anim.value)
+                }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            months.forEach { m ->
-                val idx = m.month.substringAfter("-").toIntOrNull()?.minus(1) ?: 0
-                Text(names[idx.coerceIn(0, 11)], Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = label, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            slots.forEach { m ->
+                val parts = m.month.split("-")
+                val y = parts.getOrNull(0)?.toIntOrNull() ?: 2026
+                val mo = (parts.getOrNull(1)?.toIntOrNull() ?: 1).coerceIn(1, 12)
+                val labelText = remember(m.month, shortFormat) {
+                    val at = java.time.LocalDate.of(y, mo, 1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    formatAt(at, shortFormat)
+                }
+                Text(
+                    labelText,
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (m.ms > 0L) label else label.copy(alpha = 0.55f),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
     }

@@ -781,7 +781,10 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
     var showRefineSheet by remember { mutableStateOf(false) }
     if (coverSheet && coverKey != null) CoverSheet(coverKey, page.title, page.songs) { coverSheet = false }
     if (showPreprocessSheet) com.prism.music.custom.PlaylistPreprocessSheet(page.title, page.songs) { showPreprocessSheet = false }
-    if (showRefineSheet) com.prism.music.custom.PlaylistLyricsRefineSheet { showRefineSheet = false }
+    if (showRefineSheet) com.prism.music.custom.PlaylistLyricsRefineSheet(
+        playlistTitle = page.title,
+        pendingSongs = page.songs,
+    ) { showRefineSheet = false }
     var albumCover by remember { mutableStateOf(false) }
     if (albumCover) com.prism.music.ui.components.CoverPickSheet(
         com.prism.music.ui.components.CoverFor.OfAlbum(page.id, page.title, page.thumbnail, c.covers.albumKey(page.id)),
@@ -1208,27 +1211,6 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                     add(SheetItem(PrismIcons.Edit, tr(R.string.rename_tag)) { editing = true })
                     add(SheetItem(PrismIcons.Delete, tr(R.string.delete_tag), danger = true) { deleting = true })
                 }
-                if (songs.isNotEmpty()) add(
-                    SheetItem(com.prism.music.custom.CustomCommentIcons.Sparkle, "전체 곡 AI 사전 처리 (가사·분위기·인기도·해석)") {
-                        showPreprocessSheet = true
-                    },
-                )
-                if (songs.isNotEmpty()) add(
-                    SheetItem(com.prism.music.custom.CustomCommentIcons.Sparkle, "전체 곡 가사 번역 개선 (AI 감성·문학)") {
-                        val started = if (com.prism.music.custom.PlaylistLyricsRefineManager.isRunning()) {
-                            true
-                        } else {
-                            com.prism.music.custom.PlaylistLyricsRefineManager.start(context, c, title, songs)
-                        }
-                        if (started) showRefineSheet = true
-                    },
-                )
-                if (songs.isNotEmpty()) add(
-                    SheetItem(PrismIcons.Translate, "전체 곡 제목 다시 번역") {
-                        val targetLang = c.settings.current.lyrics.translateTo.ifBlank { com.prism.music.ui.player.defaultTranslateTarget() }
-                        com.prism.music.custom.CustomTitleTranslator.launchPlaylistRetranslate(context, c.http, c.translator, songs, targetLang)
-                    },
-                )
                 // 1.8.3: the same song twice (a video and its song, two uploads), from a list one can take songs out of.
                 if (selectRemover != null && type != CollectionType.TAG && type != CollectionType.MOOD) add(SheetItem(PrismIcons.Copy, tr(R.string.find_duplicates)) {
                     val found = com.prism.music.data.Duplicates.find(songs)
@@ -1236,6 +1218,30 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
                 })
                 if ((type == CollectionType.PLAYLIST && live.page.owned) || type == CollectionType.PRISM) add(SheetItem(PrismIcons.Delete, tr(R.string.delete_playlist_2), danger = true) { deleting = true })
             }
+            val aiBatchItems = if (songs.isNotEmpty()) listOf(
+                com.prism.music.ui.components.ActionItem(
+                    com.prism.music.custom.CustomCommentIcons.Sparkle,
+                    "전체 곡 AI 사전 처리",
+                    subtitle = "가사 · 분위기 · 인기도 · 해석 일괄 준비",
+                ) {
+                    showPreprocessSheet = true
+                },
+                com.prism.music.ui.components.ActionItem(
+                    com.prism.music.custom.CustomCommentIcons.Sparkle,
+                    "전체 곡 가사 번역 개선",
+                    subtitle = "AI 감성 · 문학 번역 일괄 다듬기",
+                ) {
+                    showRefineSheet = true
+                },
+                com.prism.music.ui.components.ActionItem(
+                    PrismIcons.Translate,
+                    "전체 곡 제목 다시 번역",
+                    subtitle = "다국어 곡명 번역 캐시 일괄 갱신",
+                ) {
+                    val targetLang = c.settings.current.lyrics.translateTo.ifBlank { com.prism.music.ui.player.defaultTranslateTarget() }
+                    com.prism.music.custom.CustomTitleTranslator.launchPlaylistRetranslate(context, c.http, c.translator, songs, targetLang)
+                },
+            ) else emptyList()
             // The songs as the page shows them (filtered, sorted; offline only those on the phone).
             val queue = playable
             val target = com.prism.music.ui.components.Playable.Page(
@@ -1245,6 +1251,7 @@ internal fun CollectionContent(type: CollectionType, live: LiveCollection, initi
             com.prism.music.ui.components.PlayActionsSheet(
                 target, items,
                 extraTitle = when (type) { CollectionType.ALBUM -> tr(R.string.this_album); CollectionType.DOWNLOADS -> tr(R.string.downloads); else -> tr(R.string.this_playlist) },
+                aiActions = aiBatchItems,
             ) { pageMenu = false }
         }
 

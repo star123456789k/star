@@ -1462,36 +1462,12 @@ fun PlayerActionRow(
     val pill = settings.view.buttonsPill
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val actionContent: @Composable () -> Unit = {
-            AnimatedContent(
-                queueOpen,
-                transitionSpec = {
-                    (fadeIn(tween(180, delayMillis = 140)) togetherWith fadeOut(tween(140))).using(SizeTransform(clip = false) { _, _ -> tween(220) })
-                },
-                label = "pill",
-            ) { modes ->
-                if (modes) Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (PlayerButton.LYRICS in chosen) BottomGlyph(PrismIcons.Lyrics, tr(R.string.lyrics), false, onToggleLyrics)
-                    Pill {
-                        PillSegment(
-                            if (smart) PrismIcons.SmartShuffle else PrismIcons.Shuffle, tr(R.string.shuffle), shuffle,
-                            width = PILL_SEGMENT_WIDTH_TRIPLE, state = shuffleState(shuffle, smart),
-                        ) { pc.toggleShuffle() }
-                        PillDivider()
-                        PillSegment(
-                            if (repeat == Player.REPEAT_MODE_ONE) null else PrismIcons.Repeat, tr(R.string.repeat),
-                            repeat != Player.REPEAT_MODE_OFF, label = if (repeat == Player.REPEAT_MODE_ONE) "1" else null, width = PILL_SEGMENT_WIDTH_TRIPLE,
-                        ) { pc.cycleRepeat() }
-                        PillDivider()
-                        PillSegment(PrismIcons.Autoplay, tr(R.string.autoplay), settings.autoplay, width = PILL_SEGMENT_WIDTH_TRIPLE) { c.settings.setAutoplay(!settings.autoplay) }
-                    }
-                    // #294: "Tidier queue": Back or pulling its title down closes it.
-                    if (!settings.view.queueTidy) BottomGlyph(PrismIcons.Queue, tr(R.string.up_next), true, onToggleQueue)
-                } else Row(
-                    if (pill) Modifier else Modifier.fillMaxWidth(),
-                    horizontalArrangement = if (pill) Arrangement.spacedBy(4.dp) else Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    for (b in chosen) PlayerButtonGlyph(b, glyph, lyricsOpen, videoMode, videoAvailable, videoLoading, onToggleLyrics, onToggleQueue, onVideoMode, onButton)
-                }
+            Row(
+                if (pill) Modifier else Modifier.fillMaxWidth(),
+                horizontalArrangement = if (pill) Arrangement.spacedBy(4.dp) else Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (b in chosen) PlayerButtonGlyph(b, glyph, lyricsOpen, queueOpen, videoMode, videoAvailable, videoLoading, onToggleLyrics, onToggleQueue, onVideoMode, onButton)
             }
         }
         if (pill) {
@@ -1523,6 +1499,7 @@ private fun PlayerButtonGlyph(
     b: PlayerButton,
     width: Dp,
     lyricsOpen: Boolean,
+    queueOpen: Boolean,
     videoMode: Boolean,
     videoAvailable: Boolean,
     videoLoading: Boolean,
@@ -1548,7 +1525,7 @@ private fun PlayerButtonGlyph(
             },
             videoMode || videoLoading, enabled = videoAvailable || videoMode, loading = videoLoading, width = width,
         ) { onVideoMode(!(videoMode || videoLoading)) }
-        PlayerButton.QUEUE -> BottomGlyph(PrismIcons.Queue, tr(R.string.up_next), false, onToggleQueue, width)
+        PlayerButton.QUEUE -> BottomGlyph(PrismIcons.Queue, tr(R.string.up_next), queueOpen, onToggleQueue, width)
         PlayerButton.LIKE -> {
             val liked by c.library.likedIds.collectAsState()
             val on = s.id in liked
