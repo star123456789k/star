@@ -1571,7 +1571,7 @@ internal fun cleanPlaylistHeaderSubtitle(
     privacyLabel: String?,
     separator: String = " • ",
 ): String {
-    val base = subtitle.removePrefix("Playlist • ").trim()
+    val base = com.prism.music.data.model.normalizeKoreanTrackCount(subtitle.removePrefix("Playlist • ").trim())
     if (base.isEmpty()) return ""
     val normalizedPrivacy = privacyLabel?.trim()?.lowercase(java.util.Locale.ROOT)?.takeIf { it.isNotEmpty() }
     val parts = base.split(playlistSubtitleSplitRegex).mapNotNull { rawPart ->

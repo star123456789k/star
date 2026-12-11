@@ -198,4 +198,20 @@ class AudioSyncAndUiFixesTest {
             com.prism.music.ui.screens.cleanPlaylistHeaderSubtitle("재생목록 • 2026", null),
         )
     }
+
+    @Test
+    fun playlistTrackCountNormalizesKoreanTrackUnitToGok() {
+        assertEquals("321곡", com.prism.music.data.model.normalizeKoreanTrackCount("트랙 321개"))
+        assertEquals("12곡", com.prism.music.data.model.normalizeKoreanTrackCount("트랙12개"))
+        assertEquals("1,234곡", com.prism.music.data.model.normalizeKoreanTrackCount("트랙 1,234개"))
+        assertEquals("18곡", com.prism.music.data.model.normalizeKoreanTrackCount("18개의 트랙"))
+        assertEquals(
+            "321곡 · 18시간 42분",
+            com.prism.music.ui.screens.cleanPlaylistHeaderSubtitle(
+                "트랙 321개 • 18시간 42분",
+                "비공개",
+                separator = " · ",
+            ),
+        )
+    }
 }

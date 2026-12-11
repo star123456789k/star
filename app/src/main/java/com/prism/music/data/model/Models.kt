@@ -411,8 +411,18 @@ fun parseDuration(text: String?): Int {
 }
 
 private val TRACK_COUNT_KO = Regex("트랙\\s*([0-9,]+)\\s*개")
+private val TRACK_COUNT_KO_ALT = Regex("([0-9,]+)\\s*개의\\s*트랙")
 private val TRACK_COUNT_EN = Regex("\\b([0-9,]+)\\s+tracks?\\b", RegexOption.IGNORE_CASE)
 private val SONG_COUNT_ANY = Regex("([0-9,]+)\\s*(곡|songs?|트랙)", RegexOption.IGNORE_CASE)
+
+/**
+ * 한국어 플레이리스트 표기("트랙 12개", "트랙12개", "12개의 트랙")를 "12곡"으로 통일합니다.
+ */
+fun normalizeKoreanTrackCount(text: String): String {
+    if (text.isBlank()) return text
+    val step1 = TRACK_COUNT_KO.replace(text) { "${it.groupValues[1]}곡" }
+    return TRACK_COUNT_KO_ALT.replace(step1) { "${it.groupValues[1]}곡" }
+}
 
 /**
  * Cleans up playlist subtitles in the library:
@@ -421,7 +431,7 @@ private val SONG_COUNT_ANY = Regex("([0-9,]+)\\s*(곡|songs?|트랙)", RegexOpti
  */
 fun cleanLibraryPlaylistSubtitle(subtitle: String, omitOwner: Boolean = true): String {
     if (subtitle.isBlank()) return ""
-    val normalized = TRACK_COUNT_KO.replace(subtitle) { "${it.groupValues[1]}곡" }
+    val normalized = normalizeKoreanTrackCount(subtitle)
     if (!omitOwner) return normalized
     val parts = normalized.split("•", "·").map { it.trim() }.filter { it.isNotEmpty() }
     if (parts.size <= 1) return normalized

@@ -125,93 +125,95 @@ private class LiquidBackdropShader {
                 float2 p = float2((uv.x - 0.5) * aspect, uv.y - 0.5);
                 float a = uPhase * 6.2831853;
 
-                // 3개의 유기적인 광학 라이트 필드 (정수 고조파로 26초 루프 완벽 이음새 없음)
-                float2 o0 = float2(sin(a) * 0.34 - 0.18, cos(a) * 0.16 - 0.28);
-                float2 o1 = float2(cos(a * 2.0 + 1.2) * 0.36 + 0.20, sin(a + 0.8) * 0.18 + 0.04);
-                float2 o2 = float2(sin(a + 2.6) * 0.30 - 0.04, cos(a * 2.0 + 2.1) * 0.14 + 0.34);
+                // 부드러운 저주파 도메인 워프 (반복 격자·물방울 패턴 없이 실크처럼 유려한 흐름)
+                float2 warp = float2(
+                    sin(p.y * 1.85 + a) * 0.11 + cos(p.x * 1.45 - a) * 0.07,
+                    cos(p.x * 1.75 + a) * 0.11 + sin(p.y * 1.35 - a) * 0.07
+                );
+                float2 q = p + warp;
 
-                float b0 = blob(p, o0, float2(0.76, 0.58));
-                float b1 = blob(p, o1, float2(0.72, 0.62));
-                float b2 = blob(p, o2, float2(0.80, 0.56));
+                // 4개의 넓고 유기적인 광학 라이트 필드 (정수 고조파로 26초 루프 이음새 0)
+                float2 o0 = float2(sin(a) * 0.28 - 0.16, cos(a) * 0.14 - 0.30);
+                float2 o1 = float2(cos(a + 1.3) * 0.30 + 0.22, sin(a + 0.7) * 0.16 - 0.02);
+                float2 o2 = float2(sin(a + 2.7) * 0.26 - 0.08, cos(a + 2.1) * 0.14 + 0.30);
+                float2 o3 = float2(cos(a + 4.1) * 0.24 + 0.04, sin(a + 3.4) * 0.12 - 0.18);
 
-                // 유려한 곡면 리퀴드 실크 커튼
-                float ribbonWave = sin(p.x * 2.6 + p.y * 1.9 + a) * 0.5 + 0.5;
-                float ribbonFold = pow(ribbonWave * 0.62 + (cos(p.x * 1.8 - p.y * 2.5 - a) * 0.5 + 0.5) * 0.38, 1.45);
+                float b0 = blob(q, o0, float2(0.86, 0.68));
+                float b1 = blob(q, o1, float2(0.82, 0.72));
+                float b2 = blob(q, o2, float2(0.90, 0.66));
+                float b3 = blob(q, o3, float2(0.78, 0.64));
 
-                // 모드별 광학 특징 계산 (0:Silk, 1:CrystalPrism, 2:Caustics, 3:Aurora, 4:PearlNoir, 5:AlbumPrism)
-                float caust = 0.0;
-                float prismBand = 0.0;
+                // 부드러운 실크 커튼 명암 (격자 없이 완만한 단일 흐름)
+                float silkFold = smoothstep(0.05, 0.95, sin(q.x * 1.9 + q.y * 1.4 + a) * 0.5 + 0.5);
+
+                // 모드별 광학 특징 (0:Silk, 1:CrystalPrism, 2:Caustics, 3:Aurora, 4:PearlNoir, 5:AlbumPrism)
+                float sheen = 0.0;
                 float3 prismTint = float3(0.0);
 
                 if (uMode > 0.5 && uMode < 1.5) {
-                    // 1: Crystal Prism — 선명한 대각선 프리즘 광선 + 다이아몬드 색분산
-                    float diagA = exp(-abs((p.x * 0.82 - p.y * 0.58) + sin(a + p.y * 2.2) * 0.18) * 4.2);
-                    float diagB = exp(-abs((p.x * 0.54 + p.y * 0.84) - cos(a + p.x * 2.0) * 0.16) * 4.8);
-                    float caustA = pow(abs(sin(p.x * 5.4 + p.y * 4.2 + a) * cos(p.x * 4.0 - p.y * 5.1 - a)), 4.6);
-                    prismBand = diagA * 0.65 + diagB * 0.50;
-                    caust = caustA * 0.42 + prismBand * 0.25;
-                    prismTint = uC0 * diagA * 0.35 + uC1 * diagB * 0.32 + uC2 * caustA * 0.38;
+                    // 1: Crystal Prism — 부드러운 대각선 프리즘 스펙트럼 빔
+                    float diagA = exp(-pow((q.x * 0.80 - q.y * 0.60) + sin(a) * 0.12, 2.0) * 6.5);
+                    float diagB = exp(-pow((q.x * 0.52 + q.y * 0.85) - cos(a) * 0.12, 2.0) * 7.5);
+                    sheen = (diagA * 0.42 + diagB * 0.30);
+                    prismTint = uC0 * diagA * 0.24 + uC1 * diagB * 0.22 + uC2 * (diagA * diagB) * 0.30;
                 } else if (uMode > 1.5 && uMode < 2.5) {
-                    // 2: Glass Caustics — 맑은 물결/유리 굴절 간섭광 커스틱
-                    float cA = sin(p.x * 6.2 + p.y * 4.6 + a) * cos(p.x * 4.4 - p.y * 5.8 - a);
-                    float cB = sin(p.x * 3.8 - p.y * 5.2 + a * 2.0) * cos(p.x * 5.0 + p.y * 3.4 - a);
-                    caust = pow(abs(cA * 0.6 + cB * 0.4), 3.4) * 0.72;
+                    // 2: Glass Caustics — 유기적으로 일렁이는 부드러운 물결 굴절광
+                    float waveA = exp(-pow(sin(q.x * 2.4 + q.y * 1.8 + a), 2.0) * 4.5);
+                    float waveB = exp(-pow(cos(q.x * 1.9 - q.y * 2.3 - a), 2.0) * 4.5);
+                    sheen = (waveA * 0.26 + waveB * 0.22) * (0.55 + 0.45 * b0);
                 } else if (uMode > 2.5 && uMode < 3.5) {
-                    // 3: Optical Aurora — 세로 오로라 커튼 폴드
-                    float aurA = pow(sin(p.x * 4.4 + sin(p.y * 2.1 + a) * 0.9 + a) * 0.5 + 0.5, 2.2);
-                    float aurB = pow(cos(p.x * 3.2 - p.y * 1.6 - a) * 0.5 + 0.5, 2.0);
-                    ribbonFold = aurA * 0.6 + aurB * 0.4;
-                    caust = aurA * aurB * 0.28;
+                    // 3: Optical Aurora — 세로로 흐르는 오로라 커튼
+                    float aurA = exp(-pow((q.x + 0.16) * 2.2 + sin(q.y * 1.8 + a) * 0.45, 2.0) * 1.8);
+                    float aurB = exp(-pow((q.x - 0.18) * 2.0 - cos(q.y * 1.6 - a) * 0.42, 2.0) * 1.9);
+                    silkFold = clamp(aurA * 0.55 + aurB * 0.45, 0.0, 1.0);
+                    sheen = aurA * aurB * 0.24;
                 } else if (uMode > 3.5 && uMode < 4.5) {
-                    // 4: Pearl Noir — 미니멀 건축적 스튜디오 글래스 빔
-                    float shaft = exp(-abs(p.x * 0.65 + p.y * 0.75 + 0.12 + sin(a) * 0.08) * 3.2);
-                    prismBand = shaft * 0.65;
-                    ribbonFold = shaft * 0.45 + ribbonFold * 0.25;
+                    // 4: Pearl Noir — 미니멀 스튜디오 대각선 라이트 샤프트
+                    float shaft = exp(-pow(q.x * 0.64 + q.y * 0.76 + 0.10 + sin(a) * 0.06, 2.0) * 5.2);
+                    sheen = shaft * 0.32;
+                    silkFold = shaft * 0.42 + silkFold * 0.22;
                 } else if (uMode > 4.5) {
-                    // 5: Album Prism — 앨범 아트 색상이 선명하게 번지는 광학 프리즘
-                    float diagP = exp(-abs((p.x * 0.75 - p.y * 0.66) + sin(a + p.y * 1.8) * 0.16) * 3.8);
-                    float cAlb = pow(abs(sin(p.x * 4.8 + p.y * 3.8 + a) * cos(p.x * 3.6 - p.y * 4.5 - a)), 4.4);
-                    prismBand = diagP * 0.55;
-                    caust = cAlb * 0.36 + prismBand * 0.20;
-                    prismTint = mix(uC0, uC2, uv.y) * diagP * 0.30;
+                    // 5: Album Prism — 앨범 색상이 부드럽게 번지는 광학 프리즘
+                    float diagP = exp(-pow((q.x * 0.74 - q.y * 0.67) + sin(a) * 0.10, 2.0) * 5.8);
+                    sheen = diagP * 0.30;
+                    prismTint = mix(uC0, uC2, uv.y) * diagP * 0.22;
                 } else {
-                    // 0: Liquid Silk / Ambient Default — 은은하고 맑은 리퀴드 실크
-                    float cSilk = pow(abs(sin(p.x * 4.2 + p.y * 3.4 + a) * cos(p.x * 3.2 - p.y * 4.1 - a)), 5.0);
-                    caust = cSilk * 0.22;
+                    // 0: Liquid Silk / Ambient — 순수하고 맑은 리퀴드 메쉬
+                    float softVeil = exp(-pow((q.x * 0.60 - q.y * 0.80) + sin(a) * 0.08, 2.0) * 4.5);
+                    sheen = softVeil * 0.14;
                 }
 
-                // 크리스탈 톤 ON 시 선명한 커스틱 & 프리즘 엣지 살짝 강조
                 if (uCrystal > 0.02) {
-                    float crystC = pow(abs(sin(p.x * 6.8 + p.y * 5.2 + a) * cos(p.x * 4.9 - p.y * 6.1 - a)), 4.8);
-                    caust += crystC * 0.22 * uCrystal;
+                    float crystVeil = exp(-pow((q.x * 0.76 + q.y * 0.65) - cos(a) * 0.09, 2.0) * 6.5);
+                    sheen += crystVeil * 0.14 * uCrystal;
                 }
 
-                float3 fieldCol = uC0 * (b0 * 0.62 + ribbonFold * 0.16)
-                                + uC1 * (b1 * 0.56 + (1.0 - ribbonFold) * 0.12)
-                                + uC2 * (b2 * 0.52)
+                float3 fieldCol = uC0 * (b0 * 0.52 + silkFold * 0.12)
+                                + uC1 * (b1 * 0.48 + (1.0 - silkFold) * 0.10)
+                                + uC2 * (b2 * 0.44 + b3 * 0.20)
                                 + prismTint;
 
-                // 가독성 보호: 리스트가 두꺼워지는 하단으로 갈수록 베이스 톤에 안착
-                float readFade = mix(1.0, 0.56, smoothstep(0.18, 0.96, uv.y));
+                // 가독성 보호: 하단으로 갈수록 베이스 톤에 자연스럽게 안착
+                float readFade = mix(1.0, 0.52, smoothstep(0.14, 0.96, uv.y));
                 float3 outCol;
 
                 if (uDark > 0.5) {
-                    float glowGain = (0.34 + 0.12 * uCrystal) * uStrength * readFade;
-                    float3 causticAdd = mix(uC1, float3(0.88, 0.96, 1.0), 0.55) * caust * (0.14 + 0.10 * uCrystal) * uStrength * readFade;
-                    outCol = uBase + fieldCol * glowGain + causticAdd;
-                    // 다크 모드 텍스트 4.5:1 대비를 깨지 않도록 상한 소프트 클램프
-                    outCol = outCol / (1.0 + outCol * 0.62);
-                    outCol = min(outCol, float3(0.36));
+                    float glowGain = (0.30 + 0.08 * uCrystal) * uStrength * readFade;
+                    float3 sheenAdd = mix(uC1, float3(0.90, 0.96, 1.0), 0.42) * sheen * (0.14 + 0.08 * uCrystal) * uStrength * readFade;
+                    outCol = uBase + fieldCol * glowGain + sheenAdd;
+                    // 채널별 절단(색상 왜곡) 대신 휘도 보존 소프트 톤매핑으로 색 순도와 4.5:1 대비 동시 보장
+                    float lum = dot(outCol, float3(0.2126, 0.7152, 0.0722));
+                    float softLum = min(lum / (1.0 + lum * 1.35), 0.29);
+                    outCol = (lum > 0.0001) ? outCol * (softLum / lum) : outCol;
                 } else {
-                    float tintGain = (0.28 + 0.08 * uCrystal) * uStrength * readFade;
-                    float3 pastelField = mix(uBase, fieldCol * 0.86 + float3(0.14), 0.72);
-                    outCol = mix(uBase, pastelField, clamp((b0 + b1 + b2) * 0.36 * tintGain + ribbonFold * 0.12 * uStrength, 0.0, 0.62));
-                    outCol = min(outCol + float3(caust * (0.08 + 0.06 * uCrystal) * uStrength), float3(1.0));
-                    // 라이트 모드 검은 텍스트 4.5:1 대비를 위해 최저 명도 보장
-                    outCol = max(outCol, float3(0.76));
+                    float tintGain = (0.26 + 0.06 * uCrystal) * uStrength * readFade;
+                    float3 pastelField = mix(uBase, fieldCol * 0.84 + float3(0.16), 0.70);
+                    outCol = mix(uBase, pastelField, clamp((b0 + b1 + b2) * 0.34 * tintGain + silkFold * 0.10 * uStrength, 0.0, 0.56));
+                    outCol = min(outCol + float3(sheen * (0.07 + 0.05 * uCrystal) * uStrength), float3(1.0));
+                    outCol = max(outCol, float3(0.78));
                 }
 
-                // 서브-LSB 삼각 디더링으로 8bit 밴딩 0% 제거
+                // 서브-LSB 디더링으로 8bit 그라디언트 밴딩 제거
                 float dither = (hash12(fragCoord) - 0.5) / 255.0;
                 outCol = clamp(outCol + dither, 0.0, 1.0);
                 return half4(half3(outCol), 1.0);

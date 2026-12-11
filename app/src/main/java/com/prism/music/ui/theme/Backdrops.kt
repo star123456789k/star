@@ -344,32 +344,37 @@ fun ScreenBackdrop(screen: BackdropScreen, content: @Composable BoxScope.() -> U
     } else null
     val density = LocalDensity.current
     var height by remember { mutableStateOf(0.dp) }
+    val showTopAurora = solid == null && screen != BackdropScreen.SETTINGS && style == Backdrop.DEFAULT && !liveLiquidAmbient
+    val dark = LocalIsDark.current
     val draw: @Composable (Modifier) -> Unit = { m ->
         CompositionLocalProvider(com.prism.music.custom.LocalBackdropClock provides sharedClock) {
-            when {
-                solid != null -> Box(m.fillMaxSize().drawBehind { drawSolid(solid) })
-                style != Backdrop.DEFAULT -> BackdropLayer(style, photo, s.backdropDim, motion, m)
-                frosted -> AmbientFrost(m)
-                else -> Box(m.fillMaxSize().background(MaterialTheme.colorScheme.background))
+            Box(m.fillMaxSize()) {
+                when {
+                    solid != null -> Box(Modifier.fillMaxSize().drawBehind { drawSolid(solid) })
+                    style != Backdrop.DEFAULT -> BackdropLayer(style, photo, s.backdropDim, motion, Modifier.fillMaxSize())
+                    frosted -> AmbientFrost(Modifier.fillMaxSize())
+                    else -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+                }
+                if (showTopAurora) {
+                    TopAmbientAuroraGlow(
+                        modifier = Modifier.fillMaxSize(),
+                        dark = dark,
+                    )
+                }
             }
         }
     }
-    val page = remember(style, photo, frosted, height, s.backdropDim, motion, liveLiquidAmbient) { PageBackdrop(height, draw) }
+    val page = remember(style, photo, frosted, height, s.backdropDim, motion, liveLiquidAmbient, showTopAurora, dark) { PageBackdrop(height, draw) }
     Box(Modifier.fillMaxSize().onSizeChanged { height = with(density) { it.height.toDp() } }) {
         // The frost only changes with the song, so it's kept as a picture in a layer: drawn afresh, its gradients and grain
         // over the whole screen cost a Galaxy A16's GPU about 15 ms of every frame, even a blinking cursor's (#355).
         if (style != Backdrop.DEFAULT) draw(Modifier.fillMaxSize())
         else if (frosted && liveLiquidAmbient && motion) draw(Modifier.fillMaxSize())
         else if (frosted) draw(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen })
-        if (solid == null && screen != BackdropScreen.SETTINGS) {
-            TopAmbientAuroraGlow(
-                modifier = Modifier.fillMaxWidth().fillMaxHeight(0.40f),
-                dark = LocalIsDark.current,
-            )
-        }
+        else draw(Modifier.fillMaxSize())
         com.prism.music.custom.GlobalAppMoodBackdrop(
             modifier = Modifier.fillMaxSize(),
-            darkSurface = if (solid != null) solidIsDark(solid) else LocalIsDark.current,
+            darkSurface = if (solid != null) solidIsDark(solid) else dark,
         )
         // The background reaches under the navigation rail (wide windows); the page itself starts beside it.
         Box(Modifier.fillMaxSize().padding(start = LocalChromeStart.current)) {
@@ -383,9 +388,10 @@ fun ScreenBackdrop(screen: BackdropScreen, content: @Composable BoxScope.() -> U
 }
 
 /**
- * 홈·보관함·탐색·리플레이 상단 30~40% 영역에 현재 재생 중인 곡 커버 팔레트(또는 테마 멀티톤) 기반의
+ * 홈·보관함·탐색·리플레이 상단에 현재 재생 중인 곡 커버 팔레트(또는 테마 멀티톤) 기반의
  * 은은한 오로라 글로우를 깔아 상단 유리 아이콘·칩이 빛을 머금을 수 있게 합니다.
- * 순백색 커버에서도 흰 글씨 가독성을 해치지 않도록 휘도를 안전하게 제한합니다.
+ * 전체 화면 캔버스 안에서 반경이 화면 중간 이전에 0%로 완전히 소멸하도록 설계해
+ * 수평 경계선(잘림)이나 스크롤 헤더 이음새 없이 자연스럽게 스며듭니다.
  */
 @Composable
 private fun TopAmbientAuroraGlow(
@@ -400,45 +406,36 @@ private fun TopAmbientAuroraGlow(
     val rawSecondary = palette?.dominant ?: scheme.secondary
     val orbA = com.prism.music.custom.CustomLiquidGlass.harmonizeAccentForGlass(rawPrimary, dark)
     val orbB = com.prism.music.custom.CustomLiquidGlass.harmonizeAccentForGlass(rawSecondary, dark)
-    val orbC = com.prism.music.custom.CustomLiquidGlass.harmonizeAccentForGlass(scheme.tertiary, dark)
-    val alphaA = if (dark) 0.19f else 0.10f
-    val alphaB = if (dark) 0.14f else 0.08f
-    val alphaC = if (dark) 0.10f else 0.06f
+    val alphaA = if (dark) 0.13f else 0.08f
+    val alphaB = if (dark) 0.09f else 0.06f
     androidx.compose.foundation.Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
+        val rA = minOf(w * 0.85f, h * 0.44f).coerceAtLeast(1f)
+        val rB = minOf(w * 0.78f, h * 0.38f).coerceAtLeast(1f)
         drawRect(
             brush = Brush.radialGradient(
                 colorStops = arrayOf(
                     0.0f to orbA.copy(alpha = alphaA),
-                    0.55f to orbA.copy(alpha = alphaA * 0.34f),
+                    0.35f to orbA.copy(alpha = alphaA * 0.52f),
+                    0.70f to orbA.copy(alpha = alphaA * 0.14f),
                     1.0f to Color.Transparent,
                 ),
-                center = Offset(w * 0.22f, h * 0.16f),
-                radius = maxOf(w * 0.62f, h * 0.95f),
+                center = Offset(w * 0.22f, h * 0.05f),
+                radius = rA,
             ),
         )
         drawRect(
             brush = Brush.radialGradient(
                 colorStops = arrayOf(
                     0.0f to orbB.copy(alpha = alphaB),
-                    0.58f to orbB.copy(alpha = alphaB * 0.30f),
+                    0.38f to orbB.copy(alpha = alphaB * 0.48f),
+                    0.72f to orbB.copy(alpha = alphaB * 0.12f),
                     1.0f to Color.Transparent,
                 ),
-                center = Offset(w * 0.82f, h * 0.14f),
-                radius = maxOf(w * 0.56f, h * 0.88f),
-            ),
-        )
-        drawRect(
-            brush = Brush.radialGradient(
-                colorStops = arrayOf(
-                    0.0f to orbC.copy(alpha = alphaC),
-                    0.60f to orbC.copy(alpha = alphaC * 0.25f),
-                    1.0f to Color.Transparent,
-                ),
-                center = Offset(w * 0.50f, h * 0.42f),
-                radius = maxOf(w * 0.52f, h * 0.72f),
+                center = Offset(w * 0.82f, h * 0.07f),
+                radius = rB,
             ),
         )
     }

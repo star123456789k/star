@@ -281,7 +281,7 @@ fun FrostedBackdrop(
             frost?.image, shown, if (tintFilter != null) null else palette, bg, heroHeight.toPx(), heroScroll(), parallax, dark, pureBlack,
             bleed, mono, ambient, tintFilter,
         )
-        drawRect(grainBrush, alpha = if (dark) 0.5f else 0.35f)
+        drawRect(grainBrush, alpha = if (dark) 0.12f else 0.08f)
     }
 }
 
@@ -306,7 +306,7 @@ private fun BakedFrost(
                         frost?.image, if (frost != null) 1f else 0f, palette, bg, heroHeight.toPx(), 0f, parallax, dark, pureBlack,
                         bleed, mono, ambient, tintFilter,
                     )
-                    drawRect(grainBrush, alpha = if (dark) 0.5f else 0.35f)
+                    drawRect(grainBrush, alpha = if (dark) 0.12f else 0.08f)
                 }
             }.getOrNull()
         } ?: value
@@ -374,7 +374,17 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFrostedBackdro
         // Pure black keeps its deep settle; otherwise the picture's own colors carry the page (#47).
         val field = if (palette == null || pureBlack || !bleed) null else palette.field(dark)
         val settle = field?.last() ?: palette?.settle(dark) ?: bg
-        drawRect(settle)
+        if (field != null) {
+            drawRect(
+                Brush.verticalGradient(
+                    0.0f to field[0],
+                    0.48f to field[1],
+                    1.0f to field[2],
+                ),
+            )
+        } else {
+            drawRect(settle)
+        }
         if (img != null && shown > 0f) {
             // Centre-cropped to the hero's shape, as the photo above it is.
             val boxAspect = w / heroPx
@@ -383,19 +393,48 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFrostedBackdro
             val sx = ((img.width - sw) / 2).roundToInt()
             val sy = ((img.height - sh) / 2).roundToInt()
             val srcSize = IntSize(sw.roundToInt().coerceAtLeast(1), sh.roundToInt().coerceAtLeast(1))
-            if (heroBottom > 0f) clipRect(bottom = heroBottom) {
-                drawImage(img, IntOffset(sx, sy), srcSize, IntOffset(0, imgTop.roundToInt()), IntSize(w.roundToInt(), heroPx.roundToInt()), alpha = shown, colorFilter = filter, filterQuality = FilterQuality.Low)
-                // The toned frost below the picture comes in gradually over the picture's lower part (where the picture
-                // itself fades out), so there's no line where it ends: drawn into its own layer, faded in by a gradient.
-                if (!ambient) {
-                    val band = heroPx * 0.45f
+            if (ambient) {
+                // 앱 앰비언트 배경: 미러 반전선이나 1px 세로 줄무늬 없이 커버 블러가 하단 그라디언트로 매끄럽게 용해
+                val dissolveH = (heroPx * 1.35f).coerceAtMost(size.height).coerceAtLeast(1f)
+                val area = androidx.compose.ui.geometry.Rect(0f, 0f, kotlin.math.ceil(w), kotlin.math.ceil(dissolveH))
+                drawContext.canvas.saveLayer(area, androidx.compose.ui.graphics.Paint())
+                drawImage(
+                    img,
+                    IntOffset(sx, sy),
+                    srcSize,
+                    IntOffset(0, 0),
+                    IntSize(w.roundToInt(), dissolveH.roundToInt()),
+                    alpha = shown,
+                    colorFilter = filter,
+                    filterQuality = FilterQuality.Medium,
+                )
+                drawRect(
+                    Brush.verticalGradient(
+                        0.0f to Color.Black,
+                        0.32f to Color.Black.copy(alpha = 0.84f),
+                        0.68f to Color.Black.copy(alpha = 0.28f),
+                        1.0f to Color.Transparent,
+                        startY = 0f,
+                        endY = dissolveH,
+                    ),
+                    topLeft = Offset.Zero,
+                    size = androidx.compose.ui.geometry.Size(w, dissolveH),
+                    blendMode = BlendMode.DstIn,
+                )
+                drawContext.canvas.restore()
+            } else {
+                if (heroBottom > 0f) clipRect(bottom = heroBottom) {
+                    drawImage(img, IntOffset(sx, sy), srcSize, IntOffset(0, imgTop.roundToInt()), IntSize(w.roundToInt(), heroPx.roundToInt()), alpha = shown, colorFilter = filter, filterQuality = FilterQuality.Medium)
+                    // The toned frost below the picture comes in gradually over the picture's lower part (where the picture
+                    // itself fades out), so there's no line where it ends: drawn into its own layer, faded in by a gradient.
+                    val band = heroPx * 0.48f
                     // On whole pixels, so the layer's edge doesn't show as a line.
                     val bandTop = kotlin.math.floor(heroBottom - band).coerceAtLeast(0f)
                     val area = androidx.compose.ui.geometry.Rect(0f, bandTop, kotlin.math.ceil(w), kotlin.math.ceil(heroBottom))
                     drawContext.canvas.saveLayer(area, androidx.compose.ui.graphics.Paint())
                     drawImage(
                         img, IntOffset(sx, sy), srcSize, IntOffset(0, imgTop.roundToInt()), IntSize(w.roundToInt(), heroPx.roundToInt()),
-                        alpha = shown, colorFilter = toned, filterQuality = FilterQuality.Low,
+                        alpha = shown, colorFilter = toned, filterQuality = FilterQuality.Medium,
                     )
                     drawRect(
                         Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = bandTop, endY = area.bottom),
@@ -403,44 +442,25 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFrostedBackdro
                     )
                     drawContext.canvas.restore()
                 }
-            }
-            val from = heroBottom.coerceAtLeast(0f)
-            val below = (size.height - from).roundToInt()
-            if (field != null) {
-                // The picture carries on below itself, mirrored (#47): its foot meets its own reflection, so its colors
-                // flow on down the page where they are in the picture, rather than as streaks or a flat color…
-                if (below > 0) clipRect(top = from) {
-                    scale(1f, -1f, pivot = Offset(0f, from)) {
-                        drawImage(img, IntOffset(sx, sy), srcSize, IntOffset(0, imgTop.roundToInt()), IntSize(w.roundToInt(), heroPx.roundToInt()), alpha = shown, colorFilter = toned, filterQuality = FilterQuality.Low)
-                    }
+                val from = heroBottom.coerceAtLeast(0f)
+                val below = (size.height - from).roundToInt()
+                if (below > 0) {
+                    // 미러링 접힘선이나 1px 세로 줄무늬 대신 하단 팔레트/정착색으로 부드럽게 녹아듦
+                    val fadeStart = (from - heroPx * 0.22f).coerceAtLeast(0f)
+                    val fadeEnd = (from + heroPx * 0.45f).coerceAtMost(size.height)
+                    val targetTop = field?.firstOrNull() ?: settle
+                    drawRect(
+                        Brush.verticalGradient(
+                            0.0f to targetTop.copy(alpha = 0f),
+                            0.45f to targetTop.copy(alpha = 0.68f),
+                            1.0f to targetTop,
+                            startY = fadeStart,
+                            endY = fadeEnd.coerceAtLeast(fadeStart + 1f),
+                        ),
+                        topLeft = Offset(0f, fadeStart),
+                        size = androidx.compose.ui.geometry.Size(w, (fadeEnd - fadeStart).coerceAtLeast(1f)),
+                    )
                 }
-                // …then settle into the picture's main color by the reflection's end, a little deeper toward the bottom.
-                val mirrorEnd = (2 * from - imgTop).coerceAtLeast(from + 1f)
-                drawRect(
-                    Brush.verticalGradient(
-                        0f to field[0].copy(alpha = 0f), 0.5f to field[0].copy(alpha = 0.55f), 1f to field[1],
-                        startY = from, endY = mirrorEnd,
-                    ),
-                    topLeft = Offset(0f, from), size = androidx.compose.ui.geometry.Size(w, mirrorEnd - from),
-                )
-                if (mirrorEnd < size.height) drawRect(
-                    Brush.verticalGradient(0f to field[1], 1f to field[2], startY = mirrorEnd, endY = size.height),
-                    topLeft = Offset(0f, mirrorEnd),
-                )
-            } else {
-                // The row of the picture at the hero's foot, drawn tall: its colors run on down the page.
-                val frac = ((heroBottom - imgTop) / heroPx).coerceIn(0f, 1f)
-                val row = (sy + frac * srcSize.height).roundToInt().coerceIn(sy, sy + srcSize.height - 1)
-                if (below > 0) drawImage(
-                    img, IntOffset(sx, (row - 1).coerceAtLeast(0)), IntSize(srcSize.width, 1),
-                    IntOffset(0, from.roundToInt()), IntSize(w.roundToInt(), below),
-                    alpha = shown, colorFilter = toned, filterQuality = FilterQuality.Low,
-                )
-                // …and settle into the page's tint further down.
-                drawRect(
-                    Brush.verticalGradient(0f to settle.copy(alpha = 0f), 1f to settle, startY = from, endY = from + size.height * 0.9f),
-                    topLeft = Offset(0f, from),
-                )
             }
         }
         // Keeps text readable: darker (or lighter) toward the bottom of the screen. Lighter-handed over the picture's

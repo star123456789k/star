@@ -575,51 +575,6 @@ internal fun PlayerVisualizerRows() {
         com.prism.music.custom.CustomSettings.setBassHapticLevel(context, lvl)
         if (lvl > 0) hapticPreview.preview(lvl)
     }
-    if (hapticLevel > 0) {
-        val btAuto = com.prism.music.custom.CustomSettings.rememberBassHapticBtAutoDelayEnabled()
-        SwitchRow(
-            "블루투스 지연 자동 보정",
-            btAuto,
-            info = "블루투스 이어폰·헤드폰 연결을 자동 감지해 무선 오디오 지연만큼 진동을 늦춰 소리·진동 싱크를 맞춥니다.",
-            changed = !btAuto,
-        ) { com.prism.music.custom.CustomSettings.setBassHapticBtAutoDelayEnabled(context, it) }
-        if (btAuto) {
-            val btDelayMs = com.prism.music.custom.CustomSettings.rememberBassHapticBtDelayMs()
-            SliderRow(
-                "블루투스 지연 보정 시간",
-                btDelayMs.toFloat(),
-                com.prism.music.custom.CustomSettings.MIN_BASS_HAPTIC_BT_DELAY_MS.toFloat()..com.prism.music.custom.CustomSettings.MAX_BASS_HAPTIC_BT_DELAY_MS.toFloat(),
-                { raw ->
-                    val v = (kotlin.math.round(raw / 10f) * 10f).toInt()
-                    "+${v}ms"
-                },
-                info = "일반 AAC/SBC 블루투스 이어폰은 160~220ms, 저지연(aptX LL/LDAC) 기기는 80~140ms를 권장합니다.",
-                changed = btDelayMs != com.prism.music.custom.CustomSettings.DEFAULT_BASS_HAPTIC_BT_DELAY_MS,
-            ) { raw ->
-                val snapped = (kotlin.math.round(raw / 10f) * 10f).toInt()
-                com.prism.music.custom.CustomSettings.setBassHapticBtDelayMs(context, snapped)
-            }
-        }
-        val syncMs = com.prism.music.custom.CustomSettings.rememberBassHapticSyncMs()
-        SliderRow(
-            "햅틱 싱크 미세 조절",
-            syncMs.toFloat(),
-            com.prism.music.custom.CustomSettings.MIN_BASS_HAPTIC_SYNC_MS.toFloat()..com.prism.music.custom.CustomSettings.MAX_BASS_HAPTIC_SYNC_MS.toFloat(),
-            { raw ->
-                val v = (kotlin.math.round(raw / 10f) * 10f).toInt()
-                when {
-                    v > 0 -> "+${v}ms (진동 늦춤)"
-                    v < 0 -> "${v}ms (진동 빠르게)"
-                    else -> "0ms (자동 동기화)"
-                }
-            },
-            info = "기기별 미세 오차를 수동으로 보정합니다. 진동이 빠르면 오른쪽(+), 늦으면 왼쪽(-)으로 맞추세요.",
-            changed = syncMs != com.prism.music.custom.CustomSettings.DEFAULT_BASS_HAPTIC_SYNC_MS,
-        ) { raw ->
-            val snapped = (kotlin.math.round(raw / 10f) * 10f).toInt().let { if (it in -5..5) 0 else it }
-            com.prism.music.custom.CustomSettings.setBassHapticSyncMs(context, snapped)
-        }
-    }
     val vocalLyrics = com.prism.music.custom.CustomSettings.rememberVocalReactiveLyricsEnabled()
     SwitchRow(
         "보컬 성량 연동 가사 타이포",
@@ -864,7 +819,6 @@ val playerIndex: List<SettingEntry> by lazy {
             // Modes
             SettingEntry(page, g.modes, tr(R.string.visualizer), "비주얼라이저 클래식 Auto 오디오 반응형 스펙트럼 강조 색상 visualizer spectrum"),
             SettingEntry(page, g.modes, "서브우퍼 저음 햅틱 (전역)", "서브우퍼 저음 베이스 진동 햅틱 타격 킥 드럼 전역 bass subwoofer haptic vibration"),
-            SettingEntry(page, g.modes, "햅틱 싱크 미세 조절", "햅틱 싱크 진동 지연 오디오 동기화 블루투스 이어폰 ms haptic sync latency bluetooth"),
             SettingEntry(page, g.modes, "보컬 성량 연동 가사 타이포", "보컬 반응 가사 성량 광채 호흡 타이포 vocal reactive lyrics glow"),
             SettingEntry(page, g.modes, "곡 분위기 자동 이펙트 (AI · 가사)", "곡 분위기 자동 이펙트 60종 비 눈 벚꽃 불꽃 사랑 밤하늘 유성우 윤슬 촛불 크리스탈 파티클 자동 매칭 AI 가사 mood effect particles"),
             SettingEntry(page, g.modes, "앱 전역에 분위기 이펙트 표시", "곡 분위기 전역 표시 앱 전체 화면 홈 보관함 플레이리스트 배경 분위기 이펙트 global mood effect"),

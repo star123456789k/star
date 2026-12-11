@@ -869,40 +869,31 @@ fun LibraryScreen(bottomPadding: Dp) {
                                     togglePlaylistView()
                                 }
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
-                                if (rearranging) com.prism.music.ui.components.PrismChip(
-                                    true,
-                                    { rearranging = false },
-                                    tr(R.string.done),
-                                    icon = PrismIcons.Check,
-                                )
-                                if (!rearranging && moodSummaries.isNotEmpty()) com.prism.music.ui.components.PrismChip(
-                                    onlyMoods,
-                                    {
-                                        showingMoods = !showingMoods
-                                        showingFolders = false
-                                        showingHidden = false
-                                        showingDownloaded = false
-                                    },
-                                    "분위기 모음 (${moodSummaries.size})",
-                                    Modifier.testTag("moodCollections"),
-                                    icon = com.prism.music.custom.CustomCommentIcons.Sparkle,
-                                )
-                                // L4: only the folders.
-                                if (!rearranging && folders.isNotEmpty()) com.prism.music.ui.components.PrismChip(
-                                    onlyFolders, { showingFolders = !onlyFolders; showingMoods = false; showingHidden = false; showingDownloaded = false }, tr(R.string.folders),
-                                    Modifier.testTag("onlyFolders"), icon = PrismIcons.Folder,
-                                )
-                                // #537: only the playlists with downloads.
-                                if (!rearranging && anyDownloads) com.prism.music.ui.components.PrismChip(
-                                    onlyDownloadedLists, { showingDownloaded = !onlyDownloadedLists; showingMoods = false; showingHidden = false; showingFolders = false }, tr(R.string.downloaded),
-                                    Modifier.testTag("downloadedPlaylists"), icon = PrismIcons.DownloadDone,
-                                )
-                                // L7: last, and only while something is hidden.
-                                if (!rearranging && hiddenCount > 0) com.prism.music.ui.components.PrismChip(
-                                    onlyHidden, { showingHidden = !onlyHidden; showingMoods = false; showingFolders = false; showingDownloaded = false }, tr(R.string.hidden_n, hiddenCount),
-                                    Modifier.testTag("hiddenPlaylists"), icon = PrismIcons.Hidden,
-                                )
+                            if (rearranging || onlyMoods || folders.isNotEmpty() || hiddenCount > 0) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
+                                    if (rearranging) com.prism.music.ui.components.PrismChip(
+                                        true,
+                                        { rearranging = false },
+                                        tr(R.string.done),
+                                        icon = PrismIcons.Check,
+                                    )
+                                    if (!rearranging && onlyMoods) com.prism.music.ui.components.PrismChip(
+                                        true,
+                                        { showingMoods = false },
+                                        tr(R.string.all),
+                                        icon = PrismIcons.ArrowBack,
+                                    )
+                                    // L4: only the folders.
+                                    if (!rearranging && folders.isNotEmpty()) com.prism.music.ui.components.PrismChip(
+                                        onlyFolders, { showingFolders = !onlyFolders; showingMoods = false; showingHidden = false; showingDownloaded = false }, tr(R.string.folders),
+                                        Modifier.testTag("onlyFolders"), icon = PrismIcons.Folder,
+                                    )
+                                    // L7: last, and only while something is hidden.
+                                    if (!rearranging && hiddenCount > 0) com.prism.music.ui.components.PrismChip(
+                                        onlyHidden, { showingHidden = !onlyHidden; showingMoods = false; showingFolders = false; showingDownloaded = false }, tr(R.string.hidden_n, hiddenCount),
+                                        Modifier.testTag("hiddenPlaylists"), icon = PrismIcons.Hidden,
+                                    )
+                                }
                             }
                             }
                         }
