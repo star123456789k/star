@@ -1580,8 +1580,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                 if (inHeader(PlayerPart.TITLE)) PlayerMarquee(before.title, titleStyle, Color.White, false)
                                 if (inHeader(PlayerPart.ARTIST)) {
                                     Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Spacer(Modifier.weight(1f))
-                                        PlayerMarquee(before.artistText, artistStyle.copy(textAlign = TextAlign.End), Color.White.copy(alpha = 0.6f), false)
+                                        PlayerMarquee(before.artistText, artistStyle.copy(textAlign = TextAlign.Start), Color.White.copy(alpha = 0.6f), false, Modifier.weight(1f))
                                     }
                                 }
                             },
@@ -1609,10 +1608,26 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                             if (showTranslatedLine || inHeader(PlayerPart.ARTIST)) {
                                 val transSize = (14f * titleTransScale).sp
                                 val pairedArtistSize = minOf(artistStyle.fontSize.value, 15f).sp
+                                val artistRowClickable = inHeader(PlayerPart.ARTIST) && (linked.isNotEmpty() || menuHeld != null)
+                                val onArtistRowClick: () -> Unit = {
+                                    if (linked.size > 1) pickArtist = true
+                                    else linked.firstOrNull()?.let { onCollapse(); nav.go(Routes.artist(it)) }
+                                }
                                 if (collapsePastHalf && showTranslatedLine && inHeader(PlayerPart.ARTIST) && song.artistText.isNotBlank()) {
                                     // 축소 헤더(가사·대기열·통계): 번역 제목과 아티스트를 미니플레이어처럼 좌측 결합해 4글자 잘림 방지
                                     val joined = "${translatedTitle!!} · ${song.artistText}"
-                                    Box(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .testTag("playerArtist")
+                                            .combinedClickable(
+                                                enabled = artistRowClickable,
+                                                onLongClick = menuHeld,
+                                                onClick = onArtistRowClick,
+                                            )
+                                            .padding(top = 2.dp, bottom = 2.dp),
+                                    ) {
                                         PlayerMarquee(
                                             joined,
                                             MaterialTheme.typography.bodyMedium.copy(
@@ -1622,9 +1637,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                             ),
                                             Color.White.copy(alpha = 0.78f),
                                             scrolls,
-                                            Modifier.testTag("playerArtist").combinedClickable(enabled = linked.isNotEmpty() || menuHeld != null, onLongClick = menuHeld) {
-                                                if (linked.size > 1) pickArtist = true else linked.firstOrNull()?.let { onCollapse(); nav.go(Routes.artist(it)) }
-                                            },
+                                            Modifier.fillMaxWidth(),
                                             delayMs = 4500,
                                         )
                                         DropdownMenu(pickArtist, { pickArtist = false }) {
@@ -1636,60 +1649,79 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                             }
                                         }
                                     }
-                                } else Row(
-                                    Modifier.fillMaxWidth().padding(top = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    if (showTranslatedLine) {
-                                        PlayerMarquee(
-                                            translatedTitle!!,
-                                            MaterialTheme.typography.bodyMedium.copy(
-                                                fontSize = transSize,
-                                                lineHeight = transSize * 1.28f,
-                                                fontWeight = FontWeight.Medium,
-                                            ),
-                                            Color.White.copy(alpha = 0.86f),
-                                            scrolls,
-                                            Modifier.weight(1f),
-                                            delayMs = 4500,
+                                } else Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .then(
+                                            if (inHeader(PlayerPart.ARTIST)) {
+                                                Modifier
+                                                    .testTag("playerArtist")
+                                                    .combinedClickable(
+                                                        enabled = artistRowClickable,
+                                                        onLongClick = menuHeld,
+                                                        onClick = onArtistRowClick,
+                                                    )
+                                            } else Modifier,
                                         )
-                                    } else if (!collapsePastHalf) {
-                                        Spacer(Modifier.weight(1f))
-                                    }
-                                    if (inHeader(PlayerPart.ARTIST)) {
-                                        if (showTranslatedLine) Spacer(Modifier.width(12.dp))
-                                        Box(
-                                            Modifier.widthIn(
-                                                max = when {
-                                                    showTranslatedLine -> 150.dp
-                                                    collapsePastHalf -> 220.dp
-                                                    else -> 260.dp
-                                                },
-                                            ),
-                                        ) {
+                                        .padding(top = 2.dp, bottom = 2.dp),
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (showTranslatedLine) {
+                                            PlayerMarquee(
+                                                translatedTitle!!,
+                                                MaterialTheme.typography.bodyMedium.copy(
+                                                    fontSize = transSize,
+                                                    lineHeight = transSize * 1.28f,
+                                                    fontWeight = FontWeight.Medium,
+                                                ),
+                                                Color.White.copy(alpha = 0.86f),
+                                                scrolls,
+                                                Modifier.weight(1f),
+                                                delayMs = 4500,
+                                            )
+                                        }
+                                        if (inHeader(PlayerPart.ARTIST)) {
+                                            if (showTranslatedLine) Spacer(Modifier.width(12.dp))
                                             // #289 (1.8.1): each name its own link, if asked for; a tap between them still asks.
                                             val artistLine = artistLinkText(song.artistText, linked, settings.view.artistLinks) { a -> onCollapse(); nav.go(Routes.artist(a)) }
-                                            PlayerMarquee(
-                                                artistLine,
-                                                artistStyle.copy(
-                                                    fontSize = if (showTranslatedLine) pairedArtistSize else artistStyle.fontSize,
-                                                    lineHeight = if (showTranslatedLine) pairedArtistSize * 1.28f else artistStyle.lineHeight,
-                                                    textAlign = if (collapsePastHalf && !showTranslatedLine) TextAlign.Start else TextAlign.End,
-                                                ),
-                                                Color.White.copy(alpha = 0.62f),
-                                                scrolls,
-                                                Modifier.testTag("playerArtist").combinedClickable(enabled = linked.isNotEmpty() || menuHeld != null, onLongClick = menuHeld) {
-                                                    if (linked.size > 1) pickArtist = true else linked.firstOrNull()?.let { onCollapse(); nav.go(Routes.artist(it)) }
-                                                },
-                                                delayMs = 5500,
-                                            )
-                                            DropdownMenu(pickArtist, { pickArtist = false }) {
-                                                linked.forEach { a ->
-                                                    DropdownMenuItem(
-                                                        { Text(a.name) }, { pickArtist = false; onCollapse(); nav.go(Routes.artist(a)) },
-                                                        leadingIcon = { Icon(PrismIcons.Person, null) },
+                                            if (showTranslatedLine) {
+                                                Box(Modifier.widthIn(max = 150.dp)) {
+                                                    PlayerMarquee(
+                                                        artistLine,
+                                                        artistStyle.copy(
+                                                            fontSize = pairedArtistSize,
+                                                            lineHeight = pairedArtistSize * 1.28f,
+                                                            textAlign = TextAlign.End,
+                                                        ),
+                                                        Color.White.copy(alpha = 0.62f),
+                                                        scrolls,
+                                                        delayMs = 5500,
                                                     )
                                                 }
+                                            } else {
+                                                // 제목 번역이 없는 곡은 아티스트명을 좌측 정렬하고 가로줄 전체에서 클릭에 반응
+                                                PlayerMarquee(
+                                                    artistLine,
+                                                    artistStyle.copy(textAlign = TextAlign.Start),
+                                                    Color.White.copy(alpha = 0.62f),
+                                                    scrolls,
+                                                    Modifier.weight(1f),
+                                                    delayMs = 5500,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (inHeader(PlayerPart.ARTIST)) {
+                                        DropdownMenu(pickArtist, { pickArtist = false }) {
+                                            linked.forEach { a ->
+                                                DropdownMenuItem(
+                                                    { Text(a.name) }, { pickArtist = false; onCollapse(); nav.go(Routes.artist(a)) },
+                                                    leadingIcon = { Icon(PrismIcons.Person, null) },
+                                                )
                                             }
                                         }
                                     }

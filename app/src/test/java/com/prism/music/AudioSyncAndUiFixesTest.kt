@@ -114,4 +114,20 @@ class AudioSyncAndUiFixesTest {
         assertEquals(coverSpacing.gaps[coverTransportIdx], panelSpacing.gaps[panelTransportIdx])
         assertEquals(coverSpacing.below, panelSpacing.below)
     }
+
+    @Test
+    fun quickPickSubtitleFormatsTranslatedAndUntranslatedSongs() {
+        assertEquals(
+            "미러 튠 · ZUTOMAYO",
+            com.prism.music.ui.components.formatQuickPickSubtitle("미러 튠", "ZUTOMAYO"),
+        )
+        assertEquals(
+            "NMIXX",
+            com.prism.music.ui.components.formatQuickPickSubtitle(null, "NMIXX"),
+        )
+        assertEquals(
+            "NMIXX",
+            com.prism.music.ui.components.formatQuickPickSubtitle("   ", "NMIXX"),
+        )
+    }
 }

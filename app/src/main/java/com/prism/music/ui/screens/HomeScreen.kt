@@ -490,11 +490,13 @@ fun HomeScreen(bottomPadding: androidx.compose.ui.unit.Dp) {
                             if (com.prism.music.ui.tour.TourAnchors.running) com.prism.music.ui.tour.FirstSteps.QuickPick(
                                 com.prism.music.ui.tour.FirstSteps.firstShown(settings.behavior.explicitContent, if (online) pickSongs else offlinePicks),
                             )
-                            if (!online) { if (offlinePicks.isNotEmpty()) SongSection(cfg, cfg.titled(tr(R.string.quick_picks)), tr(R.string.ready_offline), offlinePicks, snap = true, firstAnchor = firstPick, showPlayCount = false) }
+                            if (!online) { if (offlinePicks.isNotEmpty()) SongSection(cfg, cfg.titled(tr(R.string.quick_picks)), tr(R.string.ready_offline), offlinePicks, snap = true, firstAnchor = firstPick, showPlayCount = false, showAlbum = false, inlineTranslatedSubtitle = true) }
                             else if (pickSongs.isNotEmpty()) SongSection(
                                 cfg, cfg.titled(tr(R.string.quick_picks)), picks?.strapline, pickSongs, snap = true, firstAnchor = firstPick,
                                 play = if (settings.quickPicksRadio) { list, i -> c.player.playRadio(list[i]) } else null,
                                 showPlayCount = false,
+                                showAlbum = false,
+                                inlineTranslatedSubtitle = true,
                             )
                         }
                         HomeSections.RECENT -> {
@@ -971,6 +973,8 @@ internal fun SongSection(
     firstAnchor: com.prism.music.ui.tour.TourAnchor? = null,
     showPlayCount: Boolean = false,
     playsBySongId: Map<String, Long> = emptyMap(),
+    showAlbum: Boolean = true,
+    inlineTranslatedSubtitle: Boolean = false,
     onMore: (() -> Unit)? = null,
 ) {
     val c = LocalContainer.current
@@ -1011,7 +1015,13 @@ internal fun SongSection(
                         com.prism.music.custom.CustomSongStats.rememberPlayCountText(songs[i], knownPlays = playsBySongId[songs[i].id])
                     } else null
                     Box(Modifier.width(330.dp).then((if (i == 0) firstAnchor?.mark else null) ?: Modifier)) {
-                        SongRow(songs[i], playing = current?.id == songs[i].id, rightOverride = playCount) { start(i) }
+                        SongRow(
+                            songs[i],
+                            playing = current?.id == songs[i].id,
+                            showAlbum = showAlbum,
+                            rightOverride = playCount,
+                            inlineTranslatedSubtitle = inlineTranslatedSubtitle,
+                        ) { start(i) }
                     }
                 }
             }
@@ -1030,7 +1040,14 @@ private fun ShelfSection(cfg: HomeSectionConfig, shelf: Shelf, open: (BrowseItem
     val songs = songItems.map { it.song }
     // A shelf of song rows (YouTube's own Quick picks in another language, #131) stops on each column as Prism's does.
     if (cfg.style == SectionStyle.LIST && songs.size == shelf.items.size) {
-        SongSection(cfg, cfg.titled(shelf.title), shelf.strapline, songs, snap = shelf.rows, showPlayCount = false, onMore = more)
+        SongSection(
+            cfg, cfg.titled(shelf.title), shelf.strapline, songs,
+            snap = shelf.rows,
+            showPlayCount = false,
+            showAlbum = !shelf.rows,
+            inlineTranslatedSubtitle = shelf.rows,
+            onMore = more,
+        )
         return
     }
     SectionHeader(cfg.titled(shelf.title), strapline = shelf.strapline, onMore = more)

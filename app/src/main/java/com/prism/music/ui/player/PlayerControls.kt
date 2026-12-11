@@ -335,71 +335,62 @@ fun ThinSlider(
         }
 
         if (useLiquidPlayed) {
-            val trackHaze = com.prism.music.custom.LocalExtendedHazeState.current
-            val canLiveBlurTrack = trackHaze != null && android.os.Build.VERSION.SDK_INT >= 31
-            val unplayedGlassStyle = remember(crystalGlassOn) {
-                dev.chrisbanes.haze.blur.HazeBlurStyle {
-                    blurRadius(14.dp)
-                    noiseFactor(0.05f)
-                    colorEffects(
-                        listOf(
-                            dev.chrisbanes.haze.blur.HazeColorEffect.tint(
-                                Color.White.copy(alpha = if (crystalGlassOn) 0.10f else 0.12f),
-                            ),
-                        ),
-                    )
+            val playedFraction = value.coerceIn(0f, 1f)
+            val playedCapsuleShape = remember(playedFraction) {
+                object : androidx.compose.ui.graphics.Shape {
+                    override fun createOutline(
+                        size: Size,
+                        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                        density: androidx.compose.ui.unit.Density,
+                    ): androidx.compose.ui.graphics.Outline {
+                        val w = if (playedFraction <= 0f) 0f else (size.width * playedFraction).coerceAtLeast(size.height).coerceAtMost(size.width)
+                        val r = CornerRadius(size.height / 2f, size.height / 2f)
+                        return androidx.compose.ui.graphics.Outline.Rounded(
+                            androidx.compose.ui.geometry.RoundRect(0f, 0f, w, size.height, r),
+                        )
+                    }
                 }
             }
             Box(barMod) {
-                // 1a. 남은 구간 리퀴드 글래스 실시간 배경 블러/굴절 레이어 (가사 박스·글래스 버튼과 동일한 유리 질감)
-                if (canLiveBlurTrack) {
-                    Box(
-                        Modifier
+                // 1. 진행 안 된 바: 미니 가사 영역·상단 4개 빠른 버튼과 동일한 어두운 리퀴드 글래스
+                com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+                    modifier = Modifier.matchParentSize(),
+                    shape = CircleShape,
+                    active = false,
+                    pressed = false,
+                    elevation = 4.dp,
+                    glassTint = Color.Black.copy(alpha = if (crystalGlassOn) 0.22f else 0.26f),
+                    fallbackBg = Color.Black.copy(alpha = 0.34f),
+                    fallbackBorder = Color.White.copy(alpha = 0.16f),
+                ) {}
+
+                // 2. 진행된 바 실시간 리퀴드 굴절 레이어: 이전 미재생 바보다 아주 조금 더 밝은 투명 리퀴드 글래스
+                if (playedFraction > 0f) {
+                    com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+                        modifier = Modifier
                             .matchParentSize()
-                            .clip(CircleShape)
-                            .hazeBlur(
-                                input = dev.chrisbanes.haze.HazeInput.Backdrop(trackHaze!!),
-                                style = unplayedGlassStyle,
-                                performanceMode = dev.chrisbanes.haze.HazePerformanceMode.Performance,
-                            ),
-                    )
+                            .graphicsLayer {
+                                this.shape = playedCapsuleShape
+                                this.clip = true
+                            },
+                        shape = CircleShape,
+                        active = true,
+                        pressed = dragging,
+                        elevation = 0.dp,
+                        glassTint = Color.White.copy(alpha = if (crystalGlassOn) 0.22f else 0.26f),
+                        fallbackBg = Color.White.copy(alpha = 0.26f),
+                        fallbackBorder = Color.White.copy(alpha = 0.44f),
+                    ) {}
                 }
+
+                // 3. 광학 리퀴드 하이라이트(메니스커스·스펙큘러 림·비트 반응) + 버퍼/챕터 마커
                 Canvas(Modifier.fillMaxSize()) {
                     val r = CornerRadius(size.height / 2f)
-                    val filled = size.width * value.coerceIn(0f, 1f)
+                    val filled = size.width * playedFraction
                     val s = glassScale.coerceIn(0.6f, 1.35f)
-                    // 1b. 남은 구간: 투명한 리퀴드 글래스 바디 + 상단 스페큘러 메니스커스 + 방향성 유리 테두리
-                    //     (어두운 검은색 평면 채우기 제거, 진행된 구간보다 확실히 투명하고 맑아 명도 방향 유지)
-                    drawRoundRect(
-                        Color.White.copy(alpha = if (canLiveBlurTrack) 0.08f else 0.16f),
-                        cornerRadius = r,
-                    )
-                    drawRoundRect(
-                        Brush.verticalGradient(
-                            0.0f to Color.White.copy(alpha = (0.28f * s).coerceAtMost(0.36f)),
-                            0.42f to Color.White.copy(alpha = 0.03f),
-                            0.76f to Color.Transparent,
-                            1.0f to Color.White.copy(alpha = (0.14f * s).coerceAtMost(0.22f)),
-                            startY = 0f,
-                            endY = size.height,
-                        ),
-                        cornerRadius = r,
-                    )
-                    // 리퀴드 글래스 방향성 스펙큘러 림 (상단 밝고 하단 은은한 유리 윤곽)
-                    drawRoundRect(
-                        Brush.verticalGradient(
-                            0.0f to Color.White.copy(alpha = (0.48f * s).coerceAtMost(0.62f)),
-                            0.48f to Color.White.copy(alpha = 0.12f),
-                            1.0f to Color.White.copy(alpha = (0.26f * s).coerceAtMost(0.36f)),
-                            startY = 0f,
-                            endY = size.height,
-                        ),
-                        cornerRadius = r,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(0.85.dp.toPx()),
-                    )
                     if (secondary > 0f) {
                         drawRoundRect(
-                            Color.White.copy(alpha = 0.14f),
+                            Color.White.copy(alpha = 0.09f),
                             size = Size(size.width * secondary.coerceIn(0f, 1f), size.height),
                             cornerRadius = r,
                         )
@@ -407,55 +398,49 @@ fun ThinSlider(
                     if (filled > 0f) {
                         val playedW = filled.coerceAtLeast(size.height).coerceAtMost(size.width)
                         val beat = pulse?.invoke()?.coerceIn(0f, 1f) ?: 0f
-                        val glowTint = androidx.compose.ui.graphics.lerp(harmonizedPrimary, Color.White, 0.42f)
-                        val midTint = androidx.compose.ui.graphics.lerp(harmonizedSecondary, Color.White, 0.56f)
-                        // 2. 진행된 구간 뒤쪽 은은한 앨범 팔레트 연동 유리 발광 블룸
-                        val ambientGrow = (1.5.dp.toPx() + size.height * (0.95f * beat + 0.45f * dragMorph))
+                        val glowTint = androidx.compose.ui.graphics.lerp(harmonizedPrimary, Color.White, 0.54f)
+                        val midTint = androidx.compose.ui.graphics.lerp(harmonizedSecondary, Color.White, 0.66f)
+
+                        // 비트·드래그에 반응하는 은은한 유리 외곽 블룸
+                        val ambientGrow = (1.2.dp.toPx() + size.height * (0.78f * beat + 0.40f * dragMorph))
                         drawRoundRect(
                             androidx.compose.ui.graphics.SolidColor(glowTint),
-                            Offset(0f, -ambientGrow * 0.55f),
-                            Size(playedW, size.height + ambientGrow * 1.1f),
-                            CornerRadius(size.height / 2f + ambientGrow * 0.55f),
-                            alpha = (0.14f * s + 0.16f * beat + 0.10f * dragMorph).coerceAtMost(0.36f),
+                            Offset(0f, -ambientGrow * 0.50f),
+                            Size(playedW, size.height + ambientGrow),
+                            CornerRadius(size.height / 2f + ambientGrow * 0.50f),
+                            alpha = (0.10f * s + 0.14f * beat + 0.09f * dragMorph).coerceAtMost(0.30f),
                         )
-                        // 3. 진행된 구간: 남은 유리 트랙보다 명확하게 밝고 영롱한 리퀴드 글래스 바디
-                        val liquidBodyBrush = fill ?: if (crystalGlassOn) {
-                            Brush.horizontalGradient(
-                                0.0f to androidx.compose.ui.graphics.lerp(harmonizedPrimary, Color.White, 0.44f).copy(alpha = 0.80f),
-                                0.55f to midTint.copy(alpha = 0.90f),
-                                1.0f to Color.White.copy(alpha = 0.98f),
-                                startX = 0f,
-                                endX = playedW.coerceAtLeast(1f),
-                            )
-                        } else {
-                            Brush.horizontalGradient(
-                                0.0f to androidx.compose.ui.graphics.lerp(harmonizedPrimary, Color.White, 0.60f).copy(alpha = 0.78f),
-                                0.62f to androidx.compose.ui.graphics.lerp(midTint, Color.White, 0.54f).copy(alpha = 0.90f),
-                                1.0f to Color.White.copy(alpha = 0.97f),
-                                startX = 0f,
-                                endX = playedW.coerceAtLeast(1f),
-                            )
-                        }
+
+                        // 진행된 바 본체: 어두운 미재생 유리 위에서 확실히 구분되면서도 맑게 비치는 밝은 유리 틴트
+                        val liquidBodyBrush = fill ?: Brush.horizontalGradient(
+                            0.0f to Color.White.copy(alpha = (0.20f + 0.06f * dragMorph).coerceAtMost(0.30f)),
+                            0.58f to midTint.copy(alpha = (0.26f + 0.08f * dragMorph).coerceAtMost(0.38f)),
+                            1.0f to Color.White.copy(alpha = (0.34f + 0.10f * dragMorph).coerceAtMost(0.46f)),
+                            startX = 0f,
+                            endX = playedW.coerceAtLeast(1f),
+                        )
                         drawRoundRect(liquidBodyBrush, size = Size(playedW, size.height), cornerRadius = r)
-                        // 4. 유리 내부 상단 메니스커스 광택 + 하단 커스틱 반사
+
+                        // 리퀴드 글래스 상단 곡면 메니스커스 반사 + 하단 커스틱 광택
                         drawRoundRect(
                             Brush.verticalGradient(
-                                0.0f to Color.White.copy(alpha = (0.62f * s).coerceAtMost(0.80f)),
-                                0.38f to Color.Transparent,
-                                0.74f to Color.Transparent,
-                                1.0f to glowTint.copy(alpha = (0.28f * s).coerceAtMost(0.42f)),
+                                0.0f to Color.White.copy(alpha = (0.46f * s + 0.12f * dragMorph).coerceAtMost(0.64f)),
+                                0.38f to Color.White.copy(alpha = 0.06f),
+                                0.72f to Color.Transparent,
+                                1.0f to glowTint.copy(alpha = (0.24f * s + 0.08f * beat).coerceAtMost(0.38f)),
                                 startY = 0f,
                                 endY = size.height,
                             ),
                             size = Size(playedW, size.height),
                             cornerRadius = r,
                         )
-                        // 5. 진행된 리퀴드 캡슐 스펙큘러 림 테두리 + 상단 하이라이트
+
+                        // 진행된 캡슐 전체(우측 둥근 끝 포함)를 감싸는 방향성 스펙큘러 유리 테두리
                         drawRoundRect(
                             Brush.verticalGradient(
-                                0.0f to Color.White.copy(alpha = (0.90f * s).coerceAtMost(0.98f)),
-                                0.52f to Color.White.copy(alpha = 0.26f),
-                                1.0f to glowTint.copy(alpha = (0.46f * s).coerceAtMost(0.64f)),
+                                0.0f to Color.White.copy(alpha = (0.78f * s + 0.10f * dragMorph).coerceAtMost(0.92f)),
+                                0.48f to Color.White.copy(alpha = 0.22f),
+                                1.0f to glowTint.copy(alpha = (0.42f * s).coerceAtMost(0.58f)),
                                 startY = 0f,
                                 endY = size.height,
                             ),
@@ -463,12 +448,14 @@ fun ThinSlider(
                             cornerRadius = r,
                             style = androidx.compose.ui.graphics.drawscope.Stroke((0.85f + 0.20f * dragMorph).dp.toPx()),
                         )
+
+                        // 상단 굴절 하이라이트 선
                         if (playedW > size.height * 1.2f) {
                             drawLine(
-                                Color.White.copy(alpha = (0.76f * s).coerceIn(0.50f, 0.94f)),
+                                Color.White.copy(alpha = (0.64f * s).coerceIn(0.42f, 0.84f)),
                                 Offset(r.x * 0.65f, 0.75.dp.toPx()),
                                 Offset((playedW - r.x * 0.65f).coerceAtLeast(r.x), 0.75.dp.toPx()),
-                                strokeWidth = 0.9.dp.toPx(),
+                                strokeWidth = 0.85.dp.toPx(),
                                 cap = StrokeCap.Round,
                             )
                         }
@@ -1587,25 +1574,74 @@ private fun PillSegment(
 ) {
     val haptics = rememberHaptics()
     val interaction = remember { MutableInteractionSource() }
+    val isPressed by interaction.collectIsPressedAsState()
+    val pressProgress by animateFloatAsState(
+        targetValue = if (isPressed && enabled) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.64f, stiffness = 520f),
+        label = "pillSegPress",
+    )
+    val activeProgress by animateFloatAsState(
+        targetValue = if (highlighted && enabled) 1f else 0f,
+        animationSpec = tween(220),
+        label = "pillSegActive",
+    )
+    val liquidStrength = maxOf(pressProgress, activeProgress)
     val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
-    val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
-    val pillBgModifier = when {
-        highlighted && enabled && glassOn -> Modifier
-            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.12f))))
-            .border(0.8.dp, com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = true, active = true, intensity = glassScale), CircleShape)
-        highlighted && enabled -> Modifier.background(Color.White.copy(alpha = 0.16f))
-        else -> Modifier
-    }
+    val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale().let { if (it <= 0f) 1f else it }
+
     Box(
         Modifier.width(width).height(BOTTOM_ACTION_SIZE)
-            .liquidGlassPress(interaction, enabled = enabled, scaleDown = 0.94f)
+            .liquidGlassPress(interaction, enabled = enabled, scaleDown = 0.90f)
             .clip(CircleShape)
-            .then(pillBgModifier)
             .semantics { selected = highlighted; if (state != null) stateDescription = state }
             .clickable(interaction, indication = null, enabled = enabled) { haptics.tick(); onClick() },
         contentAlignment = Alignment.Center,
     ) {
-        val tint = Color.White.copy(alpha = when { !enabled -> 0.25f; highlighted -> 1f; else -> 0.7f })
+        if (liquidStrength > 0.01f) {
+            if (glassOn) {
+                com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+                    modifier = Modifier.matchParentSize().graphicsLayer { alpha = liquidStrength },
+                    shape = CircleShape,
+                    active = highlighted,
+                    pressed = isPressed,
+                    elevation = 0.dp,
+                    glassTint = Color.White.copy(alpha = 0.14f + 0.14f * pressProgress),
+                    fallbackBg = Color.White.copy(alpha = 0.18f + 0.12f * pressProgress),
+                    fallbackBorder = Color.White.copy(alpha = 0.28f + 0.18f * pressProgress),
+                ) {}
+            }
+            Box(
+                Modifier.matchParentSize().drawBehind {
+                    val r = CornerRadius(size.height / 2f)
+                    val s = glassScale.coerceIn(0.65f, 1.35f)
+                    if (!glassOn) {
+                        drawRoundRect(Color.White.copy(alpha = (0.16f + 0.14f * pressProgress) * liquidStrength), cornerRadius = r)
+                    } else if (pressProgress > 0.01f) {
+                        // 눌렀을 때 유리 렌즈 내부로 퍼지는 리퀴드 프레스 광택
+                        drawRoundRect(
+                            Brush.radialGradient(
+                                0.0f to Color.White.copy(alpha = 0.34f * pressProgress * s),
+                                0.65f to Color.White.copy(alpha = 0.12f * pressProgress * s),
+                                1.0f to Color.Transparent,
+                                center = Offset(size.width * 0.5f, size.height * 0.38f),
+                                radius = maxOf(size.width, size.height) * 0.72f,
+                            ),
+                            cornerRadius = r,
+                        )
+                        drawRoundRect(
+                            Brush.verticalGradient(
+                                0.0f to Color.White.copy(alpha = 0.68f * pressProgress),
+                                0.5f to Color.White.copy(alpha = 0.18f * pressProgress),
+                                1.0f to Color.White.copy(alpha = 0.36f * pressProgress),
+                            ),
+                            cornerRadius = r,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()),
+                        )
+                    }
+                },
+            )
+        }
+        val tint = Color.White.copy(alpha = when { !enabled -> 0.25f; highlighted || isPressed -> 1f; else -> 0.72f })
         Crossfade(Triple(icon, label, loading), animationSpec = tween(200), label = "segment") { (ic, lb, busy) ->
             if (busy) CircularProgressIndicator(color = Color.White, strokeWidth = 1.5.dp, modifier = Modifier.size(20.dp))
             else if (ic != null) Icon(ic, description, tint = tint, modifier = Modifier.size(24.dp))
@@ -1619,25 +1655,74 @@ private fun PillSegment(
 private fun BottomGlyph(icon: ImageVector, description: String, highlighted: Boolean, onClick: () -> Unit, width: Dp = 56.dp, enabled: Boolean = true, modifier: Modifier = Modifier) {
     val haptics = rememberHaptics()
     val interaction = remember { MutableInteractionSource() }
+    val isPressed by interaction.collectIsPressedAsState()
+    val pressProgress by animateFloatAsState(
+        targetValue = if (isPressed && enabled) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.64f, stiffness = 520f),
+        label = "glyphPress",
+    )
+    val activeProgress by animateFloatAsState(
+        targetValue = if (highlighted && enabled) 1f else 0f,
+        animationSpec = tween(220),
+        label = "glyphActive",
+    )
+    val liquidStrength = maxOf(pressProgress, activeProgress)
     val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
-    val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
-    val glyphBgModifier = when {
-        highlighted && enabled && glassOn -> Modifier
-            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.12f))))
-            .border(0.8.dp, com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = true, active = true, intensity = glassScale), CircleShape)
-        highlighted && enabled -> Modifier.background(Color.White.copy(alpha = 0.16f))
-        else -> Modifier
-    }
+    val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale().let { if (it <= 0f) 1f else it }
+
     Box(
         modifier.size(width = width, height = BOTTOM_ACTION_SIZE)
-            .liquidGlassPress(interaction, enabled = enabled, scaleDown = 0.94f)
+            .liquidGlassPress(interaction, enabled = enabled, scaleDown = 0.90f)
             .clip(CircleShape)
-            .then(glyphBgModifier)
             .semantics { selected = highlighted }
             .clickable(interaction, indication = null, enabled = enabled) { haptics.tick(); onClick() },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, description, tint = Color.White.copy(alpha = when { !enabled -> 0.25f; highlighted -> 1f; else -> 0.7f }), modifier = Modifier.size(25.dp))
+        if (liquidStrength > 0.01f) {
+            if (glassOn) {
+                com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+                    modifier = Modifier.matchParentSize().graphicsLayer { alpha = liquidStrength },
+                    shape = CircleShape,
+                    active = highlighted,
+                    pressed = isPressed,
+                    elevation = 0.dp,
+                    glassTint = Color.White.copy(alpha = 0.14f + 0.14f * pressProgress),
+                    fallbackBg = Color.White.copy(alpha = 0.18f + 0.12f * pressProgress),
+                    fallbackBorder = Color.White.copy(alpha = 0.28f + 0.18f * pressProgress),
+                ) {}
+            }
+            Box(
+                Modifier.matchParentSize().drawBehind {
+                    val r = CornerRadius(size.height / 2f)
+                    val s = glassScale.coerceIn(0.65f, 1.35f)
+                    if (!glassOn) {
+                        drawRoundRect(Color.White.copy(alpha = (0.16f + 0.14f * pressProgress) * liquidStrength), cornerRadius = r)
+                    } else if (pressProgress > 0.01f) {
+                        // 가사·큐 버튼 터치 시 리퀴드 글래스 렌즈 파문·스펙큘러 하이라이트
+                        drawRoundRect(
+                            Brush.radialGradient(
+                                0.0f to Color.White.copy(alpha = 0.34f * pressProgress * s),
+                                0.65f to Color.White.copy(alpha = 0.12f * pressProgress * s),
+                                1.0f to Color.Transparent,
+                                center = Offset(size.width * 0.5f, size.height * 0.38f),
+                                radius = maxOf(size.width, size.height) * 0.72f,
+                            ),
+                            cornerRadius = r,
+                        )
+                        drawRoundRect(
+                            Brush.verticalGradient(
+                                0.0f to Color.White.copy(alpha = 0.68f * pressProgress),
+                                0.5f to Color.White.copy(alpha = 0.18f * pressProgress),
+                                1.0f to Color.White.copy(alpha = 0.36f * pressProgress),
+                            ),
+                            cornerRadius = r,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()),
+                        )
+                    }
+                },
+            )
+        }
+        Icon(icon, description, tint = Color.White.copy(alpha = when { !enabled -> 0.25f; highlighted || isPressed -> 1f; else -> 0.72f }), modifier = Modifier.size(25.dp))
         OnMark(highlighted && enabled)
     }
 }

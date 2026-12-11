@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.text.withStyle
 import com.prism.music.ui.theme.PrismIcons
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -191,6 +192,7 @@ fun SongRow(
     /** #488, #559: the row's place in its list, for "Rows in lists" (null: drawn plain whatever it says). */
     position: Int? = null,
     rightOverride: String? = null,
+    inlineTranslatedSubtitle: Boolean = false,
     onClick: () -> Unit,
 ) {
     // The likes, downloads and saved videos, collected once for the whole app (PrismRoot) rather than by each row: a
@@ -230,8 +232,24 @@ fun SongRow(
         translatedTitle = translatedTitle,
         titleTransScale = titleTransScale,
         rightOverride = rightOverride,
+        inlineTranslatedSubtitle = inlineTranslatedSubtitle,
     )
     if (menu) SongActionsSheet(song, extraActions) { menu = false }
+}
+
+/**
+ * 빠른 선곡 보조 텍스트 포맷:
+ * - 번역 제목이 있으면 "번역된 제목 · 아티스트명"
+ * - 번역 제목이 없으면 "아티스트명"만 표시 (앨범명 제외)
+ */
+internal fun formatQuickPickSubtitle(translatedTitle: String?, artistText: String): String {
+    val translated = translatedTitle?.trim().orEmpty()
+    val artist = artistText.trim()
+    return when {
+        translated.isNotEmpty() && artist.isNotEmpty() -> "$translated · $artist"
+        translated.isNotEmpty() -> translated
+        else -> artist
+    }
 }
 
 /**
@@ -291,6 +309,7 @@ fun SongRowLayout(
     translatedTitle: String? = null,
     titleTransScale: Float = 1f,
     rightOverride: String? = null,
+    inlineTranslatedSubtitle: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val ui = com.prism.music.ui.theme.LocalUi.current
@@ -416,7 +435,40 @@ fun SongRowLayout(
                         if (song.explicit) Icon(PrismIcons.Explicit, tr(R.string.explicit), mark, tint = scheme.ink3)
                         if (liked) Icon(PrismIcons.HeartFilled, tr(R.string.liked), mark, tint = scheme.ink3)
                         if (videoSaved) Icon(PrismIcons.Video, tr(R.string.video_saved), mark, tint = scheme.ink3)
-                        if (hasTranslation) {
+                        if (hasTranslation && inlineTranslatedSubtitle) {
+                            val inlineText = androidx.compose.ui.text.buildAnnotatedString {
+                                withStyle(
+                                    androidx.compose.ui.text.SpanStyle(
+                                        color = scheme.onSurface.copy(alpha = 0.80f),
+                                        fontSize = listTransSize,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                ) {
+                                    append(translatedTitle!!.trim())
+                                }
+                                if (subtitleLabel.isNotBlank()) {
+                                    withStyle(
+                                        androidx.compose.ui.text.SpanStyle(
+                                            color = scheme.onSurfaceVariant,
+                                            fontSize = MaterialTheme.typography.bodySmall.fontSize,
+                                            fontWeight = FontWeight.Normal,
+                                        ),
+                                    ) {
+                                        append(" · ")
+                                        append(subtitleLabel)
+                                    }
+                                }
+                            }
+                            Text(
+                                inlineText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    lineHeight = listTransSize * 1.25f,
+                                ),
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else if (hasTranslation) {
                             Text(
                                 translatedTitle!!,
                                 maxLines = 1,
