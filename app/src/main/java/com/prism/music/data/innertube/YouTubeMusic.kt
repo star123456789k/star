@@ -105,6 +105,8 @@ class YouTubeMusic(
                 (Parser.responsive(r) as? SongItem)?.also { item ->
                     com.prism.music.custom.CustomSongStats.seedPlayCount(item.song.id, item.plays)
                 }?.song
+            } ?: row.obj("musicTwoRowItemRenderer")?.let { r ->
+                (Parser.twoRow(r) as? SongItem)?.song
             } ?: row.obj("musicMultiRowListItemRenderer")?.let { r -> Parser.episode(r)?.song }
         }
 
@@ -442,10 +444,25 @@ class YouTubeMusic(
 
     suspend fun browseShelves(browseId: String, params: String? = null): List<Shelf> {
         val res = browse(browseId, params)
-        val shelves = Parser.shelves(res)
-        // A list of songs on its own (an artist's "From your library" opened whole, #69) comes a page at a time.
+        val parsed = Parser.shelves(res)
+        val shelves = if (parsed.isNotEmpty()) parsed else {
+            val fallbackItems = (
+                res.findAll("musicResponsiveListItemRenderer").mapNotNull { Parser.responsive(it) } +
+                    res.findAll("musicTwoRowItemRenderer").mapNotNull { Parser.twoRow(it) }
+                ).distinctBy { it.id }
+            if (fallbackItems.isNotEmpty()) {
+                val pageTitle = res.findFirst("musicResponsiveHeaderRenderer")?.obj("title").text()
+                    ?: res.findFirst("musicDetailHeaderRenderer")?.obj("title").text()
+                    ?: ""
+                listOf(Shelf(title = pageTitle, items = fallbackItems))
+            } else {
+                emptyList()
+            }
+        }
+        // A list of songs or videos on its own (an artist's "See all" videos or "From your library") comes a page at a time.
         val only = shelves.singleOrNull()?.takeIf { s -> s.items.isNotEmpty() && s.items.all { it is SongItem } } ?: return shelves
-        var token = Parser.continuation(res.findFirst("musicShelfRenderer") ?: res.findFirst("musicPlaylistShelfRenderer"))
+        var token = Parser.continuation(res.findFirst("musicPlaylistShelfRenderer") ?: res.findFirst("musicShelfRenderer"))
+            ?: res.findAll("continuationItemRenderer").firstOrNull()?.findFirst("continuationCommand").str("token")
         val items = only.items.toMutableList()
         while (token != null && items.size < 2000) {
             val chunk = runCatching { playlistPage(token!!) }.getOrNull() ?: break

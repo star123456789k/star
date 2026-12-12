@@ -23,8 +23,8 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
@@ -78,6 +78,31 @@ object LiquidCapsuleMotion {
         val scaleX = (1f + (MAX_STRETCH_X - 1f) * factor).coerceIn(1f, MAX_STRETCH_X)
         val scaleY = (1f - (1f - MIN_SQUASH_Y) * factor).coerceIn(MIN_SQUASH_Y, 1f)
         return scaleX to scaleY
+    }
+
+    /**
+     * Resolves `(childWidth, childHeight, layoutWidth, layoutHeight)` for the sliding
+     * capsule under arbitrary parent constraints (including `matchParentSize()` fixed
+     * constraints) so Compose never applies a silent centering `apparentToRealOffset`.
+     */
+    internal fun computeCapsuleLayoutDimensions(
+        constraints: Constraints,
+        hasPlaced: Boolean,
+        animatedWidthPx: Float,
+    ): IntArray {
+        val childWidth = if (hasPlaced) {
+            animatedWidthPx.roundToInt().coerceIn(0, constraints.maxWidth)
+        } else {
+            0
+        }
+        val childHeight = (if (constraints.hasBoundedHeight) {
+            constraints.maxHeight
+        } else {
+            constraints.minHeight
+        }).coerceAtLeast(0)
+        val layoutWidth = constraints.constrainWidth(childWidth)
+        val layoutHeight = constraints.constrainHeight(childHeight)
+        return intArrayOf(childWidth, childHeight, layoutWidth, layoutHeight)
     }
 }
 
@@ -203,28 +228,20 @@ fun Modifier.liquidSlidingCapsule(
     reduceMotion: Boolean,
     alphaProvider: () -> Float = { 1f }
 ): Modifier = this
-    .offset {
-        IntOffset(state.offsetX.value.roundToInt(), 0)
-    }
     .layout { measurable, constraints ->
-        val animatedWidth = if (state.hasPlaced) {
-            state.widthPx.value.roundToInt().coerceIn(0, constraints.maxWidth)
-        } else {
-            0
-        }
-        val height = if (constraints.hasBoundedHeight) {
-            constraints.maxHeight
-        } else {
-            constraints.minHeight
-        }
+        val dims = LiquidCapsuleMotion.computeCapsuleLayoutDimensions(
+            constraints = constraints,
+            hasPlaced = state.hasPlaced,
+            animatedWidthPx = state.widthPx.value,
+        )
         val placeable = measurable.measure(
             Constraints.fixed(
-                width = animatedWidth,
-                height = height.coerceAtLeast(0)
+                width = dims[0],
+                height = dims[1],
             )
         )
-        layout(placeable.width, placeable.height) {
-            placeable.place(0, 0)
+        layout(dims[2], dims[3]) {
+            placeable.place(state.offsetX.value.roundToInt(), 0)
         }
     }
     .graphicsLayer {

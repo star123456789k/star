@@ -226,48 +226,161 @@ class LiquidGlassSystemTest {
         assertEquals(Offset(36f, 10f), staticLens)
         val rightLens = GlassTiltReflection.computeLensHighlightCenter(200f, 100f, Offset(0.8f, 0f))
         assertTrue("Tilting right should glide lens highlight right", rightLens.x > staticLens.x)
+
+        val restSheen = GlassTiltReflection.computeGlassTiltSheen(Offset.Zero)
+        assertEquals(0f, restSheen.sheenAlpha, 1e-4f)
+        assertEquals(0f, restSheen.rimBoostAlpha, 1e-4f)
+        val activeSheen = GlassTiltReflection.computeGlassTiltSheen(Offset(0.7f, 0.2f), intensityScale = 1.1f, dark = true)
+        assertTrue("Active tilt sheen should be visible, got ${activeSheen.sheenAlpha}", activeSheen.sheenAlpha > 0.10f)
+        assertTrue("Active tilt rim boost should be visible, got ${activeSheen.rimBoostAlpha}", activeSheen.rimBoostAlpha > 0.15f)
     }
 
     @Test
-    fun coverHolographicTiltClampsToThreePointFiveDegreesAndResetsAtRest() {
+    fun coverHolographicTiltUsesTwelveDegreeBoostedRangeAndNineXCameraDistance() {
+        assertEquals(9f, GlassTiltReflection.COVER_CAMERA_DISTANCE_MULTIPLIER, 1e-4f)
+        assertEquals(12f, GlassTiltReflection.COVER_MAX_TILT_DEG, 1e-4f)
         assertTrue(
-            "Camera distance multiplier must be >= 14f for natural perspective",
-            GlassTiltReflection.COVER_CAMERA_DISTANCE_MULTIPLIER >= 14f,
+            "Cover tilt sensitivity must be 2.5x..3.0x, got ${GlassTiltReflection.COVER_TILT_SENSITIVITY}",
+            GlassTiltReflection.COVER_TILT_SENSITIVITY in 2.5f..3.0f,
         )
-        assertEquals(3.5f, GlassTiltReflection.COVER_MAX_TILT_DEG, 1e-4f)
 
         // At rest or zero weight -> exact (0, 0)
         assertEquals(0f to 0f, GlassTiltReflection.computeCoverTiltAngles(Offset.Zero))
         assertEquals(0f to 0f, GlassTiltReflection.computeCoverTiltAngles(Offset(0.9f, -0.7f), weight = 0f))
 
-        // Half tilt -> proportional rotation within ±3.5f
-        val (midX, midY) = GlassTiltReflection.computeCoverTiltAngles(Offset(0.5f, -0.5f))
-        assertEquals(1.75f, midX, 1e-3f)
-        assertEquals(1.75f, midY, 1e-3f)
+        // Small wrist tilt (0.25) -> strongly amplified (~7.8 deg) within ±12f
+        val (smallX, smallY) = GlassTiltReflection.computeCoverTiltAngles(Offset(0.25f, -0.25f))
+        assertTrue("Small tilt should produce noticeable 3D bend (~7-9 deg), got $smallX / $smallY", smallX in 7.0f..9.0f && smallY in 7.0f..9.0f)
 
-        // Extreme tilt -> strictly clamped to ±3.5f
+        // Extreme tilt -> strictly clamped to ±12f
         val (maxX, maxY) = GlassTiltReflection.computeCoverTiltAngles(Offset(5f, 5f))
-        assertEquals(-3.5f, maxX, 1e-4f)
-        assertEquals(3.5f, maxY, 1e-4f)
+        assertEquals(-12f, maxX, 1e-4f)
+        assertEquals(12f, maxY, 1e-4f)
     }
 
     @Test
-    fun coverHolographicSweepStaysHiddenAtRestAndGlidesDiagonallyWithRestrainedOpacity() {
+    fun coverHolographicFoilSweepsFullWidthWithColorDodgeAlphaAndTracksSpotlightGlare() {
         val (restCenter, restAlpha) = GlassTiltReflection.computeCoverHolographicSweep(Offset.Zero)
         assertEquals(0.5f, restCenter, 1e-4f)
         assertEquals(0f, restAlpha, 1e-4f)
 
-        // Tiny tremor below threshold stays hidden
-        val (_, tinyAlpha) = GlassTiltReflection.computeCoverHolographicSweep(Offset(0.01f, 0.01f))
-        assertEquals(0f, tinyAlpha, 1e-4f)
+        // Opposite tilts sweep broadly toward -40% .. +140% with foil alpha in 0.28f..0.42f
+        val (leftCenter, leftAlpha) = GlassTiltReflection.computeCoverHolographicSweep(Offset(-0.6f, -0.4f), intensityScale = 0.5f)
+        val (rightCenter, rightAlpha) = GlassTiltReflection.computeCoverHolographicSweep(Offset(0.6f, 0.4f), intensityScale = 1.4f)
+        assertTrue("Left tilt should sweep past left edge toward -40%, got $leftCenter", leftCenter in -0.40f..0.0f)
+        assertTrue("Right tilt should sweep past right edge toward 140%, got $rightCenter", rightCenter in 1.0f..1.40f)
+        assertEquals(0.28f, leftAlpha, 1e-2f)
+        assertEquals(0.42f, rightAlpha, 1e-2f)
 
-        // Opposite tilts glide diagonal sweep to opposite sides with restrained opacity
-        val (leftCenter, leftAlpha) = GlassTiltReflection.computeCoverHolographicSweep(Offset(-0.6f, -0.2f), maxAlpha = 0.14f)
-        val (rightCenter, rightAlpha) = GlassTiltReflection.computeCoverHolographicSweep(Offset(0.6f, 0.2f), maxAlpha = 0.14f)
-        assertTrue("Left tilt should move sweep left of center, got $leftCenter", leftCenter in 0.08f..0.45f)
-        assertTrue("Right tilt should move sweep right of center, got $rightCenter", rightCenter in 0.55f..0.92f)
-        assertTrue("Sweep alpha must be subtle and restrained, got $leftAlpha", leftAlpha in 0.02f..0.14f)
-        assertTrue("Sweep alpha must be subtle and restrained, got $rightAlpha", rightAlpha in 0.02f..0.14f)
+        // Spotlight glare stays off at rest and tracks tilt direction with max 45% white center
+        val restSpot = GlassTiltReflection.computeCoverSpotlightGlare(400f, 400f, Offset.Zero)
+        assertEquals(0f, restSpot.centerAlpha, 1e-4f)
+        val rightSpot = GlassTiltReflection.computeCoverSpotlightGlare(400f, 400f, Offset(0.5f, -0.5f), intensityScale = 1.0f)
+        assertTrue("Right-up tilt should move spotlight right and up, got ${rightSpot.center}", rightSpot.center.x > 300f && rightSpot.center.y < 100f)
+        assertTrue("Spotlight center alpha must be within (0.25..0.45], got ${rightSpot.centerAlpha}", rightSpot.centerAlpha in 0.25f..0.45f)
+    }
+
+    @Test
+    fun slidingCapsuleLayoutSatisfiesMatchParentFixedConstraintsWithoutCenteringDrift() {
+        // Simulates PlayerOptionsSegmentTabs: Box(Modifier.matchParentSize().liquidSlidingCapsule(...))
+        val fixed = androidx.compose.ui.unit.Constraints.fixed(width = 600, height = 96)
+        val dims = LiquidCapsuleMotion.computeCapsuleLayoutDimensions(
+            constraints = fixed,
+            hasPlaced = true,
+            animatedWidthPx = 296f,
+        )
+        assertEquals(296, dims[0]) // child measured to exact tab width
+        assertEquals(96, dims[1])
+        assertEquals(600, dims[2]) // layout width matches minWidth=600 -> zero Compose apparentToRealOffset!
+        assertEquals(96, dims[3])
+
+        // Simulates fillMaxHeight() loose width constraints
+        val loose = androidx.compose.ui.unit.Constraints(minWidth = 0, maxWidth = 600, minHeight = 96, maxHeight = 96)
+        val looseDims = LiquidCapsuleMotion.computeCapsuleLayoutDimensions(
+            constraints = loose,
+            hasPlaced = true,
+            animatedWidthPx = 296f,
+        )
+        assertEquals(296, looseDims[0])
+        assertEquals(296, looseDims[2])
+    }
+
+    @Test
+    fun artistSectionsMatchesKoreanVideosAndParserReadsPlaylistShelfAndTitleParams() {
+        val mv = com.prism.music.data.model.Song(id = "vid1", title = "Official MV", isVideo = true)
+        val song = com.prism.music.data.model.Song(id = "song1", title = "Hit Song", isVideo = false)
+        val page = com.prism.music.data.model.ArtistPage(
+            id = "UC123",
+            name = "Test Artist",
+            thumbnail = null,
+            description = null,
+            subscribers = null,
+            shelves = listOf(
+                com.prism.music.data.model.Shelf("인기 곡", items = listOf(com.prism.music.data.model.SongItem(song))),
+                com.prism.music.data.model.Shelf("동영상", items = listOf(com.prism.music.data.model.SongItem(mv)), moreBrowseId = "VLOLAK123"),
+            ),
+            radioPlaylistId = null,
+            shufflePlaylistId = null,
+        )
+        val sections = com.prism.music.ui.screens.ArtistSections(page)
+        assertTrue("Korean '동영상' shelf must map to ArtistSections.videos", sections.videos != null)
+        assertEquals("VLOLAK123", sections.videos?.moreBrowseId)
+        assertTrue("Video shelf must be detected for vertical layout", com.prism.music.ui.screens.isVideoShelf(sections.videos!!))
+
+        // Verify Parser.shelves parses musicPlaylistShelfRenderer (used by Artist Videos VL... pages)
+        val playlistJson = kotlinx.serialization.json.Json.parseToJsonElement(
+            """
+            {
+              "contents": {
+                "singleColumnBrowseResultsRenderer": {
+                  "tabs": [{
+                    "tabRenderer": {
+                      "content": {
+                        "sectionListRenderer": {
+                          "contents": [{
+                            "musicPlaylistShelfRenderer": {
+                              "contents": [{
+                                "musicResponsiveListItemRenderer": {
+                                  "playlistItemData": { "videoId": "mv_abc" },
+                                  "overlay": {
+                                    "musicItemThumbnailOverlayRenderer": {
+                                      "content": {
+                                        "musicPlayButtonRenderer": {
+                                          "playNavigationEndpoint": {
+                                            "watchEndpoint": {
+                                              "videoId": "mv_abc",
+                                              "watchEndpointMusicSupportedConfigs": {
+                                                "watchEndpointMusicConfig": { "musicVideoType": "MUSIC_VIDEO_TYPE_OMV" }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "flexColumns": [
+                                    { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Music Video 1" }] } } },
+                                    { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Test Artist" }] } } }
+                                  ]
+                                }
+                              }]
+                            }
+                          }]
+                        }
+                      }
+                    }
+                  }]
+                }
+              }
+            }
+            """.trimIndent()
+        )
+        val parsed = com.prism.music.data.innertube.Parser.shelves(playlistJson)
+        assertEquals(1, parsed.size)
+        assertEquals(1, parsed[0].items.size)
+        val parsedVideo = parsed[0].items[0] as com.prism.music.data.model.SongItem
+        assertEquals("mv_abc", parsedVideo.song.id)
+        assertTrue("Parsed OMV item must be flagged as video", parsedVideo.song.isVideo)
     }
 
     private fun saturationOf(c: Color): Float {

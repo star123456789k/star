@@ -360,24 +360,30 @@ object Parser {
         )
     }
 
-    /** All carousel / list / grid shelves found in a browse response. */
+    /** All carousel / list / grid / playlist shelves found in a browse response. */
     fun shelves(root: JsonElement): List<Shelf> {
         val out = mutableListOf<Shelf>()
+        val pageTitle = root.findFirst("musicResponsiveHeaderRenderer")?.obj("title").text()
+            ?: root.findFirst("musicDetailHeaderRenderer")?.obj("title").text()
+            ?: ""
         val sections = root.findAll("sectionListRenderer").flatMap { it.arr("contents") ?: emptyList() } +
             root.findAll("sectionListContinuation").flatMap { it.arr("contents") ?: emptyList() }
         val nodes = if (sections.isNotEmpty()) sections else listOf(root)
         for (node in nodes) {
             node.obj("musicCarouselShelfRenderer")?.let { s ->
                 val header = s.obj("header", "musicCarouselShelfBasicHeaderRenderer")
-                val title = header.obj("title").text() ?: return@let
+                val title = header.obj("title").text() ?: ""
+                val titleNav = header.obj("title").runs().firstOrNull()
+                val moreBtnNav = header.obj("moreContentButton", "buttonRenderer", "navigationEndpoint", "browseEndpoint")
                 val items = s.arr("contents")?.mapNotNull { parseItem(it) } ?: emptyList()
                 if (items.isNotEmpty()) out += Shelf(
                     title = title,
                     strapline = header.obj("strapline").text(),
                     items = items,
-                    moreBrowseId = header.str("moreContentButton", "buttonRenderer", "navigationEndpoint", "browseEndpoint", "browseId")
-                        ?: header.obj("title").runs().firstOrNull().str("navigationEndpoint", "browseEndpoint", "browseId"),
-                    moreParams = header.str("moreContentButton", "buttonRenderer", "navigationEndpoint", "browseEndpoint", "params"),
+                    moreBrowseId = moreBtnNav.str("browseId")
+                        ?: titleNav.str("navigationEndpoint", "browseEndpoint", "browseId"),
+                    moreParams = moreBtnNav.str("params")
+                        ?: titleNav.str("navigationEndpoint", "browseEndpoint", "params"),
                     // Song rows, not cards: "Listen again" / "Speed dial" (your recent plays) also come a few per
                     // column (numItemsPerColumn), but as cards, and were taken for Quick picks.
                     rows = s.arr("contents")?.firstOrNull().obj("musicResponsiveListItemRenderer") != null,
@@ -386,16 +392,25 @@ object Parser {
                 )
             }
             node.obj("musicShelfRenderer")?.let { s ->
+                val titleNav = s.obj("title").runs().firstOrNull()
                 val items = s.arr("contents")?.mapNotNull { parseItem(it) } ?: emptyList()
                 if (items.isNotEmpty()) out += Shelf(
                     title = s.obj("title").text() ?: "",
                     items = items,
                     moreBrowseId = s.str("bottomEndpoint", "browseEndpoint", "browseId")
-                        ?: s.obj("title").runs().firstOrNull().str("navigationEndpoint", "browseEndpoint", "browseId"),
-                    moreParams = s.str("bottomEndpoint", "browseEndpoint", "params"),
+                        ?: titleNav.str("navigationEndpoint", "browseEndpoint", "browseId"),
+                    moreParams = s.str("bottomEndpoint", "browseEndpoint", "params")
+                        ?: titleNav.str("navigationEndpoint", "browseEndpoint", "params"),
                 )
             }
-            node.obj("gridRenderer")?.let { g ->
+            node.obj("musicPlaylistShelfRenderer")?.let { s ->
+                val items = s.arr("contents")?.mapNotNull { parseItem(it) } ?: emptyList()
+                if (items.isNotEmpty()) out += Shelf(
+                    title = pageTitle,
+                    items = items,
+                )
+            }
+            (node.obj("gridRenderer") ?: node.obj("musicGridRenderer"))?.let { g ->
                 val items = g.arr("items")?.mapNotNull { parseItem(it) } ?: emptyList()
                 if (items.isNotEmpty()) out += Shelf(
                     title = g.obj("header", "gridHeaderRenderer", "title").text() ?: "",

@@ -150,23 +150,43 @@ fun ArtistScreen(id: String, bottomPadding: Dp) {
 }
 
 /** An artist page's shelves, sorted into Apple Music's sections. */
-private class ArtistSections(page: ArtistPage) {
+internal class ArtistSections(page: ArtistPage) {
     private val rest = page.shelves.toMutableList()
     private fun take(match: (Shelf) -> Boolean): Shelf? = rest.firstOrNull(match)?.also { rest.remove(it) }
-    private fun Shelf.t() = title.lowercase()
+    private fun Shelf.t() = title.lowercase().trim()
 
     val topSongs = take { s ->
         s.items.isNotEmpty() && s.items.all { it is SongItem && !it.song.isVideo } &&
             (s.t().contains("song") || s.t().contains("인기") || s.t().contains("노래") || s.t().contains("곡"))
     }
-    val albums = take { it.t() == "albums" }?.newestFirst()
-    val singles = take { it.t().contains("single") || it.t() == "eps" }?.newestFirst()
-    val videos = take { it.t() == "videos" || it.t().contains("music video") }
-    val live = take { it.t().contains("live") }
-    val featured = take { it.t().contains("featured on") || it.t().contains("appears on") }
-    val playlists = take { it.t().startsWith("playlists") }
-    val similar = take { s -> s.items.all { it is ArtistItem } && (s.t().contains("like") || s.t().contains("similar") || s.t().contains("related")) }
+    val albums = take { it.t() == "albums" || it.t() == "앨범" }?.newestFirst()
+    val singles = take { it.t().contains("single") || it.t() == "eps" || it.t().contains("싱글") }?.newestFirst()
+    val live = take { it.t().contains("live") || it.t().contains("라이브") }
+    val videos = take { s ->
+        s.t() == "videos" ||
+            s.t().contains("music video") ||
+            s.t() == "동영상" ||
+            s.t().contains("뮤직 비디오") ||
+            s.t().contains("뮤직비디오") ||
+            s.t().contains("비디오") ||
+            isVideoShelf(s)
+    }
+    val featured = take { it.t().contains("featured on") || it.t().contains("appears on") || it.t().contains("피처링") || it.t().contains("참여") }
+    val playlists = take { it.t().startsWith("playlists") || it.t().contains("재생목록") }
+    val similar = take { s ->
+        s.items.isNotEmpty() && s.items.all { it is ArtistItem } &&
+            (s.t().contains("like") || s.t().contains("similar") || s.t().contains("related") ||
+                s.t().contains("비슷") || s.t().contains("관련") || s.t().contains("팬들") || s.t().contains("아티스트"))
+    }
     val others: List<Shelf> = rest.toList()
+}
+
+/** True when a shelf is primarily video items (YouTube Music artist Videos / music videos). */
+internal fun isVideoShelf(shelf: Shelf): Boolean {
+    if (shelf.items.isEmpty()) return false
+    val songs = shelf.items.filterIsInstance<SongItem>()
+    if (songs.size != shelf.items.size) return false
+    return songs.count { it.song.isVideo } * 2 >= songs.size
 }
 
 /** How many top songs the artist page lists (in columns of four). */
@@ -340,11 +360,26 @@ private fun ArtistContent(opened: ArtistOpened, bottomPadding: Dp) {
     LaunchedEffect(sections.topSongs?.moreBrowseId) {
         com.prism.music.custom.CustomSongStats.markTopSongsPlaylist(sections.topSongs?.moreBrowseId)
     }
-    fun more(shelf: Shelf, isTopSongs: Boolean = false, isDiscography: Boolean = false): (() -> Unit)? = shelf.moreBrowseId?.takeIf { !offline }?.let { id ->
-        {
-            if (isTopSongs) com.prism.music.custom.CustomSongStats.markTopSongsPlaylist(id)
-            if (isDiscography) ShelfPages.artistDiscographyIds += id
-            if (id.startsWith("VL")) nav.go(Routes.playlist(id)) else nav.go(Routes.browse(id, shelf.moreParams, shelf.title))
+    fun more(
+        shelf: Shelf,
+        isTopSongs: Boolean = false,
+        isDiscography: Boolean = false,
+        isVideos: Boolean = false,
+    ): (() -> Unit)? {
+        val resolvedId = shelf.moreBrowseId ?: if (isVideos && shelf.items.isNotEmpty()) "artist_videos:${page.id}" else null
+        if (resolvedId == null || (offline && !resolvedId.startsWith("artist_videos:"))) return null
+        return {
+            ShelfPages.opened[resolvedId] = shelf
+            if (isTopSongs) com.prism.music.custom.CustomSongStats.markTopSongsPlaylist(resolvedId)
+            if (isDiscography) ShelfPages.artistDiscographyIds += resolvedId
+            if (isVideos) {
+                ShelfPages.artistVideoIds += resolvedId
+                nav.go(Routes.browse(resolvedId, shelf.moreParams, shelf.title.ifBlank { tr(R.string.music_videos) }))
+            } else if (resolvedId.startsWith("VL")) {
+                nav.go(Routes.playlist(resolvedId))
+            } else {
+                nav.go(Routes.browse(resolvedId, shelf.moreParams, shelf.title))
+            }
         }
     }
 
@@ -430,8 +465,17 @@ private fun ArtistContent(opened: ArtistOpened, bottomPadding: Dp) {
                 }
                 sections.albums?.let { s -> item("albums") { AppleHeader(tr(R.string.albums), more(s, isDiscography = true)); CardRow(s.items, 168.dp, open = open, dim = dimmed) } }
                 sections.singles?.let { s -> item("singles") { AppleHeader(tr(R.string.singles_eps), more(s, isDiscography = true)); CardRow(s.items, 140.dp, open = open, dim = dimmed) } }
-                sections.videos?.let { s -> item("videos") { AppleHeader(tr(R.string.music_videos), more(s)); CardRow(s.items, 260.dp, aspect = 16f / 9f, open = open, dim = dimmed) } }
-                sections.live?.let { s -> item("live") { AppleHeader(tr(R.string.live), more(s)); CardRow(s.items, 260.dp, aspect = 16f / 9f, open = open, dim = dimmed) } }
+                sections.videos?.let { s ->
+                    item("videos") {
+                        AppleHeader(tr(R.string.music_videos), more(s, isVideos = true))
+                        ArtistVideosVerticalPreview(
+                            items = s.items.filterIsInstance<SongItem>().take(4),
+                            dim = dimmed,
+                            open = open,
+                        )
+                    }
+                }
+                sections.live?.let { s -> item("live") { AppleHeader(tr(R.string.live), more(s, isVideos = isVideoShelf(s))); CardRow(s.items, 260.dp, aspect = 16f / 9f, open = open, dim = dimmed) } }
                 sections.featured?.let { s -> item("featured") { AppleHeader(tr(R.string.appears_on), more(s)); CardRow(s.items, 150.dp, open = open, dim = dimmed) } }
                 sections.playlists?.let { s -> item("playlists") { AppleHeader(tr(R.string.artist_playlists), more(s)); CardRow(s.items, 150.dp, open = open, dim = dimmed) } }
                 // The other shelves leave out what wouldn't open (they're drawn by what Search and Browse share).
@@ -1081,11 +1125,35 @@ fun androidx.compose.foundation.lazy.LazyListScope.shelfItems(
     val songs = songItems.map { it.song }
     // Keys carry the shelf's [place] on the page and each row's own: two shelves can share a title, and a shelf can list
     // a song twice (#346's "Key was already used" crash).
-    if (songs.size == shelf.items.size && songs.none { it.isVideo }) {
+    if (isVideoShelf(shelf)) {
+        if (!whole) item(key = "vh:$place:" + shelf.title) {
+            val nav = LocalNavigator.current
+            SectionHeader(shelf.title, strapline = shelf.strapline, onMore = shelf.moreBrowseId?.let { id ->
+                {
+                    ShelfPages.opened[id] = shelf
+                    ShelfPages.artistVideoIds += id
+                    nav.go(Routes.browse(id, shelf.moreParams, shelf.title.ifBlank { tr(R.string.music_videos) }))
+                }
+            })
+        }
+        val shownVideos = if (whole) songItems else songItems.take(4)
+        items(shownVideos.size, key = { i -> "v:$place:$i:" + shownVideos[i].song.id }) { i ->
+            val c = LocalContainer.current
+            val item = shownVideos[i]
+            VideoVerticalRow(
+                item = item,
+                showArtist = showArtist,
+                onClick = { c.player.playTapped(songs, i, QueueSource(QueueKind.OTHER, shelf.title)) },
+            )
+        }
+    } else if (songs.size == shelf.items.size && songs.none { it.isVideo }) {
         if (!whole) item(key = "h:$place:" + shelf.title) {
             val nav = LocalNavigator.current
             SectionHeader(shelf.title, onMore = shelf.moreBrowseId?.let { id ->
-                { if (id.startsWith("VL")) nav.go(Routes.playlist(id)) else nav.go(Routes.browse(id, shelf.moreParams, shelf.title)) }
+                {
+                    ShelfPages.opened[id] = shelf
+                    if (id.startsWith("VL")) nav.go(Routes.playlist(id)) else nav.go(Routes.browse(id, shelf.moreParams, shelf.title))
+                }
             })
         }
         val shownItems = if (whole) songItems else songItems.take(6)
@@ -1105,7 +1173,12 @@ fun androidx.compose.foundation.lazy.LazyListScope.shelfItems(
     } else {
         item(key = "c:$place:" + shelf.title) {
             val nav = LocalNavigator.current
-            SectionHeader(shelf.title, strapline = shelf.strapline, onMore = shelf.moreBrowseId?.let { id -> { nav.go(Routes.browse(id, shelf.moreParams, shelf.title)) } })
+            SectionHeader(shelf.title, strapline = shelf.strapline, onMore = shelf.moreBrowseId?.let { id ->
+                {
+                    ShelfPages.opened[id] = shelf
+                    if (id.startsWith("VL")) nav.go(Routes.playlist(id)) else nav.go(Routes.browse(id, shelf.moreParams, shelf.title))
+                }
+            })
             ItemCarousel(shelf.items, open)
         }
     }
@@ -1115,21 +1188,28 @@ fun androidx.compose.foundation.lazy.LazyListScope.shelfItems(
 fun BrowseScreen(id: String, params: String?, title: String, bottomPadding: Dp) {
     val c = LocalContainer.current
     val nav = LocalNavigator.current
+    val isArtistVideosPage = id in ShelfPages.artistVideoIds || id.startsWith("artist_videos:")
     // Genre and mood pages, minus regional shelves and playlists (Prism keeps to mostly English-language music).
     val load = rememberLoad("browse:$id:$params") {
-        // A Home shelf's own page can be refused for the account and signed out alike (GitHub #171: New releases →
-        // "Requested entity was not found"); the shelf it was opened from still has its items, so those show.
+        if (id.startsWith("artist_videos:")) {
+            return@rememberLoad listOfNotNull(ShelfPages.opened[id])
+        }
+        // A Home shelf's own page (or an artist's Videos list) can be refused or empty on some accounts;
+        // fall back to the shelf it was opened from so items always appear.
         val shelves = try {
-            c.ytm.browseShelves(id, params)
+            c.ytm.browseShelves(id, params).ifEmpty {
+                ShelfPages.opened[id]?.let { listOf(it) } ?: emptyList()
+            }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             ShelfPages.opened[id]?.let { listOf(it) } ?: throw e
         }
-        shelves.filter { !com.prism.music.data.meta.Genres.isRegional(it.title) }.map { sh ->
+        val filtered = shelves.filter { !com.prism.music.data.meta.Genres.isRegional(it.title) }.map { sh ->
             sh.copy(items = sh.items.filter { i ->
                 (i !is com.prism.music.data.model.MoodItem && i !is com.prism.music.data.model.PlaylistItem) || !com.prism.music.data.meta.Genres.isRegional(i.title)
             })
         }.filter { it.items.isNotEmpty() }
+        if (filtered.isNotEmpty()) filtered else ShelfPages.opened[id]?.let { listOf(it) } ?: emptyList()
     }
     val onSong: (SongItem) -> Unit = { c.player.playSingle(it.song) }
     var sort by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(ReleaseSort.NEWEST) }
@@ -1137,8 +1217,35 @@ fun BrowseScreen(id: String, params: String?, title: String, bottomPadding: Dp) 
         when (val s = load.state) {
             Load.Loading -> item { LoadingState() }
             is Load.Err -> item { ErrorState(s.message) { load.reload(false) } }
-            is Load.Ok -> s.value.forEachIndexed { place, shelf ->
+            is Load.Ok -> if (s.value.isEmpty()) {
+                item {
+                    com.prism.music.ui.components.EmptyState(
+                        PrismIcons.Play,
+                        title.ifBlank { tr(R.string.browse) },
+                        tr(R.string.nothing_here_yet),
+                    )
+                }
+            } else s.value.forEachIndexed { place, shelf ->
                 when {
+                    // An artist's Videos page (or any shelf of videos): clean vertical list, never a horizontal carousel.
+                    isArtistVideosPage || isVideoShelf(shelf) -> {
+                        val videoItems = shelf.items.filterIsInstance<SongItem>()
+                        val videoSongs = videoItems.map { it.song }
+                        if (videoItems.isNotEmpty()) {
+                            com.prism.music.custom.CustomSongStats.seedPlayCounts(videoItems)
+                        }
+                        if (s.value.size > 1 && shelf.title.isNotBlank()) {
+                            item(key = "bvh:$place:" + shelf.title) { SectionHeader(shelf.title, strapline = shelf.strapline) }
+                        }
+                        items(videoItems.size, key = { i -> "bv:$place:$i:" + videoItems[i].song.id }) { i ->
+                            val item = videoItems[i]
+                            VideoVerticalRow(
+                                item = item,
+                                showArtist = !isArtistVideosPage,
+                                onClick = { c.player.playTapped(videoSongs, i, QueueSource(QueueKind.OTHER, title.ifBlank { shelf.title })) },
+                            )
+                        }
+                    }
                     // An artist's "See all" albums or singles: big covers, two to a row, like YouTube Music's own grid.
                     shelf.grid && shelf.items.count { it is AlbumItem } * 2 > shelf.items.size ->
                         releaseGrid(
@@ -1173,11 +1280,144 @@ fun BrowseScreen(id: String, params: String?, title: String, bottomPadding: Dp) 
     }
 }
 
+@Composable
+private fun ArtistVideosVerticalPreview(
+    items: List<SongItem>,
+    dim: (BrowseItem) -> Boolean,
+    open: (BrowseItem) -> Unit,
+) {
+    val c = LocalContainer.current
+    val songs = remember(items) { items.map { it.song } }
+    Column(Modifier.fillMaxWidth()) {
+        items.forEachIndexed { idx, item ->
+            val dimmed = dim(item)
+            VideoVerticalRow(
+                item = item,
+                dimmed = dimmed,
+                showArtist = false,
+                onClick = {
+                    if (dimmed) open(item)
+                    else c.player.playTapped(songs, idx, QueueSource(QueueKind.OTHER, tr(R.string.music_videos)))
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun VideoVerticalRow(
+    item: SongItem,
+    dimmed: Boolean = false,
+    showArtist: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val c = LocalContainer.current
+    val ui = LocalUi.current
+    val song = item.song
+    var menuOpen by remember { mutableStateOf(false) }
+    val playCountText = com.prism.music.custom.CustomSongStats.rememberPlayCountText(song, knownPlays = item.plays)
+    val durationText = song.durationSec.takeIf { it > 0 }?.let { com.prism.music.data.model.formatDuration(it) }
+    val artistNames = remember(song.artists) { song.artists.joinToString(", ") { it.name } }
+    val metaLine = remember(artistNames, showArtist, playCountText, item.subtitle, song.isLive) {
+        if (song.isLive) {
+            tr(R.string.live_now)
+        } else {
+            val parts = buildList {
+                if (showArtist && artistNames.isNotBlank()) add(artistNames)
+                if (!playCountText.isNullOrBlank()) add(playCountText)
+            }
+            if (parts.isNotEmpty()) parts.joinToString(" · ")
+            else item.subtitle.takeIf { it.isNotBlank() && it != artistNames } ?: artistNames
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (dimmed) 0.42f else 1f)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = { menuOpen = true },
+            )
+            .padding(horizontal = 16.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(120.dp)
+                .aspectRatio(16f / 9f)
+                .clip(ui.shape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        ) {
+            Artwork(
+                c.covers.art(item),
+                Modifier.fillMaxSize(),
+                ui.shape(10.dp),
+                size = 544,
+                placeholderIcon = PrismIcons.Play,
+            )
+            if (durationText != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(5.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = durationText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = song.title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (metaLine.isNotBlank()) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = metaLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        IconButton(
+            onClick = { menuOpen = true },
+            modifier = Modifier.size(48.dp),
+        ) {
+            Icon(
+                PrismIcons.More,
+                contentDescription = tr(R.string.more),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+    if (menuOpen) {
+        SongActionsSheet(song) { menuOpen = false }
+    }
+}
+
 /** The shelves whose "See all" pages were opened this session, by page id: what [BrowseScreen] shows if the page fails. */
 object ShelfPages {
     val opened = java.util.concurrent.ConcurrentHashMap<String, Shelf>()
     /** 아티스트 페이지의 앨범·싱글 및 EP 전체보기 browseId 집합 (아티스트명 표기 생략용). */
     val artistDiscographyIds: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    /** 아티스트 페이지의 동영상 전체보기 browseId 집합 (세로 리스트 렌더링 전용). */
+    val artistVideoIds: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 }
 
 private enum class ReleaseSort(val label: String) { NEWEST(tr(R.string.newest)), OLDEST(tr(R.string.oldest)), TITLE("A–Z") }

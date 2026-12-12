@@ -173,19 +173,40 @@ class GlassTiltFilter(
     }
 
     companion object {
-        const val DEFAULT_SMOOTHING_ALPHA = 0.12f
-        const val DEFAULT_MAX_TILT_SIN = 0.47f // ~28 deg relative tilt -> full deflection
-        const val DEFAULT_TREMOR_DEADZONE = 0.015f
+        const val DEFAULT_SMOOTHING_ALPHA = 0.18f
+        const val DEFAULT_MAX_TILT_SIN = 0.30f // ~17.5 deg relative tilt -> full deflection
+        const val DEFAULT_TREMOR_DEADZONE = 0.018f
     }
 }
 
 /**
- * Pure optical & policy helpers for Prism's tilt-driven liquid glass specular reflection.
+ * Pure optical & policy helpers for Prism's tilt-driven liquid glass specular reflection
+ * and 3D holographic foil album cover.
  */
 object GlassTiltReflection {
     private const val STATIC_EPSILON = 0.001f
-    const val COVER_MAX_TILT_DEG = 3.5f
-    const val COVER_CAMERA_DISTANCE_MULTIPLIER = 16f
+
+    // 3D Holographic Foil Card constants for main player album cover
+    const val COVER_MAX_TILT_DEG = 12f
+    const val COVER_CAMERA_DISTANCE_MULTIPLIER = 9f
+    const val COVER_TILT_SENSITIVITY = 2.6f
+    const val COVER_FOIL_SWEEP_MIN = -0.40f
+    const val COVER_FOIL_SWEEP_MAX = 1.40f
+    const val COVER_FOIL_ALPHA_MIN = 0.28f
+    const val COVER_FOIL_ALPHA_MAX = 0.42f
+    const val COVER_SPOTLIGHT_MAX_ALPHA = 0.45f
+
+    data class GlassTiltSheen(
+        val sweepFrac: Float,
+        val sheenAlpha: Float,
+        val rimBoostAlpha: Float,
+    )
+
+    data class CoverSpotlightGlare(
+        val center: Offset,
+        val radius: Float,
+        val centerAlpha: Float,
+    )
 
     fun hasSupportedSensor(context: Context): Boolean {
         val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return false
@@ -217,41 +238,113 @@ object GlassTiltReflection {
         abs(tilt.x) < STATIC_EPSILON && abs(tilt.y) < STATIC_EPSILON
 
     /**
-     * Computes 2.5D stereoscopic cover rotation angles `(rotationX, rotationY)` in degrees,
-     * clamped strictly within `±[maxDegrees]` (`±3.5f` default). Returns `(0f, 0f)` at rest
-     * or when disabled/backgrounded.
+     * Computes 3D stereoscopic cover rotation angles `(rotationX, rotationY)` in degrees,
+     * amplified by [sensitivity] (`2.6x` default) and clamped strictly within `±[maxDegrees]`
+     * (`±12f` default). Returns `(0f, 0f)` at rest or when disabled/backgrounded.
      */
     fun computeCoverTiltAngles(
         tilt: Offset,
         weight: Float = 1f,
         maxDegrees: Float = COVER_MAX_TILT_DEG,
+        sensitivity: Float = COVER_TILT_SENSITIVITY,
     ): Pair<Float, Float> {
         val w = weight.coerceIn(0f, 1f)
         if (w <= STATIC_EPSILON || isStatic(tilt)) return 0f to 0f
-        val rotX = (-tilt.y * maxDegrees * w).coerceIn(-maxDegrees, maxDegrees)
-        val rotY = (tilt.x * maxDegrees * w).coerceIn(-maxDegrees, maxDegrees)
+        val bx = (tilt.x * sensitivity).coerceIn(-1f, 1f)
+        val by = (tilt.y * sensitivity).coerceIn(-1f, 1f)
+        val rotX = (-by * maxDegrees * w).coerceIn(-maxDegrees, maxDegrees)
+        val rotY = (bx * maxDegrees * w).coerceIn(-maxDegrees, maxDegrees)
         return rotX to rotY
     }
 
     /**
-     * Computes normalized diagonal sweep position (`0.08f..0.92f`) and restrained opacity
-     * (`0f..[maxAlpha]`) for the holographic CD-case glass sheen across the album cover.
+     * Computes end-to-end diagonal sweep position (`-0.40f..1.40f`, i.e. `-40% ~ 140%`) and
+     * ColorDodge foil opacity (`0.28f..0.42f` at active tilt, modulated by [intensityScale])
+     * for the 3D holographic rainbow foil layer on the album cover.
      */
     fun computeCoverHolographicSweep(
         tilt: Offset,
         visibility: Float = 1f,
-        maxAlpha: Float = 0.14f,
+        intensityScale: Float = 1f,
+        sensitivity: Float = COVER_TILT_SENSITIVITY,
     ): Pair<Float, Float> {
         val vis = visibility.coerceIn(0f, 1f)
         if (vis <= 0.01f || isStatic(tilt)) return 0.5f to 0f
-        val magnitude = hypot(tilt.x, tilt.y).coerceIn(0f, 1f)
+        val bx = (tilt.x * sensitivity).coerceIn(-1f, 1f)
+        val by = (tilt.y * sensitivity).coerceIn(-1f, 1f)
+        val magnitude = hypot(bx, by).coerceIn(0f, 1f)
         if (magnitude < 0.03f) return 0.5f to 0f
-        val diagonal = (tilt.x * 0.78f + tilt.y * 0.42f).coerceIn(-1f, 1f)
-        val centerFrac = (0.5f + diagonal * 0.42f).coerceIn(0.08f, 0.92f)
-        val t = ((magnitude - 0.03f) / 0.62f).coerceIn(0f, 1f)
-        val smooth = t * t * (3f - 2f * t)
-        val alpha = (smooth * maxAlpha * vis).coerceIn(0f, maxAlpha)
+        val diagonal = (bx * 0.84f + by * 0.54f).coerceIn(-1f, 1f)
+        val centerFrac = (0.5f + diagonal * 0.90f).coerceIn(COVER_FOIL_SWEEP_MIN, COVER_FOIL_SWEEP_MAX)
+        val ramp = ((magnitude - 0.03f) / 0.22f).coerceIn(0f, 1f)
+        val smooth = ramp * ramp * (3f - 2f * ramp)
+        val intensityNorm = ((intensityScale - 0.5f) / 0.9f).coerceIn(0f, 1f)
+        val peakAlpha = COVER_FOIL_ALPHA_MIN + (COVER_FOIL_ALPHA_MAX - COVER_FOIL_ALPHA_MIN) * intensityNorm
+        val alpha = (smooth * peakAlpha * vis).coerceIn(0f, COVER_FOIL_ALPHA_MAX)
         return centerFrac to alpha
+    }
+
+    /**
+     * Computes the moving white circular spotlight glare (`White 45% -> 0%`) that tracks the
+     * tilt vector across the album cover like an overhead light source reflecting on foil.
+     */
+    fun computeCoverSpotlightGlare(
+        width: Float,
+        height: Float,
+        tilt: Offset,
+        visibility: Float = 1f,
+        intensityScale: Float = 1f,
+        sensitivity: Float = COVER_TILT_SENSITIVITY,
+    ): CoverSpotlightGlare {
+        val vis = visibility.coerceIn(0f, 1f)
+        val radius = (kotlin.math.min(width, height) * 0.78f).coerceAtLeast(1f)
+        if (width <= 0f || height <= 0f || vis <= 0.01f || isStatic(tilt)) {
+            return CoverSpotlightGlare(Offset(width * 0.5f, height * 0.5f), radius, 0f)
+        }
+        val bx = (tilt.x * sensitivity).coerceIn(-1f, 1f)
+        val by = (tilt.y * sensitivity).coerceIn(-1f, 1f)
+        val magnitude = hypot(bx, by).coerceIn(0f, 1f)
+        if (magnitude < 0.03f) {
+            return CoverSpotlightGlare(Offset(width * 0.5f, height * 0.5f), radius, 0f)
+        }
+        val gx = (0.5f + bx * 0.68f).coerceIn(-0.20f, 1.20f)
+        val gy = (0.5f + by * 0.68f).coerceIn(-0.20f, 1.20f)
+        val ramp = ((magnitude - 0.03f) / 0.26f).coerceIn(0f, 1f)
+        val smooth = ramp * ramp * (3f - 2f * ramp)
+        val intensityFactor = intensityScale.coerceIn(0.65f, 1.25f)
+        val centerAlpha = (COVER_SPOTLIGHT_MAX_ALPHA * smooth * intensityFactor * vis)
+            .coerceIn(0f, COVER_SPOTLIGHT_MAX_ALPHA)
+        return CoverSpotlightGlare(
+            center = Offset(width * gx, height * gy),
+            radius = radius,
+            centerAlpha = centerAlpha,
+        )
+    }
+
+    /**
+     * Computes tilt-reactive diagonal specular sheen and facing-edge rim boost for all
+     * Liquid Glass cards, pills, navigation bars, and sheets. Returns zero alpha at rest.
+     */
+    fun computeGlassTiltSheen(
+        tilt: Offset,
+        intensityScale: Float = 1f,
+        dark: Boolean = true,
+    ): GlassTiltSheen {
+        if (isStatic(tilt)) return GlassTiltSheen(0.5f, 0f, 0f)
+        val magnitude = hypot(tilt.x, tilt.y).coerceIn(0f, 1f)
+        if (magnitude < 0.025f) return GlassTiltSheen(0.5f, 0f, 0f)
+        val diagonal = (tilt.x * 0.82f + tilt.y * 0.48f).coerceIn(-1f, 1f)
+        val sweepFrac = (0.5f + diagonal * 0.75f).coerceIn(-0.25f, 1.25f)
+        val ramp = ((magnitude - 0.025f) / 0.38f).coerceIn(0f, 1f)
+        val smooth = ramp * ramp * (3f - 2f * ramp)
+        val s = intensityScale.coerceIn(0.6f, 1.35f)
+        val maxSheen = if (dark) 0.22f else 0.34f
+        val maxRimBoost = if (dark) 0.32f else 0.42f
+        return GlassTiltSheen(
+            sweepFrac = sweepFrac,
+            sheenAlpha = (smooth * maxSheen * s).coerceIn(0f, maxSheen * 1.15f),
+            rimBoostAlpha = (smooth * maxRimBoost * s).coerceIn(0f, maxRimBoost * 1.15f),
+        )
     }
 
     /**
@@ -271,12 +364,12 @@ object GlassTiltReflection {
         val cy = height * 0.5f
         val halfDiag = hypot(width, height) * 0.5f
         val baseAngle = atan2(height, width)
-        val deltaAngle = (tilt.x * 0.72f - tilt.y * 0.24f).coerceIn(-0.92f, 0.92f)
+        val deltaAngle = (tilt.x * 1.22f - tilt.y * 0.46f).coerceIn(-1.45f, 1.45f)
         val angle = baseAngle + deltaAngle
         val dx = cos(angle) * halfDiag
         val dy = sin(angle) * halfDiag
-        val shiftX = tilt.x * width * 0.14f
-        val shiftY = tilt.y * height * 0.14f
+        val shiftX = tilt.x * width * 0.26f
+        val shiftY = tilt.y * height * 0.22f
         return Offset(cx - dx + shiftX, cy - dy + shiftY) to Offset(cx + dx + shiftX, cy + dy + shiftY)
     }
 
@@ -293,8 +386,8 @@ object GlassTiltReflection {
         if (isStatic(tilt)) {
             return Offset(width * baseXFrac, height * baseYFrac)
         }
-        val xFrac = (baseXFrac + tilt.x * 0.34f).coerceIn(0.05f, 0.95f)
-        val yFrac = (baseYFrac + tilt.y * 0.16f).coerceIn(0.03f, 0.38f)
+        val xFrac = (baseXFrac + tilt.x * 0.58f).coerceIn(0.04f, 0.96f)
+        val yFrac = (baseYFrac + tilt.y * 0.34f).coerceIn(0.03f, 0.74f)
         return Offset(width * xFrac, height * yFrac)
     }
 }

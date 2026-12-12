@@ -244,17 +244,38 @@ object CustomLiquidGlass {
                 drawContent()
                 if (w > 2f && h > 2f) {
                     val tilt = tiltState.currentTilt()
-                    val brush = if (GlassTiltReflection.isStatic(tilt)) {
-                        staticBrush
+                    if (GlassTiltReflection.isStatic(tilt)) {
+                        drawOutline(
+                            outline = outline,
+                            brush = staticBrush,
+                            style = Stroke(width = strokePx),
+                        )
                     } else {
                         val (start, end) = GlassTiltReflection.computeSpecularGradientEndpoints(w, h, tilt)
-                        Brush.linearGradient(colorStops = stops, start = start, end = end)
+                        val brush = Brush.linearGradient(colorStops = stops, start = start, end = end)
+                        drawOutline(
+                            outline = outline,
+                            brush = brush,
+                            style = Stroke(width = strokePx),
+                        )
+                        val sheen = GlassTiltReflection.computeGlassTiltSheen(tilt = tilt, dark = dark)
+                        if (sheen.rimBoostAlpha > 0.01f) {
+                            val glintBrush = Brush.linearGradient(
+                                0.00f to Color.White.copy(alpha = sheen.rimBoostAlpha),
+                                0.34f to Color.White.copy(alpha = sheen.rimBoostAlpha * 0.25f),
+                                0.72f to Color.Transparent,
+                                1.00f to Color.White.copy(alpha = sheen.rimBoostAlpha * 0.42f),
+                                start = start,
+                                end = end,
+                            )
+                            drawOutline(
+                                outline = outline,
+                                brush = glintBrush,
+                                style = Stroke(width = strokePx * 1.15f),
+                                blendMode = BlendMode.Screen,
+                            )
+                        }
                     }
-                    drawOutline(
-                        outline = outline,
-                        brush = brush,
-                        style = Stroke(width = strokePx),
-                    )
                 }
             }
         }
@@ -894,9 +915,20 @@ object CustomLiquidGlass {
             val innerRefractionWidth = (strokePx * 2.2f)
             val pressedGlowAlpha = if (pressed) (if (crystal) 0.09f else 0.06f) else 0f
 
+            val sheenTint = when {
+                harmonizedAccent.isSpecified -> lerp(Color.White, harmonizedAccent, 0.32f)
+                crystal -> CrystalIce
+                else -> Color.White
+            }
+
             onDrawWithContent {
                 val tilt = tiltState.currentTilt()
                 val staticTilt = GlassTiltReflection.isStatic(tilt)
+                val tiltSheen = if (staticTilt) null else GlassTiltReflection.computeGlassTiltSheen(
+                    tilt = tilt,
+                    intensityScale = s,
+                    dark = dark,
+                )
                 if (w > 2f && h > 2f) {
                     clipPath(clipPath) {
                         drawRect(meniscusBrush, size = Size(w, h * 0.50f))
@@ -914,14 +946,29 @@ object CustomLiquidGlass {
                                     blendMode = BlendMode.Screen,
                                 )
                             }
+                            if (tiltSheen != null && tiltSheen.sheenAlpha > 0.008f) {
+                                val cx = w * tiltSheen.sweepFrac
+                                val bandHalf = max(w * 0.32f, min(w, h) * 0.45f)
+                                val sa = tiltSheen.sheenAlpha
+                                val sweepBrush = Brush.linearGradient(
+                                    0.00f to Color.Transparent,
+                                    0.28f to sheenTint.copy(alpha = sa * 0.42f),
+                                    0.50f to Color.White.copy(alpha = sa),
+                                    0.72f to sheenTint.copy(alpha = sa * 0.36f),
+                                    1.00f to Color.Transparent,
+                                    start = Offset(cx - bandHalf, -h * 0.08f),
+                                    end = Offset(cx + bandHalf, h * 1.08f),
+                                )
+                                drawRect(brush = sweepBrush, blendMode = BlendMode.Screen)
+                            }
                         }
                         drawRect(causticBounceBrush)
                         if (facetBrush != null) {
                             if (staticTilt) {
                                 drawRect(facetBrush, blendMode = BlendMode.Screen)
                             } else {
-                                val fdx = tilt.x * w * 0.22f
-                                val fdy = tilt.y * h * 0.10f
+                                val fdx = tilt.x * w * 0.32f
+                                val fdy = tilt.y * h * 0.16f
                                 translate(left = fdx, top = fdy) {
                                     drawRect(
                                         brush = facetBrush,
@@ -948,17 +995,38 @@ object CustomLiquidGlass {
                             )
                         }
                     }
-                    val activeRimBrush = if (staticTilt) {
-                        staticRimBrush
+                    if (staticTilt) {
+                        drawOutline(
+                            outline = outline,
+                            brush = staticRimBrush,
+                            style = Stroke(width = strokePx),
+                        )
                     } else {
                         val (start, end) = GlassTiltReflection.computeSpecularGradientEndpoints(w, h, tilt)
-                        Brush.linearGradient(colorStops = rimStops, start = start, end = end)
+                        val activeRimBrush = Brush.linearGradient(colorStops = rimStops, start = start, end = end)
+                        drawOutline(
+                            outline = outline,
+                            brush = activeRimBrush,
+                            style = Stroke(width = strokePx),
+                        )
+                        if (tiltSheen != null && tiltSheen.rimBoostAlpha > 0.01f) {
+                            val boost = tiltSheen.rimBoostAlpha
+                            val edgeGlint = Brush.linearGradient(
+                                0.00f to Color.White.copy(alpha = boost),
+                                0.30f to sheenTint.copy(alpha = boost * 0.32f),
+                                0.72f to Color.Transparent,
+                                1.00f to sheenTint.copy(alpha = boost * 0.45f),
+                                start = start,
+                                end = end,
+                            )
+                            drawOutline(
+                                outline = outline,
+                                brush = edgeGlint,
+                                style = Stroke(width = strokePx * 1.15f),
+                                blendMode = BlendMode.Screen,
+                            )
+                        }
                     }
-                    drawOutline(
-                        outline = outline,
-                        brush = activeRimBrush,
-                        style = Stroke(width = strokePx),
-                    )
                 }
             }
         }
@@ -1005,17 +1073,38 @@ object CustomLiquidGlass {
                 drawContent()
                 if (w > 2f && h > 2f) {
                     val tilt = tiltState.currentTilt()
-                    val brush = if (GlassTiltReflection.isStatic(tilt)) {
-                        staticBrush
+                    if (GlassTiltReflection.isStatic(tilt)) {
+                        drawOutline(
+                            outline = outline,
+                            brush = staticBrush,
+                            style = Stroke(width = strokePx),
+                        )
                     } else {
                         val (start, end) = GlassTiltReflection.computeSpecularGradientEndpoints(w, h, tilt)
-                        Brush.linearGradient(colorStops = stops, start = start, end = end)
+                        val brush = Brush.linearGradient(colorStops = stops, start = start, end = end)
+                        drawOutline(
+                            outline = outline,
+                            brush = brush,
+                            style = Stroke(width = strokePx),
+                        )
+                        val sheen = GlassTiltReflection.computeGlassTiltSheen(tilt = tilt, intensityScale = scale, dark = dark)
+                        if (sheen.rimBoostAlpha > 0.01f) {
+                            val edgeGlint = Brush.linearGradient(
+                                0.00f to Color.White.copy(alpha = sheen.rimBoostAlpha),
+                                0.34f to Color.White.copy(alpha = sheen.rimBoostAlpha * 0.25f),
+                                0.72f to Color.Transparent,
+                                1.00f to Color.White.copy(alpha = sheen.rimBoostAlpha * 0.42f),
+                                start = start,
+                                end = end,
+                            )
+                            drawOutline(
+                                outline = outline,
+                                brush = edgeGlint,
+                                style = Stroke(width = strokePx * 1.15f),
+                                blendMode = BlendMode.Screen,
+                            )
+                        }
                     }
-                    drawOutline(
-                        outline = outline,
-                        brush = brush,
-                        style = Stroke(width = strokePx),
-                    )
                 }
             }
         }
@@ -1049,10 +1138,10 @@ object CustomLiquidGlass {
     }
 
     /**
-     * 메인 플레이어 앨범 커버 전용 2.5D 홀로그래픽 틸트 모디파이어:
+     * 메인 플레이어 앨범 커버 전용 3D 홀로그래픽 포일 카드 틸트 모디파이어:
      * - '기울기 빛 반사'의 [LocalGlassTiltState] 상대 기울기 홀더를 추가 센서 등록 없이 재사용
      * - 오직 `graphicsLayer` 드로우 단계에서만 기울기 값을 읽어 상위 리컴포지션 0회 유지
-     * - `rotationX`/`rotationY` 최대 `±3.5f`도, `cameraDistance >= 14f * density` (16f) 적용
+     * - `rotationX`/`rotationY` 최대 `±12f`도 (민감도 2.6배), `cameraDistance = 9f * density`로 선명한 3D 원근감 구현
      * - 토글 OFF, 성능 모드 ON, 모션 줄이기 ON, 백그라운드 전환 시 즉시 0도 복귀
      */
     @Composable
@@ -1076,10 +1165,12 @@ object CustomLiquidGlass {
     }
 
     /**
-     * 플레이어 메인 앨범 표지 전용 유리 케이스 오버레이 (리퀴드 v2 + 크리스탈 톤 + 2.5D 홀로그래픽 광택):
-     * 1) 표지 외곽 스페큘러 베벨 림 (크리스탈 톤 시 프리즘 색분산 베벨)
+     * 플레이어 메인 앨범 표지 전용 3D 홀로그래픽 포일 카드 + 유리 케이스 오버레이:
+     * 1) 표지 외곽 스페큘러 베벨 림 (기울기 빛 반사 시 Draw 단계에서만 회전 + 엣지 글린트)
      * 2) 좌상단 모서리 유리 글린트 + 크리스탈 톤 우하단 대각 크로스 광택
-     * 3) 곡 전환 좌우 스와이프 반사광 또는 기울기에 맞춰 대각선으로 스쳐 지나가는 반투명 홀로그래픽/유리 광택(Specular Sweep)
+     * 3) 기울기 연동 2중 홀로그래픽 포일 오버레이 (`-40% ~ 140%` 풀 스윕):
+     *    - 레이어 1 (무지개 포일): 청록·테마색·마젠타·골드 대각선 프리즘 그라데이션 + `BlendMode.ColorDodge` (0.28f~0.42f, 강도 연동)
+     *    - 레이어 2 (스포트라이트 글레어): 기울기를 따라 이동하는 원형 흰 조명 (`White 45% -> 0%`, `BlendMode.Screen`)
      */
     @Composable
     fun Modifier.coverGlassOverlay(
@@ -1094,11 +1185,15 @@ object CustomLiquidGlass {
         if (!isEnabled() || (!coverSheenOn && !tiltReflectionOn)) return this
         val s = LocalAppSettings.current
         if (s.performanceMode || s.performancePauses(PerformancePart.GLASS)) return this
-        val scale = intensityScale().coerceIn(0.5f, 1.35f)
+        val scale = intensityScale().coerceIn(0.5f, 1.4f)
         val crystal = isCrystalTone()
         val reduceMotion = s.reduceMotion
         val scheme = MaterialTheme.colorScheme
         val tiltState = LocalGlassTiltState.current
+        val foilThemeColor = remember(accentTint, scheme.primary) {
+            val base = if (accentTint.isSpecified) accentTint else scheme.primary
+            harmonizeAccentForGlass(base, isDark = true)
+        }
         val rimStops = remember(crystal, accentTint, scale, scheme.primary, scheme.secondary, scheme.tertiary) {
             specularRimStops(
                 dark = true,
@@ -1112,6 +1207,9 @@ object CustomLiquidGlass {
             )
         }
         val rimStrokeDp = if (crystal) 1.15.dp else 1.dp
+        val foilCyan = Color(0xFF28F3FF)
+        val foilMagenta = Color(0xFFFF4FD8)
+        val foilGold = Color(0xFFFFD85A)
         return this.drawWithCache {
             val w = size.width
             val h = size.height
@@ -1196,7 +1294,7 @@ object CustomLiquidGlass {
                         drawRect(brush = topMeniscusBrush, alpha = topAlpha, blendMode = BlendMode.Screen)
                     }
 
-                    // 3. 스와이프 반사 리본 또는 기울기 연동 대각선 홀로그래픽/유리 광택(Specular Sweep)
+                    // 3. 스와이프 반사 리본 또는 3D 홀로그래픽 포일 + 스포트라이트 글레어 (Draw 단계 전용)
                     if (!reduceMotion) {
                         val swipeFrac = swipeFractionProvider().coerceIn(-1f, 1f)
                         val swipeMag = abs(swipeFrac)
@@ -1228,47 +1326,90 @@ object CustomLiquidGlass {
                             }
                             drawRect(brush = ribbonBrush, blendMode = BlendMode.Screen)
                         } else if (!staticTilt && tiltReflectionOn) {
-                            val (centerFrac, baseSweepAlpha) = GlassTiltReflection.computeCoverHolographicSweep(
+                            // 레이어 1: 무지개 포일 (-40% ~ 140% 풀 스윕, BlendMode.ColorDodge, 0.28f~0.42f 강도 연동)
+                            val (centerFrac, foilAlpha) = GlassTiltReflection.computeCoverHolographicSweep(
                                 tilt = tilt,
                                 visibility = vis,
-                                maxAlpha = if (crystal) 0.155f else 0.130f,
+                                intensityScale = scale,
                             )
-                            val sweepAlpha = (baseSweepAlpha * scale.coerceIn(0.75f, 1.25f)).coerceIn(0f, 0.17f)
-                            if (sweepAlpha > 0.004f) {
+                            if (foilAlpha > 0.004f) {
                                 val cx = w * centerFrac
-                                val bandHalfX = w * 0.28f
-                                val holoStrength = if (crystal) 0.58f else 0.40f
-                                val sweepBrush = Brush.linearGradient(
+                                val bandHalfX = w * 0.46f
+                                val foilBrush = Brush.linearGradient(
                                     0.00f to Color.Transparent,
-                                    0.26f to CrystalCyan.copy(alpha = sweepAlpha * holoStrength),
-                                    0.46f to CrystalIce.copy(alpha = sweepAlpha * 0.78f),
-                                    0.52f to Color.White.copy(alpha = sweepAlpha),
-                                    0.60f to CrystalViolet.copy(alpha = sweepAlpha * (holoStrength * 0.88f)),
-                                    0.78f to Color.White.copy(alpha = sweepAlpha * 0.22f),
+                                    0.18f to foilCyan.copy(alpha = foilAlpha * 0.88f),
+                                    0.38f to foilThemeColor.copy(alpha = foilAlpha),
+                                    0.56f to Color.White.copy(alpha = foilAlpha * 0.92f),
+                                    0.70f to foilMagenta.copy(alpha = foilAlpha * 0.95f),
+                                    0.86f to foilGold.copy(alpha = foilAlpha * 0.84f),
                                     1.00f to Color.Transparent,
-                                    start = Offset(cx - bandHalfX, -h * 0.06f),
-                                    end = Offset(cx + bandHalfX, h * 1.06f),
+                                    start = Offset(cx - bandHalfX, -h * 0.14f),
+                                    end = Offset(cx + bandHalfX, h * 1.14f),
                                 )
-                                drawRect(brush = sweepBrush, blendMode = BlendMode.Screen)
+                                drawRect(brush = foilBrush, blendMode = BlendMode.ColorDodge)
+                            }
+
+                            // 레이어 2: 기울기를 따라 움직이는 원형 흰 스포트라이트 글레어 (중심 White 45% -> 외곽 0%)
+                            val spot = GlassTiltReflection.computeCoverSpotlightGlare(
+                                width = w,
+                                height = h,
+                                tilt = tilt,
+                                visibility = vis,
+                                intensityScale = scale,
+                            )
+                            if (spot.centerAlpha > 0.004f) {
+                                val spotBrush = Brush.radialGradient(
+                                    0.00f to Color.White.copy(alpha = spot.centerAlpha),
+                                    0.36f to Color.White.copy(alpha = spot.centerAlpha * 0.36f),
+                                    0.72f to Color.White.copy(alpha = spot.centerAlpha * 0.08f),
+                                    1.00f to Color.Transparent,
+                                    center = spot.center,
+                                    radius = spot.radius,
+                                )
+                                drawRect(brush = spotBrush, blendMode = BlendMode.Screen)
                             }
                         }
                     }
                 }
 
-                // 4. 표지 외곽 스페큘러 베벨 림 (기울기 빛 반사 시 Draw 단계에서만 회전)
-                if (coverSheenOn) {
-                    val activeRimBrush = if (staticTilt) {
-                        staticRimBrush
+                // 4. 표지 외곽 스페큘러 베벨 림 (기울기 빛 반사 시 Draw 단계에서만 회전 + 엣지 광택)
+                if (coverSheenOn || tiltReflectionOn) {
+                    if (staticTilt) {
+                        if (coverSheenOn) {
+                            drawOutline(
+                                outline = outline,
+                                brush = staticRimBrush,
+                                alpha = vis,
+                                style = Stroke(width = strokePx),
+                            )
+                        }
                     } else {
                         val (start, end) = GlassTiltReflection.computeSpecularGradientEndpoints(w, h, tilt)
-                        Brush.linearGradient(colorStops = rimStops, start = start, end = end)
+                        val activeRimBrush = Brush.linearGradient(colorStops = rimStops, start = start, end = end)
+                        drawOutline(
+                            outline = outline,
+                            brush = activeRimBrush,
+                            alpha = vis,
+                            style = Stroke(width = strokePx),
+                        )
+                        val sheen = GlassTiltReflection.computeGlassTiltSheen(tilt = tilt, intensityScale = scale, dark = true)
+                        if (sheen.rimBoostAlpha > 0.01f) {
+                            val rimGlint = Brush.linearGradient(
+                                0.00f to Color.White.copy(alpha = sheen.rimBoostAlpha * vis),
+                                0.35f to foilCyan.copy(alpha = sheen.rimBoostAlpha * 0.40f * vis),
+                                0.72f to Color.Transparent,
+                                1.00f to foilGold.copy(alpha = sheen.rimBoostAlpha * 0.42f * vis),
+                                start = start,
+                                end = end,
+                            )
+                            drawOutline(
+                                outline = outline,
+                                brush = rimGlint,
+                                style = Stroke(width = strokePx * 1.2f),
+                                blendMode = BlendMode.Screen,
+                            )
+                        }
                     }
-                    drawOutline(
-                        outline = outline,
-                        brush = activeRimBrush,
-                        alpha = vis,
-                        style = Stroke(width = strokePx),
-                    )
                 }
             }
         }
