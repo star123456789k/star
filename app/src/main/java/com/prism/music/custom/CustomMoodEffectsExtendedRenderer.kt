@@ -303,20 +303,33 @@ internal fun DrawScope.drawExtendedMoodAmbientTheme(
                 val ba = (0.11f * pulse * capped).coerceIn(0f, 0.20f)
                 drawNativeSoftOrb(nc, bx, by, (24f + (b % 3) * 14f) * d, col, ba, fillP)
             }
-            // 네온빛이 반사되는 빗줄기
+            // 네온빛이 반사되는 빗줄기 (PRISM SYNTH에서는 부드러운 원형 프리즘 더스트 + 짧은 광입자로 정제)
+            val cityPrismTone = cache.isPrismSynth
             for (i in 0 until min(44, pCount)) {
                 val p = particles[i]
                 val x1 = p.x * w
                 val y1 = p.y * h
-                val streak = (18f + 28f * p.depth) * d
-                val dx = -streak * 0.14f
-                val a = ((0.18f + 0.28f * p.depth) * capped).coerceIn(0f, 0.50f)
                 val col = when (i % 5) {
                     0 -> 0x22D3EE
                     1 -> 0xF472B6
                     else -> 0xE0F2FE
                 }
-                drawNativeTaperedStreak(nc, x1, y1, x1 + dx, y1 + streak, col, a, (0.9f + 0.7f * p.depth) * d, strokeP)
+                if (cityPrismTone) {
+                    val readSafe = centralReadabilityAttenuation(p.x, p.y)
+                    val a = ((0.18f + 0.28f * p.depth) * capped * 0.50f * readSafe).coerceIn(0f, 0.22f)
+                    if (i % 3 != 0) {
+                        drawNativeSoftOrb(nc, x1, y1, (3.0f + p.size * 2.5f) * d, col, a * 0.92f, fillP)
+                    } else {
+                        val shortStreak = (7f + 10f * p.depth) * d
+                        val dx = -shortStreak * 0.14f
+                        drawNativeTaperedStreak(nc, x1, y1, x1 + dx, y1 + shortStreak, col, a * 0.72f, (0.65f + 0.40f * p.depth) * d, strokeP)
+                    }
+                } else {
+                    val streak = (18f + 28f * p.depth) * d
+                    val dx = -streak * 0.14f
+                    val a = ((0.18f + 0.28f * p.depth) * capped).coerceIn(0f, 0.50f)
+                    drawNativeTaperedStreak(nc, x1, y1, x1 + dx, y1 + streak, col, a, (0.9f + 0.7f * p.depth) * d, strokeP)
+                }
             }
             // 하단 웅덩이 네온 리플
             strokeP.strokeWidth = 1.2f * d
@@ -535,13 +548,20 @@ internal fun DrawScope.drawExtendedMoodAmbientTheme(
                 }
             }
             // 소나기 예고 빗방울
+            val thunderPrismTone = cache.isPrismSynth
             for (i in 0 until min(28, pCount)) {
                 val p = particles[i]
                 val x1 = p.x * w
                 val y1 = p.y * h
-                val streak = (12f + 18f * p.depth) * d
-                val a = ((0.14f + 0.22f * p.depth) * capped).coerceIn(0f, 0.38f)
-                drawNativeTaperedStreak(nc, x1, y1, x1 - streak * 0.12f, y1 + streak, 0xCBD5E1, a, (0.85f + 0.5f * p.depth) * d, strokeP)
+                if (thunderPrismTone) {
+                    val readSafe = centralReadabilityAttenuation(p.x, p.y)
+                    val a = ((0.14f + 0.22f * p.depth) * capped * 0.52f * readSafe).coerceIn(0f, 0.18f)
+                    drawNativeSoftOrb(nc, x1, y1, (2.4f + 2.0f * p.depth) * d, 0xCBD5E1, a, fillP)
+                } else {
+                    val streak = (12f + 18f * p.depth) * d
+                    val a = ((0.14f + 0.22f * p.depth) * capped).coerceIn(0f, 0.38f)
+                    drawNativeTaperedStreak(nc, x1, y1, x1 - streak * 0.12f, y1 + streak, 0xCBD5E1, a, (0.85f + 0.5f * p.depth) * d, strokeP)
+                }
             }
         }
 
@@ -750,6 +770,7 @@ internal fun drawExtendedMoodBassWarpParticle(
     fillP: AndroidPaint,
     strokeP: AndroidPaint,
     path: AndroidPath,
+    isPrismSynth: Boolean = false,
 ) {
     when (theme) {
         MoodEffectTheme.METEOR_SHOWER, MoodEffectTheme.COSMIC_DUST -> {
@@ -786,9 +807,13 @@ internal fun drawExtendedMoodBassWarpParticle(
             drawNativeFillShape(nc, MoodExtendedShapeCache.paperPlanePath, nx, ny, sc, sc, wp.angle * 57.3f, argb(0xF8FAFC, alpha), fillP)
         }
         MoodEffectTheme.CITY_RAIN -> {
-            drawNativeTaperedStreak(nc, px, py, nx, ny, rgb, alpha * 0.85f, headSize * 0.58f, strokeP)
-            fillP.color = argb(0xFFFFFF, alpha)
-            nc.drawCircle(nx, ny, headSize * 0.52f, fillP)
+            if (isPrismSynth) {
+                drawNativeSoftOrb(nc, nx, ny, headSize * 1.5f, lerpRgb(rgb, 0xFFFFFF, 0.32f), alpha * 0.50f, fillP)
+            } else {
+                drawNativeTaperedStreak(nc, px, py, nx, ny, rgb, alpha * 0.85f, headSize * 0.58f, strokeP)
+                fillP.color = argb(0xFFFFFF, alpha)
+                nc.drawCircle(nx, ny, headSize * 0.52f, fillP)
+            }
         }
         MoodEffectTheme.THUNDER_CLOUD -> {
             val mx = (px + nx) * 0.5f + sin(t * 16f + wp.angle * 3f) * 4f * d

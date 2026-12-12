@@ -30,6 +30,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.zIndex
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -953,7 +954,12 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         val playerHaze = remember { HazeState() }
         val playerGlassOn = com.prism.music.custom.CustomLiquidGlass.shouldSampleBackdrop()
         val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
-        Box(Modifier.fillMaxSize().then(if (playerGlassOn) Modifier.hazeSource(playerHaze) else Modifier)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .zIndex(0f)
+                .then(if (playerGlassOn) Modifier.hazeSource(playerHaze) else Modifier),
+        ) {
         if (prismTokens.isPrismSynth && !inkLight) {
             com.prism.music.custom.FluidAuroraBackground(
                 primary = reactiveAlbumColors.c0,
@@ -1281,7 +1287,15 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
             reactiveAlbumTint = reactiveAlbumColors.c0,
             vocalEnergy = vocalEnergyReader,
         ) else
-        Column(Modifier.fillMaxSize().windowInsetsPadding(statusBarRoom()).navigationBarsPadding().then(skipGesture), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .zIndex(1f)
+                .windowInsetsPadding(statusBarRoom())
+                .navigationBarsPadding()
+                .then(skipGesture),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             // ------------------------------------------------ Handle + caption
             val handleCoverAlpha by animateFloatAsState(if (covered || showLyricsSize) 0f else 1f, tween(160), label = "handleCover")
             Box(Modifier.fillMaxWidth().height(DISMISS_STRIP).then(dismissGesture).graphicsLayer { alpha = ctl() * handleCoverAlpha }.inked()) {
@@ -1921,19 +1935,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                             )
                             val hasStripNext = settings.lyrics.onPlayer && com.prism.music.data.prefs.DeckPart.STRIP in settings.player.deck
                             val pillGap = if (hasStripNext) stripTopGapDp.coerceAtLeast(6.dp) else if (tightDeck) 8.dp else 12.dp
-                            if (prismTokens.isPrismSynth) {
-                                Box(
-                                    Modifier.fillMaxWidth().height(pillGap),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    com.prism.music.custom.OpticalFiberDivider(
-                                        accentColor = reactiveAccent,
-                                        horizontalPadding = 16.dp,
-                                    )
-                                }
-                            } else {
-                                Spacer(Modifier.height(pillGap))
-                            }
+                            Spacer(Modifier.height(pillGap))
                         }
                         // Minimal: play, and gestures for the rest (the lyrics and queue still have the whole deck).
                         if (layout == com.prism.music.data.prefs.PlayerLayout.MINIMAL && !lyricsOpen && !queueOpen && !statsOpen) {

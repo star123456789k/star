@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import com.prism.music.ui.components.AmbientFrost
@@ -377,7 +378,7 @@ fun ScreenBackdrop(screen: BackdropScreen, content: @Composable BoxScope.() -> U
         else if (frosted) draw(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen })
         else draw(Modifier.fillMaxSize())
         com.prism.music.custom.GlobalAppMoodBackdrop(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().zIndex(0f),
             darkSurface = when {
                 prismSynthScreen -> true
                 solid != null -> solidIsDark(solid)
@@ -385,7 +386,7 @@ fun ScreenBackdrop(screen: BackdropScreen, content: @Composable BoxScope.() -> U
             },
         )
         // The background reaches under the navigation rail (wide windows); the page itself starts beside it.
-        Box(Modifier.fillMaxSize().padding(start = LocalChromeStart.current)) {
+        Box(Modifier.fillMaxSize().zIndex(1f).padding(start = LocalChromeStart.current)) {
             // Over any background (the ambient frost or a picked one), the page's panels and buttons are glass.
             CompositionLocalProvider(LocalFrosted provides (frosted || style != Backdrop.DEFAULT || prismSynthScreen), LocalPageBackdrop provides page, LocalChromeStart provides 0.dp) {
                 // On a solid color (or PRISM SYNTH obsidian in light mode) the page's text, icons and glass stay legible.
@@ -504,7 +505,7 @@ fun DetailScreenBackdrop(
     }
     draw(Modifier.fillMaxSize())
     com.prism.music.custom.GlobalAppMoodBackdrop(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().zIndex(0f),
         darkSurface = when {
             prismSynthDetail -> true
             solid != null -> solidIsDark(solid)
@@ -513,9 +514,9 @@ fun DetailScreenBackdrop(
     )
     CompositionLocalProvider(LocalFrosted provides (settings.frostedPages || style != Backdrop.DEFAULT || prismSynthDetail)) {
         when {
-            solid != null -> SolidInk(solid, bars = true) { Box(Modifier.fillMaxSize()) { content(draw) } }
-            prismSynthDetail && !dark -> SolidInk(prismTokens.obsidianBaseColor, bars = true) { Box(Modifier.fillMaxSize()) { content(draw) } }
-            else -> Box(Modifier.fillMaxSize()) { content(draw) }
+            solid != null -> SolidInk(solid, bars = true) { Box(Modifier.fillMaxSize().zIndex(1f)) { content(draw) } }
+            prismSynthDetail && !dark -> SolidInk(prismTokens.obsidianBaseColor, bars = true) { Box(Modifier.fillMaxSize().zIndex(1f)) { content(draw) } }
+            else -> Box(Modifier.fillMaxSize().zIndex(1f)) { content(draw) }
         }
     }
 }

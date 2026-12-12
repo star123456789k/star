@@ -995,19 +995,25 @@ object CustomLiquidGlass {
                                 )
                             }
                             if (tiltSheen != null && tiltSheen.sheenAlpha > 0.008f) {
-                                val cx = w * tiltSheen.sweepFrac
-                                val bandHalf = max(w * 0.32f, min(w, h) * 0.45f)
-                                val sa = tiltSheen.sheenAlpha
-                                val sweepBrush = Brush.linearGradient(
-                                    0.00f to Color.Transparent,
-                                    0.28f to sheenTint.copy(alpha = sa * 0.42f),
-                                    0.50f to Color.White.copy(alpha = sa),
-                                    0.72f to sheenTint.copy(alpha = sa * 0.36f),
-                                    1.00f to Color.Transparent,
-                                    start = Offset(cx - bandHalf, -h * 0.08f),
-                                    end = Offset(cx + bandHalf, h * 1.08f),
-                                )
-                                drawRect(brush = sweepBrush, blendMode = BlendMode.Screen)
+                                val sf = tiltSheen.sweepFrac
+                                val edgeL = ((sf + 0.22f) / 0.36f).coerceIn(0f, 1f)
+                                val edgeR = ((1.22f - sf) / 0.36f).coerceIn(0f, 1f)
+                                val edgeAtten = (edgeL * edgeL * (3f - 2f * edgeL)) * (edgeR * edgeR * (3f - 2f * edgeR))
+                                val sa = (tiltSheen.sheenAlpha * (0.35f + 0.65f * edgeAtten)).coerceIn(0f, 0.26f)
+                                if (sa > 0.006f) {
+                                    val cx = w * sf
+                                    val bandHalf = max(w * 0.32f, min(w, h) * 0.45f)
+                                    val sweepBrush = Brush.linearGradient(
+                                        0.00f to Color.Transparent,
+                                        0.28f to sheenTint.copy(alpha = sa * 0.42f),
+                                        0.50f to Color.White.copy(alpha = sa),
+                                        0.72f to sheenTint.copy(alpha = sa * 0.36f),
+                                        1.00f to Color.Transparent,
+                                        start = Offset(cx - bandHalf, -h * 0.08f),
+                                        end = Offset(cx + bandHalf, h * 1.08f),
+                                    )
+                                    drawRect(brush = sweepBrush, blendMode = BlendMode.Screen)
+                                }
                             }
                         }
                         drawRect(causticBounceBrush)
@@ -1404,18 +1410,25 @@ object CustomLiquidGlass {
                                 )
                                 drawRect(brush = foilBrush, blendMode = BlendMode.ColorDodge)
                                 if (prismSynthOn) {
-                                    // PRISM SYNTH 전용 대각선 프리즘 스페큘러 슬래시 광택
-                                    val slashAlpha = (0.14f * prismDisp * vis).coerceIn(0.05f, 0.24f)
-                                    val slashBrush = Brush.linearGradient(
-                                        0.00f to Color.Transparent,
-                                        0.38f to foilCyan.copy(alpha = slashAlpha * 0.65f),
-                                        0.50f to Color.White.copy(alpha = slashAlpha),
-                                        0.62f to foilMagenta.copy(alpha = slashAlpha * 0.65f),
-                                        1.00f to Color.Transparent,
-                                        start = Offset(cx - w * 0.24f, 0f),
-                                        end = Offset(cx + w * 0.24f, h),
-                                    )
-                                    drawRect(brush = slashBrush, blendMode = BlendMode.Screen)
+                                    // PRISM SYNTH 전용 대각선 프리즘 스페큘러 슬래시 광택 (기울기 크기·가장자리 부드러운 감쇠)
+                                    val foilRamp = (baseFoilAlpha / 0.28f).coerceIn(0f, 1f)
+                                    val smoothFoil = foilRamp * foilRamp * (3f - 2f * foilRamp)
+                                    val edgeL = ((centerFrac + 0.30f) / 0.45f).coerceIn(0f, 1f)
+                                    val edgeR = ((1.30f - centerFrac) / 0.45f).coerceIn(0f, 1f)
+                                    val edgeAtten = (edgeL * edgeL * (3f - 2f * edgeL)) * (edgeR * edgeR * (3f - 2f * edgeR))
+                                    val slashAlpha = (0.14f * prismDisp * vis * smoothFoil * (0.40f + 0.60f * edgeAtten)).coerceIn(0f, 0.20f)
+                                    if (slashAlpha > 0.004f) {
+                                        val slashBrush = Brush.linearGradient(
+                                            0.00f to Color.Transparent,
+                                            0.38f to foilCyan.copy(alpha = slashAlpha * 0.65f),
+                                            0.50f to Color.White.copy(alpha = slashAlpha),
+                                            0.62f to foilMagenta.copy(alpha = slashAlpha * 0.65f),
+                                            1.00f to Color.Transparent,
+                                            start = Offset(cx - w * 0.24f, 0f),
+                                            end = Offset(cx + w * 0.24f, h),
+                                        )
+                                        drawRect(brush = slashBrush, blendMode = BlendMode.Screen)
+                                    }
                                 }
                             }
 

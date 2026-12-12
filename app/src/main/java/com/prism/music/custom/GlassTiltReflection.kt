@@ -331,19 +331,21 @@ object GlassTiltReflection {
         dark: Boolean = true,
     ): GlassTiltSheen {
         if (isStatic(tilt)) return GlassTiltSheen(0.5f, 0f, 0f)
-        val magnitude = hypot(tilt.x, tilt.y).coerceIn(0f, 1f)
+        val tx = tilt.x.coerceIn(-1f, 1f)
+        val ty = tilt.y.coerceIn(-1f, 1f)
+        val magnitude = hypot(tx, ty).coerceIn(0f, 1f)
         if (magnitude < 0.025f) return GlassTiltSheen(0.5f, 0f, 0f)
-        val diagonal = (tilt.x * 0.82f + tilt.y * 0.48f).coerceIn(-1f, 1f)
+        val diagonal = (tx * 0.82f + ty * 0.48f).coerceIn(-1f, 1f)
         val sweepFrac = (0.5f + diagonal * 0.75f).coerceIn(-0.25f, 1.25f)
         val ramp = ((magnitude - 0.025f) / 0.38f).coerceIn(0f, 1f)
         val smooth = ramp * ramp * (3f - 2f * ramp)
         val s = intensityScale.coerceIn(0.6f, 1.35f)
-        val maxSheen = if (dark) 0.22f else 0.34f
-        val maxRimBoost = if (dark) 0.32f else 0.42f
+        val maxSheen = if (dark) 0.21f else 0.32f
+        val maxRimBoost = if (dark) 0.30f else 0.40f
         return GlassTiltSheen(
             sweepFrac = sweepFrac,
-            sheenAlpha = (smooth * maxSheen * s).coerceIn(0f, maxSheen * 1.15f),
-            rimBoostAlpha = (smooth * maxRimBoost * s).coerceIn(0f, maxRimBoost * 1.15f),
+            sheenAlpha = (smooth * maxSheen * s).coerceIn(0f, maxSheen * 1.12f),
+            rimBoostAlpha = (smooth * maxRimBoost * s).coerceIn(0f, maxRimBoost * 1.12f),
         )
     }
 
@@ -360,16 +362,18 @@ object GlassTiltReflection {
         if (width <= 0f || height <= 0f || isStatic(tilt)) {
             return Offset.Zero to Offset(width, height)
         }
+        val tx = tilt.x.coerceIn(-1f, 1f)
+        val ty = tilt.y.coerceIn(-1f, 1f)
         val cx = width * 0.5f
         val cy = height * 0.5f
         val halfDiag = hypot(width, height) * 0.5f
         val baseAngle = atan2(height, width)
-        val deltaAngle = (tilt.x * 1.22f - tilt.y * 0.46f).coerceIn(-1.45f, 1.45f)
+        val deltaAngle = (tx * 1.18f + ty * 0.48f).coerceIn(-1.40f, 1.40f)
         val angle = baseAngle + deltaAngle
         val dx = cos(angle) * halfDiag
         val dy = sin(angle) * halfDiag
-        val shiftX = tilt.x * width * 0.26f
-        val shiftY = tilt.y * height * 0.22f
+        val shiftX = tx * width * 0.24f
+        val shiftY = ty * height * 0.20f
         return Offset(cx - dx + shiftX, cy - dy + shiftY) to Offset(cx + dx + shiftX, cy + dy + shiftY)
     }
 
@@ -386,8 +390,10 @@ object GlassTiltReflection {
         if (isStatic(tilt)) {
             return Offset(width * baseXFrac, height * baseYFrac)
         }
-        val xFrac = (baseXFrac + tilt.x * 0.58f).coerceIn(0.04f, 0.96f)
-        val yFrac = (baseYFrac + tilt.y * 0.34f).coerceIn(0.03f, 0.74f)
+        val tx = tilt.x.coerceIn(-1f, 1f)
+        val ty = tilt.y.coerceIn(-1f, 1f)
+        val xFrac = (baseXFrac + tx * 0.56f).coerceIn(0.05f, 0.95f)
+        val yFrac = (baseYFrac + ty * 0.34f).coerceIn(0.04f, 0.72f)
         return Offset(width * xFrac, height * yFrac)
     }
 }
@@ -415,7 +421,8 @@ fun GlassTiltSensorDriver(
     val sensor = remember(sensorManager) {
         GlassTiltReflection.resolvePreferredSensor(sensorManager)
     }
-    val filter = remember { GlassTiltFilter() }
+    // 50Hz SENSOR_DELAY_GAME에서 미세 떨림 없이 실크처럼 따라오도록 저역통과 알파를 0.14로 미세 조율
+    val filter = remember { GlassTiltFilter(smoothingAlpha = 0.14f) }
 
     LaunchedEffect(anchorResetKey, enabled) {
         if (enabled) {
@@ -463,7 +470,7 @@ fun GlassTiltSensorDriver(
         }
 
         val registered = runCatching {
-            sensorManager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+            sensorManager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
         }.getOrDefault(false)
 
         if (!registered) {

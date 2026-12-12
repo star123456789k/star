@@ -477,12 +477,15 @@ fun ThinSlider(
                             val pulseCenter = playedW * travel
                             val pulseSpan = (size.width * 0.22f).coerceIn(36.dp.toPx(), 96.dp.toPx())
                             val pulseAlpha = ((0.44f + 0.18f * beat + 0.14f * dragMorph) * disp).coerceIn(0.22f, 0.78f)
+                            // 앨범 강조색 60% + 시안 프리즘 40% 블렌딩으로 따뜻한 커버와 미니 플레이어 진행 바 색감 통일
+                            val blendedTipGlow = androidx.compose.ui.graphics.lerp(harmonizedPrimary, Color(0xFF28F3FF), 0.40f)
+                            val blendedTailGlow = androidx.compose.ui.graphics.lerp(harmonizedSecondary, Color(0xFFFF4FD8), 0.40f)
                             drawRoundRect(
                                 brush = Brush.horizontalGradient(
                                     0.00f to Color.Transparent,
-                                    0.24f to Color(0xFF28F3FF).copy(alpha = pulseAlpha * 0.78f),
+                                    0.24f to blendedTipGlow.copy(alpha = pulseAlpha * 0.78f),
                                     0.50f to Color.White.copy(alpha = pulseAlpha),
-                                    0.76f to Color(0xFFFF4FD8).copy(alpha = pulseAlpha * 0.72f),
+                                    0.76f to blendedTailGlow.copy(alpha = pulseAlpha * 0.72f),
                                     1.00f to Color.Transparent,
                                     startX = pulseCenter - pulseSpan,
                                     endX = pulseCenter + pulseSpan,
@@ -491,13 +494,13 @@ fun ThinSlider(
                                 cornerRadius = r,
                                 blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
                             )
-                            // 진행 끝점(헤드) 광섬유 발광 코어
+                            // 진행 끝점(헤드) 광섬유 발광 코어 (앨범 강조색 60% + 시안 프리즘 40%)
                             val tipX = (playedW - r.x * 0.75f).coerceIn(r.x, size.width - r.x)
                             val tipR = (size.height * 1.15f).coerceAtLeast(8.dp.toPx())
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     0.0f to Color.White.copy(alpha = (0.72f * disp).coerceIn(0.40f, 0.90f)),
-                                    0.45f to Color(0xFF28F3FF).copy(alpha = (0.34f * disp).coerceIn(0.16f, 0.50f)),
+                                    0.45f to blendedTipGlow.copy(alpha = (0.36f * disp).coerceIn(0.18f, 0.52f)),
                                     1.0f to Color.Transparent,
                                     center = Offset(tipX, size.height * 0.5f),
                                     radius = tipR,
@@ -1770,7 +1773,7 @@ private fun PillSegment(
             else if (ic != null) Icon(ic, description, tint = tint, modifier = Modifier.size(24.dp))
             else if (lb != null) Text(lb, color = tint, fontSize = 17.sp, fontWeight = FontWeight.Medium)
         }
-        OnMark(highlighted && enabled)
+        if (!glassOn && !prismTokens.isPrismSynth) OnMark(highlighted && enabled)
     }
 }
 
@@ -1848,7 +1851,7 @@ private fun BottomGlyph(icon: ImageVector, description: String, highlighted: Boo
             )
         }
         Icon(icon, description, tint = Color.White.copy(alpha = when { !enabled -> 0.25f; highlighted || isPressed -> 1f; else -> 0.72f }), modifier = Modifier.size(25.dp))
-        OnMark(highlighted && enabled)
+        if (!glassOn && !prismTokens.isPrismSynth) OnMark(highlighted && enabled)
     }
 }
 

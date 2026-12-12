@@ -247,9 +247,10 @@ half4 main(float2 fragCoord) {
     float2 uv = fragCoord / res;
     float aspect = res.x / res.y;
 
-    // Aspect-corrected centered space + subtle gyro parallax
+    // Aspect-corrected centered space + subtle clamped gyro parallax
     float2 p = (uv - 0.5) * float2(aspect, 1.0);
-    p += uTilt * float2(0.065, 0.055);
+    float2 safeTilt = clamp(uTilt, -1.0, 1.0);
+    p += safeTilt * float2(0.065, 0.055);
 
     float t = uTime * 0.24;
 
@@ -325,10 +326,16 @@ half4 main(float2 fragCoord) {
     float2 res = max(uResolution, float2(1.0, 1.0));
     float2 uv = fragCoord / res;
     float2 centered = (uv - 0.5) * 2.0;
+    float2 tilt = clamp(uTilt, -1.0, 1.0);
 
-    // Angle around perimeter shifted smoothly by gyro tilt
-    float angle = atan(centered.y, centered.x);
-    float tiltPhase = uTilt.x * 2.35 - uTilt.y * 1.25;
+    // Aspect-compensated perimeter vector so wide pills & cards keep smooth corner falloff
+    float aspectX = clamp(res.x / res.y, 0.5, 2.2);
+    float2 rimVec = centered * float2(aspectX, 1.0);
+    float2 rimDir = normalize(rimVec + float2(1e-4, 1e-4));
+
+    // Angle around perimeter shifted smoothly by gyro tilt (consistent L/R & U/D axis response)
+    float angle = atan(rimDir.y, rimDir.x);
+    float tiltPhase = tilt.x * 2.15 + tilt.y * 1.10;
     float specPhase = angle + tiltPhase;
 
     // Spectral dispersion waves: Cyan · Accent · Violet · Gold · Ice White
@@ -345,18 +352,23 @@ half4 main(float2 fragCoord) {
     prism = mix(prism, cViolet, s1 * 0.55);
     prism = mix(prism, cGold, s2 * 0.34);
 
-    // Directional Fresnel concentration: strongest at upper-left tilt specular lobe + opposing bounce
-    float2 lightDir = normalize(float2(-0.55 + uTilt.x * 1.15, -0.84 + uTilt.y * 0.72));
-    float2 rimDir = normalize(centered + float2(1e-4, 1e-4));
-    float topLobe = pow(clamp(dot(rimDir, lightDir) * 0.5 + 0.5, 0.0, 1.0), 2.1);
-    float bounceLobe = pow(clamp(dot(rimDir, -lightDir) * 0.5 + 0.5, 0.0, 1.0), 3.2) * 0.52;
-    float lobe = clamp(topLobe + bounceLobe, 0.14, 1.0);
+    // Singularity-free unit light vector rotating smoothly with wrist tilt (zero sudden 180-deg flips)
+    float lightAngle = -2.06 + tilt.x * 1.12 + tilt.y * 0.62;
+    float2 lightDir = float2(cos(lightAngle), sin(lightAngle));
+    float dTop = clamp(dot(rimDir, lightDir) * 0.5 + 0.5, 0.0, 1.0);
+    float dBot = clamp(dot(rimDir, -lightDir) * 0.5 + 0.5, 0.0, 1.0);
+    float topLobe = smoothstep(0.18, 0.98, dTop);
+    topLobe = topLobe * topLobe;
+    float bounceLobe = smoothstep(0.32, 1.0, dBot);
+    bounceLobe = bounceLobe * bounceLobe * 0.46;
+    float lobe = clamp(topLobe + bounceLobe, 0.16, 0.96);
 
-    // White specular peak right on the incident glass crest
-    float3 finalRgb = mix(prism, cIce, pow(topLobe, 3.0) * (0.48 + 0.22 * uActive));
+    // Soft white specular peak on incident glass crest with smoothstep roll-off
+    float crest = smoothstep(0.55, 0.98, topLobe);
+    float3 finalRgb = mix(prism, cIce, crest * (0.44 + 0.20 * clamp(uActive, 0.0, 1.0)));
 
-    float baseAlpha = (0.24 + 0.30 * uActive) * clamp(uIntensity, 0.35, 1.65);
-    float alpha = clamp(baseAlpha * (0.34 + 0.82 * lobe), 0.08, 0.96);
+    float baseAlpha = (0.22 + 0.28 * clamp(uActive, 0.0, 1.0)) * clamp(uIntensity, 0.35, 1.55);
+    float alpha = clamp(baseAlpha * (0.34 + 0.76 * lobe), 0.08, 0.84);
 
     // Return premultiplied alpha for AGSL RuntimeShader
     return half4(half3(finalRgb * alpha), half(alpha));
@@ -691,28 +703,43 @@ fun Modifier.chromaticPrismOverlay(
             // 2. Child content (icons, labels, capsules)
             drawContent()
 
-            val tilt = tiltState.currentTilt()
+            val rawTilt = tiltState.currentTilt()
+            val tx = rawTilt.x.coerceIn(-1f, 1f)
+            val ty = rawTilt.y.coerceIn(-1f, 1f)
+            val tilt = Offset(tx, ty)
 
-            // 3. Always-on top 35% curved glass reflection (White 12% -> 0%) + subtle tilt lens glint
+            // 3. Always-on top 35% curved glass reflection (White 12% -> 0%) + smoothstep tilt lens glint
             clipPath(clipShapePath) {
                 drawRect(
                     brush = topCurvedGlossBrush,
                     topLeft = Offset.Zero,
                     size = androidx.compose.ui.geometry.Size(w, glossHeight),
                 )
-                if (!GlassTiltReflection.isStatic(tilt)) {
-                    val glossCenterX = (w * (0.5f + tilt.x * 0.42f)).coerceIn(0f, w)
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            0.0f to Color.White.copy(alpha = (0.10f * dispersionIntensity).coerceIn(0f, 0.18f)),
-                            1.0f to Color.Transparent,
-                            center = Offset(glossCenterX, 0f),
-                            radius = max(w * 0.65f, glossHeight * 1.4f),
-                        ),
-                        topLeft = Offset.Zero,
-                        size = androidx.compose.ui.geometry.Size(w, glossHeight),
-                        blendMode = BlendMode.Screen,
-                    )
+                val tiltMag = kotlin.math.hypot(tx, ty).coerceIn(0f, 1.4f)
+                val ramp = ((tiltMag - 0.015f) / 0.24f).coerceIn(0f, 1f)
+                val tiltFade = ramp * ramp * (3f - 2f * ramp)
+                if (tiltFade > 0.005f) {
+                    val centerFrac = (0.5f + tx * 0.36f).coerceIn(0.08f, 0.92f)
+                    val edgeIn = ((centerFrac - 0.04f) / 0.18f).coerceIn(0f, 1f)
+                    val edgeOut = ((0.96f - centerFrac) / 0.18f).coerceIn(0f, 1f)
+                    val edgeFade = (edgeIn * edgeIn * (3f - 2f * edgeIn)) * (edgeOut * edgeOut * (3f - 2f * edgeOut))
+                    val glintAlpha = (0.095f * dispersionIntensity * tiltFade * (0.45f + 0.55f * edgeFade)).coerceIn(0f, 0.13f)
+                    if (glintAlpha > 0.004f) {
+                        val glossCenterX = w * centerFrac
+                        val glossCenterY = (glossHeight * (0.04f + ty * 0.16f)).coerceIn(0f, glossHeight * 0.30f)
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                0.0f to Color.White.copy(alpha = glintAlpha),
+                                0.55f to Color.White.copy(alpha = glintAlpha * 0.32f),
+                                1.0f to Color.Transparent,
+                                center = Offset(glossCenterX, glossCenterY),
+                                radius = max(w * 0.62f, glossHeight * 1.45f),
+                            ),
+                            topLeft = Offset.Zero,
+                            size = androidx.compose.ui.geometry.Size(w, glossHeight),
+                            blendMode = BlendMode.Screen,
+                        )
+                    }
                 }
             }
 
@@ -765,9 +792,9 @@ private fun DrawScope.drawChromaticRimAgsl(
     accent: Color,
 ) {
     shader.setFloatUniform("uResolution", width, height)
-    shader.setFloatUniform("uTilt", tilt.x, tilt.y)
-    shader.setFloatUniform("uActive", active)
-    shader.setFloatUniform("uIntensity", intensity)
+    shader.setFloatUniform("uTilt", tilt.x.coerceIn(-1f, 1f), tilt.y.coerceIn(-1f, 1f))
+    shader.setFloatUniform("uActive", active.coerceIn(0f, 1f))
+    shader.setFloatUniform("uIntensity", intensity.coerceIn(0.35f, 1.55f))
     shader.setFloatUniform("uAccent", accent.red, accent.green, accent.blue)
     paint.shader = shader
     drawIntoCanvas { canvas ->
@@ -785,14 +812,15 @@ private fun DrawScope.drawChromaticRimFallback(
     intensity: Float,
     accent: Color,
 ) {
-    val (start, end) = GlassTiltReflection.computeSpecularGradientEndpoints(width, height, tilt)
-    val baseA = ((0.28f + 0.30f * active) * intensity).coerceIn(0.14f, 0.92f)
+    val safeTilt = Offset(tilt.x.coerceIn(-1f, 1f), tilt.y.coerceIn(-1f, 1f))
+    val (start, end) = GlassTiltReflection.computeSpecularGradientEndpoints(width, height, safeTilt)
+    val baseA = ((0.25f + 0.28f * active.coerceIn(0f, 1f)) * intensity.coerceIn(0.35f, 1.55f)).coerceIn(0.12f, 0.84f)
     val rimBrush = Brush.linearGradient(
         0.00f to Color(0xFF5CEBFF).copy(alpha = baseA),
-        0.24f to Color.White.copy(alpha = (baseA * 1.08f).coerceAtMost(0.95f)),
-        0.52f to accent.copy(alpha = baseA * 0.78f),
-        0.78f to Color(0xFFB388FF).copy(alpha = baseA * 0.72f),
-        1.00f to Color(0xFFFFD180).copy(alpha = baseA * 0.62f),
+        0.24f to Color.White.copy(alpha = (baseA * 1.05f).coerceAtMost(0.86f)),
+        0.52f to accent.copy(alpha = baseA * 0.76f),
+        0.78f to Color(0xFFB388FF).copy(alpha = baseA * 0.70f),
+        1.00f to Color(0xFFFFD180).copy(alpha = baseA * 0.58f),
         start = start,
         end = end,
     )

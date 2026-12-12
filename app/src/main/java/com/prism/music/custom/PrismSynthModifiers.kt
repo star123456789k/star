@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -32,6 +33,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
@@ -485,41 +487,48 @@ fun Modifier.prismNowPlayingSpotlight(
             obsidianAlpha = 0.54f,
         )
         .drawWithCache {
-            val filamentW = 2.dp.toPx()
-            val insetY = 8.dp.toPx().coerceAtMost(size.height * 0.22f)
-            val startY = insetY
-            val endY = (size.height - insetY).coerceAtLeast(startY + 2f)
-            val x = 3.dp.toPx()
+            val filamentW = 2.4.dp.toPx()
+            val barH = (size.height * 0.48f).coerceIn(14.dp.toPx(), size.height * 0.50f)
+            val startY = (size.height - barH) * 0.5f
+            val endY = startY + barH
+            val capR = filamentW * 0.5f
+            val centerX = 3.5.dp.toPx() + capR
+            val centerY = size.height * 0.5f
+            // 앨범 강조색 60% + 시안 프리즘 40% 블렌딩으로 따뜻한 커버와 홈 미니 플레이어 바 색감 통일
+            val blendedPrism = lerp(resolvedAccent, Color(0xFF28F3FF), 0.40f)
             val filamentBrush = Brush.verticalGradient(
-                0.00f to Color.Transparent,
-                0.20f to resolvedAccent.copy(alpha = (0.85f * disp).coerceAtMost(1f)),
-                0.50f to Color.White.copy(alpha = 0.96f),
-                0.80f to Color(0xFF28F3FF).copy(alpha = (0.82f * disp).coerceAtMost(1f)),
-                1.00f to Color.Transparent,
+                0.00f to blendedPrism.copy(alpha = (0.76f * disp).coerceIn(0.45f, 0.92f)),
+                0.35f to Color.White.copy(alpha = (0.94f * disp).coerceIn(0.75f, 1.0f)),
+                0.65f to resolvedAccent.copy(alpha = (0.92f * disp).coerceIn(0.68f, 1.0f)),
+                1.00f to blendedPrism.copy(alpha = (0.78f * disp).coerceIn(0.48f, 0.94f)),
                 startY = startY,
                 endY = endY,
             )
+            val glowRadius = (barH * 0.68f).coerceAtLeast(14.dp.toPx())
             val glowBrush = Brush.radialGradient(
-                0.0f to resolvedAccent.copy(alpha = (0.42f * disp).coerceAtMost(0.62f)),
-                0.55f to Color(0xFF28F3FF).copy(alpha = (0.16f * disp).coerceAtMost(0.28f)),
+                0.0f to resolvedAccent.copy(alpha = (0.34f * disp).coerceAtMost(0.50f)),
+                0.55f to blendedPrism.copy(alpha = (0.16f * disp).coerceAtMost(0.26f)),
                 1.0f to Color.Transparent,
-                center = Offset(x + filamentW * 0.5f, size.height * 0.5f),
-                radius = (size.height * 0.48f).coerceAtLeast(14.dp.toPx()),
+                center = Offset(centerX, centerY),
+                radius = glowRadius,
             )
             onDrawWithContent {
                 drawContent()
-                drawCircle(
-                    brush = glowBrush,
-                    radius = (size.height * 0.48f).coerceAtLeast(14.dp.toPx()),
-                    center = Offset(x + filamentW * 0.5f, size.height * 0.5f),
-                    blendMode = BlendMode.Screen,
-                )
-                drawRoundRect(
-                    brush = filamentBrush,
-                    topLeft = Offset(x, startY),
-                    size = androidx.compose.ui.geometry.Size(filamentW, endY - startY),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(filamentW * 0.5f, filamentW * 0.5f),
-                )
+                if (size.width > 12f && size.height > 12f) {
+                    drawCircle(
+                        brush = glowBrush,
+                        radius = glowRadius,
+                        center = Offset(centerX, centerY),
+                        blendMode = BlendMode.Screen,
+                    )
+                    drawLine(
+                        brush = filamentBrush,
+                        start = Offset(centerX, (startY + capR).coerceAtMost(centerY)),
+                        end = Offset(centerX, (endY - capR).coerceAtLeast(centerY)),
+                        strokeWidth = filamentW,
+                        cap = StrokeCap.Round,
+                    )
+                }
             }
         }
 }
