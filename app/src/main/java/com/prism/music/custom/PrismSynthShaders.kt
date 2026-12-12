@@ -377,9 +377,9 @@ half4 main(float2 fragCoord) {
     float2 rimVec = centered * float2(aspectX, 1.0);
     float2 rimDir = normalize(rimVec + float2(1e-4, 1e-4));
 
-    // Angle around perimeter shifted smoothly by gyro tilt (consistent L/R & U/D axis response)
+    // Angle around perimeter shifted smoothly by gyro tilt across the full perimeter
     float angle = atan(rimDir.y, rimDir.x);
-    float tiltPhase = tilt.x * 2.15 + tilt.y * 1.10;
+    float tiltPhase = tilt.x * 3.15 + tilt.y * 1.90;
     float specPhase = angle + tiltPhase;
 
     // Spectral dispersion waves: Cyan · Accent · Violet · Gold · Rose · Ice White
@@ -400,20 +400,20 @@ half4 main(float2 fragCoord) {
     prism = mix(prism, cGold, s2 * mix(0.34, 0.46, crystal));
     prism = mix(prism, cRose, s3 * 0.28 * crystal);
 
-    // Singularity-free unit light vector rotating smoothly with wrist tilt (zero sudden 180-deg flips)
-    float lightAngle = -2.06 + tilt.x * 1.12 + tilt.y * 0.62;
+    // Singularity-free unit light vector rotating smoothly across the full rim perimeter
+    float lightAngle = -2.06 + tilt.x * 2.60 + tilt.y * 1.60;
     float2 lightDir = float2(cos(lightAngle), sin(lightAngle));
     float dTop = clamp(dot(rimDir, lightDir) * 0.5 + 0.5, 0.0, 1.0);
     float dBot = clamp(dot(rimDir, -lightDir) * 0.5 + 0.5, 0.0, 1.0);
-    float topLobe = smoothstep(0.18, 0.98, dTop);
-    topLobe = topLobe * topLobe;
-    float bounceLobe = smoothstep(0.32, 1.0, dBot);
-    bounceLobe = bounceLobe * bounceLobe * mix(0.46, 0.62, crystal);
+    float topLobe = smoothstep(0.06, 0.98, dTop);
+    topLobe = pow(topLobe, 1.55);
+    float bounceLobe = smoothstep(0.18, 1.0, dBot);
+    bounceLobe = pow(bounceLobe, 1.65) * mix(0.46, 0.62, crystal);
     float lobe = clamp(topLobe + bounceLobe, 0.16, 0.98);
 
-    // Crisp white diamond crest on incident facet edge with smoothstep roll-off
-    float crest = smoothstep(mix(0.55, 0.46, crystal), 0.98, topLobe);
-    float3 finalRgb = mix(prism, cIce, crest * (mix(0.44, 0.58, crystal) + 0.20 * clamp(uActive, 0.0, 1.0)));
+    // Silky diamond crest on incident facet edge with wide smoothstep roll-off
+    float crest = smoothstep(mix(0.42, 0.34, crystal), 0.98, topLobe);
+    float3 finalRgb = mix(prism, cIce, crest * (mix(0.42, 0.56, crystal) + 0.20 * clamp(uActive, 0.0, 1.0)));
 
     float baseAlpha = (0.22 + 0.28 * clamp(uActive, 0.0, 1.0)) * clamp(uIntensity, 0.35, 1.55);
     float standardAlpha = clamp(baseAlpha * (0.34 + 0.76 * lobe), 0.08, 0.84);
@@ -799,25 +799,31 @@ fun Modifier.chromaticPrismOverlay(
             val ty = rawTilt.y.coerceIn(-1f, 1f)
             val tilt = Offset(tx, ty)
 
-            // 3. Surface optical reflection (Cut Crystal 45° diagonal facet + 0.5dp inner bevel vs Obsidian top 35% gloss)
+            // 3. Surface optical reflection (full-span silky smooth diagonal sheen for Cut Crystal & Obsidian)
             clipPath(clipShapePath) {
                 if (isCrystalCut) {
-                    val diag = max(w, h).coerceAtLeast(1f)
-                    val tiltShift = (tx * 0.22f + ty * 0.14f).coerceIn(-0.32f, 0.32f) * diag
-                    val facetStrength = (0.85f + 0.22f * dispersionIntensity).coerceIn(0.72f, 1.20f)
-                    // Sharp 45° diagonal cut facet specular reflection (primary cut + counter-facet edge)
-                    val facetStart = Offset(-diag * 0.18f + tiltShift, -diag * 0.18f + tiltShift * 0.45f)
-                    val facetEnd = Offset(facetStart.x + diag * 1.18f, facetStart.y + diag * 1.18f)
+                    val diag = kotlin.math.hypot(w, h).coerceAtLeast(1f)
+                    val facetStrength = (0.86f + 0.22f * dispersionIntensity).coerceIn(0.72f, 1.22f)
+                    // Full-span tilt travel so light glides smoothly across 100% of the surface width/height
+                    val normX = (tx * 0.92f + ty * 0.34f).coerceIn(-1.20f, 1.20f)
+                    val normY = (ty * 0.78f + tx * 0.24f).coerceIn(-1.15f, 1.15f)
+                    val centerX = w * (0.50f + normX * 0.68f)
+                    val centerY = h * (0.50f + normY * 0.58f)
+                    val bandHalf = max(diag * 0.64f, kotlin.math.min(w, h) * 0.92f)
+                    val proj = bandHalf * 0.7071f
+                    val facetStart = Offset(centerX - proj, centerY - proj)
+                    val facetEnd = Offset(centerX + proj, centerY + proj)
+                    val peak = (0.24f * facetStrength).coerceAtMost(0.30f)
+                    val cyanTint = Color(0xFF94F6FF)
                     val cutFacetBrush = Brush.linearGradient(
                         0.00f to Color.Transparent,
-                        0.26f to Color.White.copy(alpha = (0.055f * facetStrength).coerceAtMost(0.08f)),
-                        0.405f to Color.White.copy(alpha = (0.24f * facetStrength).coerceAtMost(0.30f)),
-                        0.425f to Color.White.copy(alpha = (0.045f * facetStrength).coerceAtMost(0.07f)),
-                        0.47f to Color.Transparent,
-                        0.76f to Color.Transparent,
-                        0.855f to Color(0xFF8EF4FF).copy(alpha = (0.12f * facetStrength).coerceAtMost(0.16f)),
-                        0.885f to Color.White.copy(alpha = (0.17f * facetStrength).coerceAtMost(0.22f)),
-                        0.93f to Color.Transparent,
+                        0.12f to Color.White.copy(alpha = peak * 0.09f),
+                        0.26f to Color.White.copy(alpha = peak * 0.32f),
+                        0.39f to cyanTint.copy(alpha = peak * 0.64f),
+                        0.50f to Color.White.copy(alpha = peak),
+                        0.61f to resolvedAccent.copy(alpha = peak * 0.48f),
+                        0.74f to Color.White.copy(alpha = peak * 0.26f),
+                        0.88f to Color.White.copy(alpha = peak * 0.07f),
                         1.00f to Color.Transparent,
                         start = facetStart,
                         end = facetEnd,
@@ -829,14 +835,28 @@ fun Modifier.chromaticPrismOverlay(
                         blendMode = BlendMode.Screen,
                     )
 
-                    // Crisp 0.5.dp inner double bevel inset inside the outer 1.8.dp prism rim
+                    // Crisp 0.5.dp inner double bevel inset inside the outer 1.8.dp prism rim (glides with tilt)
                     if (w > innerBevelInsetPx * 2.6f && h > innerBevelInsetPx * 2.6f) {
                         val sx = ((w - innerBevelInsetPx * 2f) / w).coerceIn(0.62f, 0.99f)
                         val sy = ((h - innerBevelInsetPx * 2f) / h).coerceIn(0.62f, 0.99f)
+                        val activeInnerBrush = if (GlassTiltReflection.isStatic(tilt)) {
+                            innerBevelBrush
+                        } else {
+                            val (bStart, bEnd) = GlassTiltReflection.computeSpecularGradientEndpoints(w, h, tilt)
+                            Brush.linearGradient(
+                                0.00f to Color.White.copy(alpha = (0.62f * dispersionIntensity.coerceIn(0.75f, 1.25f)).coerceAtMost(0.78f)),
+                                0.28f to Color(0xFF9BF2FF).copy(alpha = 0.36f),
+                                0.55f to Color.White.copy(alpha = 0.10f),
+                                0.84f to resolvedAccent.copy(alpha = 0.28f),
+                                1.00f to Color.White.copy(alpha = 0.48f),
+                                start = bStart,
+                                end = bEnd,
+                            )
+                        }
                         scale(scaleX = sx, scaleY = sy, pivot = center) {
                             drawOutline(
                                 outline = outline,
-                                brush = innerBevelBrush,
+                                brush = activeInnerBrush,
                                 style = Stroke(width = innerBevelStrokePx),
                             )
                         }
@@ -851,24 +871,31 @@ fun Modifier.chromaticPrismOverlay(
                     val ramp = ((tiltMag - 0.015f) / 0.24f).coerceIn(0f, 1f)
                     val tiltFade = ramp * ramp * (3f - 2f * ramp)
                     if (tiltFade > 0.005f) {
-                        val centerFrac = (0.5f + tx * 0.36f).coerceIn(0.08f, 0.92f)
-                        val edgeIn = ((centerFrac - 0.04f) / 0.18f).coerceIn(0f, 1f)
-                        val edgeOut = ((0.96f - centerFrac) / 0.18f).coerceIn(0f, 1f)
+                        val sweepNorm = (tx * 0.92f + ty * 0.36f).coerceIn(-1.20f, 1.20f)
+                        val centerFrac = (0.50f + sweepNorm * 0.72f).coerceIn(-0.25f, 1.25f)
+                        val edgeIn = ((centerFrac + 0.32f) / 0.46f).coerceIn(0f, 1f)
+                        val edgeOut = ((1.32f - centerFrac) / 0.46f).coerceIn(0f, 1f)
                         val edgeFade = (edgeIn * edgeIn * (3f - 2f * edgeIn)) * (edgeOut * edgeOut * (3f - 2f * edgeOut))
-                        val glintAlpha = (0.095f * dispersionIntensity * tiltFade * (0.45f + 0.55f * edgeFade)).coerceIn(0f, 0.13f)
+                        val glintAlpha = (0.14f * dispersionIntensity * tiltFade * (0.42f + 0.58f * edgeFade)).coerceIn(0f, 0.20f)
                         if (glintAlpha > 0.004f) {
                             val glossCenterX = w * centerFrac
-                            val glossCenterY = (glossHeight * (0.04f + ty * 0.16f)).coerceIn(0f, glossHeight * 0.30f)
+                            val glossCenterY = h * (0.42f + ty * 0.46f).coerceIn(0.02f, 0.92f)
+                            val bandHalf = max(w * 0.58f, h * 0.82f)
+                            // Silky full-span diagonal sheen band
                             drawRect(
-                                brush = Brush.radialGradient(
-                                    0.0f to Color.White.copy(alpha = glintAlpha),
-                                    0.55f to Color.White.copy(alpha = glintAlpha * 0.32f),
-                                    1.0f to Color.Transparent,
-                                    center = Offset(glossCenterX, glossCenterY),
-                                    radius = max(w * 0.62f, glossHeight * 1.45f),
+                                brush = Brush.linearGradient(
+                                    0.00f to Color.Transparent,
+                                    0.15f to Color.White.copy(alpha = glintAlpha * 0.12f),
+                                    0.30f to Color.White.copy(alpha = glintAlpha * 0.42f),
+                                    0.50f to Color.White.copy(alpha = glintAlpha),
+                                    0.70f to resolvedAccent.copy(alpha = glintAlpha * 0.38f),
+                                    0.85f to Color.White.copy(alpha = glintAlpha * 0.10f),
+                                    1.00f to Color.Transparent,
+                                    start = Offset(glossCenterX - bandHalf, glossCenterY - h * 0.65f),
+                                    end = Offset(glossCenterX + bandHalf, glossCenterY + h * 0.65f),
                                 ),
                                 topLeft = Offset.Zero,
-                                size = androidx.compose.ui.geometry.Size(w, glossHeight),
+                                size = size,
                                 blendMode = BlendMode.Screen,
                             )
                         }

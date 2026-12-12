@@ -952,6 +952,8 @@ fun PrismSheet(
     val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
     val prismSynthOn = prismTokens.isPrismSynth
     val resolvedContainer = when {
+        prismSynthOn && prismTokens.isCrystalCut && containerColor == androidx.compose.material3.BottomSheetDefaults.ContainerColor ->
+            prismTokens.obsidianBaseColor.copy(alpha = 0.44f)
         prismSynthOn && containerColor == androidx.compose.material3.BottomSheetDefaults.ContainerColor ->
             prismTokens.obsidianBaseColor.copy(alpha = 0.88f)
         glassOn && containerColor == androidx.compose.material3.BottomSheetDefaults.ContainerColor ->
@@ -978,7 +980,7 @@ fun PrismSheet(
                     Modifier.chromaticPrismOverlay(
                         shape = sheetShape,
                         active = false,
-                        rimWidth = 1.5.dp,
+                        rimWidth = if (prismTokens.isCrystalCut) 1.8.dp else 1.5.dp,
                         obsidianAlpha = 0f,
                     )
                 } else Modifier

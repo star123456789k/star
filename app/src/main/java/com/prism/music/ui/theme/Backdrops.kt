@@ -339,7 +339,7 @@ fun ScreenBackdrop(screen: BackdropScreen, content: @Composable BoxScope.() -> U
     val motion = s.backdropMotion && !s.reduceMotion
     val frosted = ambientFrostShown(s, LocalIsDark.current)
     val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
-    val prismSynthScreen = screen != BackdropScreen.SETTINGS && prismTokens.isPrismSynth && solid == null && style != Backdrop.PHOTO
+    val prismSynthScreen = prismTokens.isPrismSynth && solid == null && style != Backdrop.PHOTO
     val liveLiquidAmbient = com.prism.music.custom.CustomLiquidGlass.isEnabled() &&
         com.prism.music.custom.CustomSettings.rememberLiquidAmbientBackdrop()
     val sharedClock = if (!prismSynthScreen && ((style == Backdrop.DEFAULT && frosted && liveLiquidAmbient) || style.kind == BackdropKind.LIQUID_GLASS)) {

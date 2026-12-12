@@ -141,8 +141,15 @@ fun InfoText(open: Boolean, text: String?, modifier: Modifier = Modifier) {
 @Composable
 private fun ColumnScope.SettingText(title: String, subtitle: String?, info: String?) {
     var open by androidx.compose.runtime.saveable.rememberSaveable(title) { androidx.compose.runtime.mutableStateOf(false) }
+    val crystalCut = com.prism.music.custom.LocalPrismDesignTokens.current.isCrystalCut
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f, fill = false))
+        Text(
+            title,
+            style = MaterialTheme.typography.bodyLarge.copy(
+                shadow = if (crystalCut) com.prism.music.custom.PrismDesignTokens.CRYSTAL_READABILITY_SHADOW else null,
+            ),
+            modifier = Modifier.weight(1f, fill = false),
+        )
         if (info != null) InfoMark(open, title) { open = !open }
     }
     if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -152,9 +159,12 @@ private fun ColumnScope.SettingText(title: String, subtitle: String?, info: Stri
 @Composable
 fun Toggle(title: String, subtitle: String?, checked: Boolean, icon: ImageVector? = null, info: String? = null, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     val ui = LocalUi.current
+    val prismSynthOn = com.prism.music.custom.LocalPrismDesignTokens.current.isPrismSynth
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val indication = if (prismSynthOn) com.prism.music.custom.rememberRefractiveRipple(bounded = true) else androidx.compose.foundation.LocalIndication.current
     // The whole row is the switch (one target for TalkBack too); the switch itself only shows the state.
     Row(
-        Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onChange)
+        Modifier.fillMaxWidth().toggleable(checked, interactionSource = interaction, indication = indication, enabled = enabled, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onChange)
             .padding(horizontal = 16.dp, vertical = ui.gap(13.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -168,8 +178,11 @@ fun Toggle(title: String, subtitle: String?, checked: Boolean, icon: ImageVector
 @Composable
 fun Item(title: String, subtitle: String?, onClick: () -> Unit, icon: ImageVector? = null, info: String? = null, trailing: (@Composable () -> Unit)? = null) {
     val ui = LocalUi.current
+    val prismSynthOn = com.prism.music.custom.LocalPrismDesignTokens.current.isPrismSynth
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val indication = if (prismSynthOn) com.prism.music.custom.rememberRefractiveRipple(bounded = true) else androidx.compose.foundation.LocalIndication.current
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = ui.gap(14.dp)),
+        Modifier.fillMaxWidth().clickable(interactionSource = interaction, indication = indication, onClick = onClick).padding(horizontal = 16.dp, vertical = ui.gap(14.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) { Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(16.dp)) }
@@ -210,11 +223,15 @@ fun ShowChips(options: List<ShowOption>) {
 @Composable
 fun NavRow(icon: ImageVector, title: String, subtitle: String?, selected: Boolean = false, hint: String? = null, hue: Color? = null, onClick: () -> Unit) {
     val ui = LocalUi.current
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val prismSynthOn = prismTokens.isPrismSynth
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val indication = if (prismSynthOn) com.prism.music.custom.rememberRefractiveRipple(bounded = true) else androidx.compose.foundation.LocalIndication.current
     Row(
         Modifier.fillMaxWidth()
             // The page open beside the list (wide windows) is marked.
             .then(if (selected) Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)) else Modifier)
-            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = ui.gap(11.dp)),
+            .clickable(interactionSource = interaction, indication = indication, onClick = onClick).padding(horizontal = 16.dp, vertical = ui.gap(11.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (hue != null) androidx.compose.foundation.layout.Box(
@@ -223,7 +240,12 @@ fun NavRow(icon: ImageVector, title: String, subtitle: String?, selected: Boolea
         else Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(if (hue != null) 14.dp else 18.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    shadow = if (prismTokens.isCrystalCut) com.prism.music.custom.PrismDesignTokens.CRYSTAL_READABILITY_SHADOW else null,
+                ),
+            )
             if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             // What to do first (a search result hidden behind another switch).
             if (!hint.isNullOrBlank()) Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)

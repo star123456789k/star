@@ -33,7 +33,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import com.prism.music.custom.CustomLiquidGlass.extendedGlassRim
+import com.prism.music.custom.FluidAuroraBackground
 import com.prism.music.custom.LocalExtendedHazeState
+import com.prism.music.custom.LocalPrismDesignTokens
+import com.prism.music.custom.OpticalFiberDivider
+import com.prism.music.custom.PrismDesignTokens
+import com.prism.music.custom.chromaticPrismOverlay
+import com.prism.music.custom.crystalReadabilityIconShadow
+import com.prism.music.custom.rememberRefractiveRipple
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import androidx.compose.ui.Alignment
@@ -94,21 +101,42 @@ fun ActionSheet(
 ) {
     val settings = LocalAppSettings.current
     val dark = LocalIsDark.current
+    val prismTokens = LocalPrismDesignTokens.current
+    val prismSynthOn = prismTokens.isPrismSynth
     val frosted = settings.frostedPages
     val palette = rememberArtPalette(art)
     val frost = rememberFrost(art)
     val scheme = MaterialTheme.colorScheme
+    val sheetContainer = when {
+        prismSynthOn && prismTokens.isCrystalCut -> prismTokens.obsidianBaseColor.copy(alpha = 0.42f)
+        prismSynthOn -> prismTokens.obsidianBaseColor.copy(alpha = 0.88f)
+        frosted -> palette?.settle(dark) ?: scheme.surfaceContainerLow
+        else -> com.prism.music.custom.CustomLiquidGlass.glassSheetContainerColor(scheme.surfaceContainerLow)
+    }
     ArtworkAccent(palette) {
         PrismSheet(
             onDismiss,
-            containerColor = if (frosted) palette?.settle(dark) ?: scheme.surfaceContainerLow else com.prism.music.custom.CustomLiquidGlass.glassSheetContainerColor(scheme.surfaceContainerLow),
+            containerColor = sheetContainer,
             contentColor = scheme.onSurface,
             dragHandle = null,
         ) { close ->
             val sheetHaze = remember { HazeState() }
-            val sheetGlassOn = frosted && com.prism.music.custom.CustomLiquidGlass.shouldSampleBackdrop()
+            val sheetGlassOn = !prismSynthOn && frosted && com.prism.music.custom.CustomLiquidGlass.shouldSampleBackdrop()
             Box {
-                if (frosted) {
+                if (prismSynthOn && !prismTokens.isCrystalCut) {
+                    val sheetAccent = palette?.accent(true) ?: scheme.primary
+                    FluidAuroraBackground(
+                        primary = sheetAccent,
+                        secondary = palette?.settle(true) ?: scheme.secondary,
+                        tertiary = scheme.tertiary,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .background(prismTokens.obsidianBaseColor.copy(alpha = 0.46f)),
+                    )
+                } else if (!prismSynthOn && frosted) {
                     Box(Modifier.matchParentSize().then(if (sheetGlassOn) Modifier.hazeSource(sheetHaze) else Modifier)) {
                         FrostedBackdrop(
                             frost, palette, 200.dp, { 0f },
@@ -130,7 +158,7 @@ fun ActionSheet(
                     }
                 }
                 CompositionLocalProvider(
-                    LocalFrosted provides frosted,
+                    LocalFrosted provides (frosted || prismSynthOn),
                     LocalExtendedHazeState provides (if (sheetGlassOn) sheetHaze else null),
                 ) {
                     // Never the whole screen tall: a menu that reached the top (the player's, with an animated cover's two
@@ -198,7 +226,28 @@ fun ActionHeader(
 @Composable
 fun SheetIconButton(icon: ImageVector, description: String, active: Boolean = false, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    if (com.prism.music.custom.CustomLiquidGlass.isHazeReady()) {
+    val prismTokens = LocalPrismDesignTokens.current
+    if (prismTokens.isPrismSynth) {
+        val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        Box(
+            Modifier.padding(start = 6.dp).size(42.dp).clip(CircleShape)
+                .chromaticPrismOverlay(shape = CircleShape, active = active)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = rememberRefractiveRipple(bounded = true),
+                    onClickLabel = description,
+                    onClick = onClick,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icon,
+                description,
+                Modifier.size(21.dp).crystalReadabilityIconShadow(),
+                tint = if (active) Color.White else Color.White.copy(alpha = 0.80f),
+            )
+        }
+    } else if (com.prism.music.custom.CustomLiquidGlass.isHazeReady()) {
         com.prism.music.custom.CustomLiquidGlass.SurfaceGlassBox(
             modifier = Modifier.padding(start = 6.dp).size(42.dp).clip(CircleShape).clickable(onClickLabel = description, onClick = onClick),
             shape = CircleShape,
@@ -225,6 +274,8 @@ fun QuickActions(items: List<ActionItem>, unifiedTone: Boolean = false, onPick: 
     if (items.isEmpty()) return
     val scheme = MaterialTheme.colorScheme
     val dark = com.prism.music.ui.theme.LocalIsDark.current
+    val prismTokens = LocalPrismDesignTokens.current
+    val prismSynthOn = prismTokens.isPrismSynth
     val step = if (items.size <= 4) 2 else 1
     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
         items.forEachIndexed { i, a ->
@@ -238,26 +289,52 @@ fun QuickActions(items: List<ActionItem>, unifiedTone: Boolean = false, onPick: 
             val iconTint = if (unifiedTone) {
                 if (i == 0 || a.active) hue else scheme.onSurface.copy(alpha = 0.88f)
             } else {
-                if (dark) hue else hue.copy(red = hue.red * 0.75f, green = hue.green * 0.75f, blue = hue.blue * 0.75f)
+                if (dark || prismSynthOn) hue else hue.copy(red = hue.red * 0.75f, green = hue.green * 0.75f, blue = hue.blue * 0.75f)
+            }
+            val tileMod = if (prismSynthOn && a.toggle == null) {
+                val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                Modifier.clickable(
+                    interactionSource = interaction,
+                    indication = rememberRefractiveRipple(bounded = true),
+                    onClickLabel = a.label,
+                    onClick = { onPick(a) },
+                )
+            } else {
+                Modifier.actionTap(a) { onPick(a) }
             }
             Column(
-                Modifier.weight(1f).clip(LocalUi.current.tile).actionTap(a) { onPick(a) }
+                Modifier.weight(1f).clip(LocalUi.current.tile).then(tileMod)
                     .padding(horizontal = 4.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
                 Box(
-                    Modifier.size(46.dp).clip(CircleShape).background(circleBg)
+                    Modifier.size(46.dp).clip(CircleShape)
                         .then(
-                            if (unifiedTone && i == 0) Modifier.border(0.9.dp, hue.copy(alpha = 0.45f), CircleShape)
-                            else if (a.active) Modifier.spectrumRing(CircleShape)
-                            else Modifier,
+                            if (prismSynthOn) {
+                                Modifier.chromaticPrismOverlay(
+                                    shape = CircleShape,
+                                    active = a.active || (unifiedTone && i == 0),
+                                    accentColor = hue,
+                                )
+                            } else {
+                                Modifier.background(circleBg)
+                                    .then(
+                                        if (unifiedTone && i == 0) Modifier.border(0.9.dp, hue.copy(alpha = 0.45f), CircleShape)
+                                        else if (a.active) Modifier.spectrumRing(CircleShape)
+                                        else Modifier,
+                                    )
+                            },
                         ),
                     contentAlignment = Alignment.Center,
-                ) { Icon(a.icon, null, Modifier.size(23.dp), tint = iconTint) }
+                ) { Icon(a.icon, null, Modifier.size(23.dp).crystalReadabilityIconShadow(), tint = iconTint) }
                 Spacer(Modifier.height(7.dp))
                 Text(
-                    a.value ?: a.label, style = MaterialTheme.typography.labelMedium, color = if (a.active || (unifiedTone && i == 0)) scheme.onSurface else scheme.onSurfaceVariant,
+                    a.value ?: a.label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        shadow = if (prismTokens.isCrystalCut) PrismDesignTokens.CRYSTAL_READABILITY_SHADOW else null,
+                    ),
+                    color = if (a.active || (unifiedTone && i == 0)) scheme.onSurface else scheme.onSurfaceVariant,
                     // Two lines: "Remove download" (#471) and longer words in other languages weren't cut short.
                     maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                 )
@@ -273,6 +350,8 @@ fun ActionGroup(title: String?, items: List<ActionItem>, onPick: (ActionItem) ->
     val ui = LocalUi.current
     val dark = com.prism.music.ui.theme.LocalIsDark.current
     val scheme = MaterialTheme.colorScheme
+    val prismTokens = LocalPrismDesignTokens.current
+    val prismSynthOn = prismTokens.isPrismSynth
     val cardShape = ui.card as? androidx.compose.foundation.shape.RoundedCornerShape
         ?: com.prism.music.ui.theme.AppCorners.LargeShape
     val recessedTint = com.prism.music.custom.CustomLiquidGlass.recessedGlassFill(
@@ -282,7 +361,19 @@ fun ActionGroup(title: String?, items: List<ActionItem>, onPick: (ActionItem) ->
     )
     Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp)) {
         if (title != null) Eyebrow(title, Modifier.padding(start = 8.dp, bottom = 8.dp))
-        if (com.prism.music.custom.CustomLiquidGlass.isHazeReady()) {
+        if (prismSynthOn) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(cardShape)
+                    .chromaticPrismOverlay(shape = cardShape, active = false),
+            ) {
+                items.forEachIndexed { i, a ->
+                    if (i > 0) OpticalFiberDivider(Modifier.padding(start = 54.dp, end = 14.dp))
+                    ActionRow(a) { onPick(a) }
+                }
+            }
+        } else if (com.prism.music.custom.CustomLiquidGlass.isHazeReady()) {
             com.prism.music.custom.CustomLiquidGlass.SurfaceGlassBox(
                 modifier = Modifier.fillMaxWidth(),
                 shape = cardShape,
@@ -321,24 +412,43 @@ fun ActionGroup(title: String?, items: List<ActionItem>, onPick: (ActionItem) ->
 @Composable
 private fun ActionRow(a: ActionItem, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val prismTokens = LocalPrismDesignTokens.current
+    val prismSynthOn = prismTokens.isPrismSynth
     val ink = when {
         a.danger -> scheme.error
         else -> scheme.onSurface
     }
+    val rowClick = if (a.toggle != null) {
+        Modifier.actionTap(a, onClick)
+    } else if (prismSynthOn) {
+        val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        Modifier.clickable(
+            interactionSource = interaction,
+            indication = rememberRefractiveRipple(bounded = true),
+            onClick = onClick,
+        )
+    } else {
+        Modifier.clickable(onClick = onClick)
+    }
     Row(
-        Modifier.fillMaxWidth().then(if (a.toggle != null) Modifier.actionTap(a, onClick) else Modifier.clickable(onClick = onClick))
+        Modifier.fillMaxWidth().then(rowClick)
             .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            a.icon, null, Modifier.size(22.dp),
+            a.icon, null, Modifier.size(22.dp).crystalReadabilityIconShadow(),
             tint = when { a.danger -> scheme.error; a.active -> scheme.onSurface; else -> scheme.onSurfaceVariant },
         )
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                a.label, style = MaterialTheme.typography.bodyLarge,
-                color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                a.label,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    shadow = if (prismTokens.isCrystalCut) PrismDesignTokens.CRYSTAL_READABILITY_SHADOW else null,
+                ),
+                color = ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             if (!a.subtitle.isNullOrBlank()) {
                 Text(
@@ -353,6 +463,6 @@ private fun ActionRow(a: ActionItem, onClick: () -> Unit) {
         if (a.value != null) Text(
             a.value, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
             color = if (a.active) scheme.onSurface else scheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp),
-        ) else if (a.active) Icon(PrismIcons.Check, null, Modifier.size(20.dp), tint = scheme.onSurface)
+        ) else if (a.active) Icon(PrismIcons.Check, null, Modifier.size(20.dp).crystalReadabilityIconShadow(), tint = scheme.onSurface)
     }
 }

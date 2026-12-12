@@ -335,9 +335,9 @@ object GlassTiltReflection {
         val ty = tilt.y.coerceIn(-1f, 1f)
         val magnitude = hypot(tx, ty).coerceIn(0f, 1f)
         if (magnitude < 0.025f) return GlassTiltSheen(0.5f, 0f, 0f)
-        val diagonal = (tx * 0.82f + ty * 0.48f).coerceIn(-1f, 1f)
-        val sweepFrac = (0.5f + diagonal * 0.75f).coerceIn(-0.25f, 1.25f)
-        val ramp = ((magnitude - 0.025f) / 0.38f).coerceIn(0f, 1f)
+        val diagonal = (tx * 0.98f + ty * 0.56f).coerceIn(-1.25f, 1.25f)
+        val sweepFrac = (0.5f + diagonal * 0.82f).coerceIn(-0.45f, 1.45f)
+        val ramp = ((magnitude - 0.025f) / 0.34f).coerceIn(0f, 1f)
         val smooth = ramp * ramp * (3f - 2f * ramp)
         val s = intensityScale.coerceIn(0.6f, 1.35f)
         val maxSheen = if (dark) 0.21f else 0.32f
@@ -368,12 +368,12 @@ object GlassTiltReflection {
         val cy = height * 0.5f
         val halfDiag = hypot(width, height) * 0.5f
         val baseAngle = atan2(height, width)
-        val deltaAngle = (tx * 1.18f + ty * 0.48f).coerceIn(-1.40f, 1.40f)
+        val deltaAngle = (tx * 2.15f + ty * 1.15f).coerceIn(-2.55f, 2.55f)
         val angle = baseAngle + deltaAngle
         val dx = cos(angle) * halfDiag
         val dy = sin(angle) * halfDiag
-        val shiftX = tx * width * 0.24f
-        val shiftY = ty * height * 0.20f
+        val shiftX = tx * width * 0.42f
+        val shiftY = ty * height * 0.34f
         return Offset(cx - dx + shiftX, cy - dy + shiftY) to Offset(cx + dx + shiftX, cy + dy + shiftY)
     }
 
@@ -392,8 +392,8 @@ object GlassTiltReflection {
         }
         val tx = tilt.x.coerceIn(-1f, 1f)
         val ty = tilt.y.coerceIn(-1f, 1f)
-        val xFrac = (baseXFrac + tx * 0.56f).coerceIn(0.05f, 0.95f)
-        val yFrac = (baseYFrac + ty * 0.34f).coerceIn(0.04f, 0.72f)
+        val xFrac = (baseXFrac + tx * 0.86f).coerceIn(-0.08f, 1.08f)
+        val yFrac = (baseYFrac + ty * 0.58f).coerceIn(-0.05f, 0.92f)
         return Offset(width * xFrac, height * yFrac)
     }
 }

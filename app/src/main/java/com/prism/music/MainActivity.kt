@@ -1563,9 +1563,15 @@ internal fun TabItem(
     val c = LocalContainer.current
     val tabInteraction = remember { MutableInteractionSource() }
     val tabGlassOn = CustomLiquidGlass.isEnabled()
+    val prismSynthOn = com.prism.music.custom.LocalPrismDesignTokens.current.isPrismSynth
+    val tabIndication = if (prismSynthOn) {
+        com.prism.music.custom.rememberRefractiveRipple(bounded = true)
+    } else {
+        androidx.compose.material3.ripple(bounded = true)
+    }
     val pressMod = if (tabGlassOn) with(CustomLiquidGlass) { Modifier.liquidGlassPress(tabInteraction, scaleDown = com.prism.music.custom.LiquidCapsuleMotion.BUTTON_PRESS_SCALE) } else Modifier
     val click = pressMod.combinedClickable(
-        interactionSource = tabInteraction, indication = null, onClickLabel = tab.label,
+        interactionSource = tabInteraction, indication = tabIndication, onClickLabel = tab.label,
         onLongClickLabel = if (tab.route == Routes.SETTINGS) tr(R.string.customize_this) else null,
         onLongClick = if (tab.route == Routes.SETTINGS) ({ c.customizing.value = !c.customizing.value }) else null,
         onClick = onClick,
@@ -1613,7 +1619,7 @@ internal fun TabItem(
         // The picked tab's name under its icon, as "Always" places it (#291: it grew into a capsule with the name beside
         // the icon, which a long name pushed off the tab); the other tabs show their icons alone.
         NavLabels.SELECTED -> Column(
-            modifier.then(spectrumLine).then(click),
+            modifier.clip(RoundedCornerShape(26.dp)).then(spectrumLine).then(click),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -1630,14 +1636,14 @@ internal fun TabItem(
                 )
             }
         }
-        NavLabels.NEVER -> Box(modifier.then(spectrumLine).then(click), contentAlignment = Alignment.Center) {
+        NavLabels.NEVER -> Box(modifier.clip(RoundedCornerShape(26.dp)).then(spectrumLine).then(click), contentAlignment = Alignment.Center) {
             Box(Modifier.size(52.dp, 40.dp).clip(CircleShape).background(indicator), contentAlignment = Alignment.Center) {
                 Icon(icon, tab.label, tint = fg, modifier = Modifier.size(24.dp).crystalReadabilityIconShadow().then(if (selected) Modifier.tabTint(tabTint) else Modifier))
             }
         }
         // Words only (1.7.6): the tabs' names, no icons; the current one bolder.
         // Five or six tabs: the names get smaller rather than cut short.
-        NavLabels.WORDS -> Box(modifier.then(spectrumLine).then(click), contentAlignment = Alignment.Center) {
+        NavLabels.WORDS -> Box(modifier.clip(RoundedCornerShape(26.dp)).then(spectrumLine).then(click), contentAlignment = Alignment.Center) {
             Box(Modifier.height(40.dp).clip(CircleShape).background(indicator).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
                 Text(
                     tab.label, color = fg, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -1670,15 +1676,26 @@ internal fun MinimalTab(
     val minGlassOn = CustomLiquidGlass.isEnabled()
     val minGlassScale = CustomLiquidGlass.intensityScale()
     val minCrystal = CustomLiquidGlass.isCrystalTone()
+    val prismSynthOn = com.prism.music.custom.LocalPrismDesignTokens.current.isPrismSynth
+    val minIndication = if (prismSynthOn) {
+        com.prism.music.custom.rememberRefractiveRipple(bounded = true)
+    } else {
+        androidx.compose.material3.ripple(bounded = true)
+    }
     val dark = com.prism.music.ui.theme.LocalIsDark.current
     Box(
         modifier.size(54.dp, height)
             .let { m -> if (minGlassOn) with(CustomLiquidGlass) { m.liquidGlassPress(minInteraction, scaleDown = com.prism.music.custom.LiquidCapsuleMotion.BUTTON_PRESS_SCALE) } else m }
             .clip(CircleShape)
-            .background(bg)
+            .background(if (prismSynthOn && selected && showOwnIndicator) Color.Transparent else bg)
             .let { m ->
-                if (minGlassOn && selected && showOwnIndicator) {
-                    with(CustomLiquidGlass) {
+                when {
+                    prismSynthOn && selected && showOwnIndicator -> m.chromaticPrismOverlay(
+                        shape = CircleShape,
+                        active = true,
+                        accentColor = if (accent) scheme.primary else Color.Unspecified,
+                    )
+                    minGlassOn && selected && showOwnIndicator -> with(CustomLiquidGlass) {
                         m.liquidGlassChrome(
                             shape = CircleShape,
                             dark = !dark,
@@ -1689,16 +1706,17 @@ internal fun MinimalTab(
                             borderWidth = 0.9.dp,
                         )
                     }
-                } else m
+                    else -> m
+                }
             }
             .then(tabMark(tab.route))
-            .clickable(interactionSource = minInteraction, indication = null, onClickLabel = tab.label, onClick = onClick),
+            .clickable(interactionSource = minInteraction, indication = minIndication, onClickLabel = tab.label, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             if (selected) tab.selectedIcon else tab.icon, tab.label,
-            tint = if (!selected) scheme.onSurfaceVariant else if (accent) scheme.onPrimary else scheme.surface,
-            modifier = Modifier.size(23.dp).then(if (selected && tint == com.prism.music.data.prefs.TabTint.LIGHT) Modifier.tabTint(tint) else Modifier),
+            tint = if (!selected) scheme.onSurfaceVariant else if (prismSynthOn) Color.White else if (accent) scheme.onPrimary else scheme.surface,
+            modifier = Modifier.size(23.dp).crystalReadabilityIconShadow().then(if (selected && tint == com.prism.music.data.prefs.TabTint.LIGHT) Modifier.tabTint(tint) else Modifier),
         )
     }
 }

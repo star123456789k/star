@@ -1,6 +1,8 @@
 package com.prism.music.ui.player
 
 import com.prism.music.R
+import com.prism.music.custom.chromaticPrismOverlay
+import com.prism.music.custom.crystalReadabilityIconShadow
 import com.prism.music.tr
 import com.prism.music.trp
 import androidx.compose.foundation.layout.ColumnScope
@@ -492,21 +494,6 @@ fun ThinSlider(
                                 ),
                                 size = Size(playedW, size.height),
                                 cornerRadius = r,
-                                blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
-                            )
-                            // 진행 끝점(헤드) 광섬유 발광 코어 (앨범 강조색 60% + 시안 프리즘 40%)
-                            val tipX = (playedW - r.x * 0.75f).coerceIn(r.x, size.width - r.x)
-                            val tipR = (size.height * 1.15f).coerceAtLeast(8.dp.toPx())
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    0.0f to Color.White.copy(alpha = (0.72f * disp).coerceIn(0.40f, 0.90f)),
-                                    0.45f to blendedTipGlow.copy(alpha = (0.36f * disp).coerceIn(0.18f, 0.52f)),
-                                    1.0f to Color.Transparent,
-                                    center = Offset(tipX, size.height * 0.5f),
-                                    radius = tipR,
-                                ),
-                                radius = tipR,
-                                center = Offset(tipX, size.height * 0.5f),
                                 blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
                             )
                         }
@@ -1904,30 +1891,50 @@ fun OutputCaption() {
     // Where the sound goes, after a dot of split light; while casting, a glass pill with the cast mark, so it's plain
     // the music is playing somewhere else.
     val away = castLabel != null
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val outputInteraction = remember { MutableInteractionSource() }
+    val outputClick = if (prismTokens.isPrismSynth) {
+        Modifier.clickable(
+            interactionSource = outputInteraction,
+            indication = com.prism.music.custom.rememberRefractiveRipple(bounded = true),
+            onClick = { picking = true },
+        )
+    } else {
+        Modifier.clickable { picking = true }
+    }
     Row(
         Modifier.clip(CircleShape)
             .then(
-                if (away) Modifier.background(Color.White.copy(alpha = 0.12f)).border(1.dp, com.prism.music.ui.theme.PrismTokens.spectrum, CircleShape)
-                else Modifier.background(Color.White.copy(alpha = 0.08f)).border(0.6.dp, Color.White.copy(alpha = 0.14f), CircleShape),
+                when {
+                    prismTokens.isPrismSynth -> Modifier.chromaticPrismOverlay(
+                        shape = CircleShape,
+                        active = away,
+                        accentColor = if (away) Color(0xFF5CEBFF) else Color.Unspecified,
+                    )
+                    away -> Modifier.background(Color.White.copy(alpha = 0.12f)).border(1.dp, com.prism.music.ui.theme.PrismTokens.spectrum, CircleShape)
+                    else -> Modifier.background(Color.White.copy(alpha = 0.08f)).border(0.6.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                },
             )
-            .clickable { picking = true }
+            .then(outputClick)
             .padding(horizontal = if (away) 12.dp else 10.dp, vertical = if (away) 5.dp else 4.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (away) Icon(PrismIcons.Cast, null, Modifier.size(14.dp), tint = Color.White)
+        if (away) Icon(PrismIcons.Cast, null, Modifier.size(14.dp).crystalReadabilityIconShadow(), tint = Color.White)
         else Box(Modifier.size(6.dp).clip(CircleShape).background(com.prism.music.ui.theme.PrismTokens.spectrumRing()))
         Spacer(Modifier.width(7.dp))
         Text(
             castLabel ?: current?.let { outputLabel(it, phoneName) } ?: phoneName,
-            style = MaterialTheme.typography.labelMedium,
-            color = Color.White.copy(alpha = if (away) 0.95f else 0.78f),
+            style = MaterialTheme.typography.labelMedium.copy(
+                shadow = if (prismTokens.isCrystalCut) com.prism.music.custom.PrismDesignTokens.CRYSTAL_READABILITY_SHADOW else null,
+            ),
+            color = Color.White.copy(alpha = if (away) 0.96f else 0.84f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
         )
         if (!away) {
             Spacer(Modifier.width(6.dp))
-            Icon(PrismIcons.Cast, tr(R.string.play_on_a_speaker_or_tv), Modifier.size(13.dp), tint = Color.White.copy(alpha = 0.72f))
+            Icon(PrismIcons.Cast, tr(R.string.play_on_a_speaker_or_tv), Modifier.size(13.dp).crystalReadabilityIconShadow(), tint = Color.White.copy(alpha = 0.78f))
         }
     }
     if (picking) OutputPickerSheet(phoneName) { picking = false }
@@ -1948,28 +1955,46 @@ fun SleepBadge(modifier: Modifier = Modifier) {
     LaunchedEffect(sleepAt, lifecycle) { if (sleepAt > 0) lifecycle.tickWhileShown(15_000) { now = System.currentTimeMillis() } }
     val left = if (endOfSong) tr(R.string.song_end) else tr(R.string.min, ((sleepAt - now) / 60_000).coerceAtLeast(0) + 1)
     var open by remember { mutableStateOf(false) }
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
     val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
+    val sleepInteraction = remember { MutableInteractionSource() }
+    val sleepClick = if (prismTokens.isPrismSynth) {
+        Modifier.clickable(
+            interactionSource = sleepInteraction,
+            indication = com.prism.music.custom.rememberRefractiveRipple(bounded = true),
+            onClick = { open = true },
+        )
+    } else {
+        Modifier.clickable { open = true }
+    }
     Row(
         modifier.clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.10f))
             .then(
-                if (glassOn) {
-                    Modifier
+                when {
+                    prismTokens.isPrismSynth -> Modifier.chromaticPrismOverlay(shape = CircleShape, active = true)
+                    glassOn -> Modifier
+                        .background(Color.White.copy(alpha = 0.10f))
                         .background(com.prism.music.custom.CustomLiquidGlass.topMeniscusBrush(dark = true, intensity = glassScale))
                         .border(0.75.dp, com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = true, intensity = glassScale), CircleShape)
-                } else {
-                    Modifier
+                    else -> Modifier.background(Color.White.copy(alpha = 0.10f))
                 },
             )
-            .clickable { open = true }
+            .then(sleepClick)
             .padding(horizontal = 9.dp, vertical = 3.dp)
             .semantics(mergeDescendants = true) { contentDescription = tr(R.string.sleep_timer_tap_to_change_it, left) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(PrismIcons.Moon, null, Modifier.size(13.dp), tint = Color.White.copy(alpha = 0.85f))
+        Icon(PrismIcons.Moon, null, Modifier.size(13.dp).crystalReadabilityIconShadow(), tint = Color.White.copy(alpha = 0.88f))
         Spacer(Modifier.width(5.dp))
-        Text(left, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.85f), maxLines = 1)
+        Text(
+            left,
+            style = MaterialTheme.typography.labelMedium.copy(
+                shadow = if (prismTokens.isCrystalCut) com.prism.music.custom.PrismDesignTokens.CRYSTAL_READABILITY_SHADOW else null,
+            ),
+            color = Color.White.copy(alpha = 0.90f),
+            maxLines = 1,
+        )
     }
     if (open) SleepTimerDialog { open = false }
 }

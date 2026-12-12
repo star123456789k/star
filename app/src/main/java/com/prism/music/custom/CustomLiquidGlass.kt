@@ -1017,21 +1017,25 @@ object CustomLiquidGlass {
                             }
                             if (tiltSheen != null && tiltSheen.sheenAlpha > 0.008f) {
                                 val sf = tiltSheen.sweepFrac
-                                val edgeL = ((sf + 0.22f) / 0.36f).coerceIn(0f, 1f)
-                                val edgeR = ((1.22f - sf) / 0.36f).coerceIn(0f, 1f)
+                                val edgeL = ((sf + 0.45f) / 0.55f).coerceIn(0f, 1f)
+                                val edgeR = ((1.45f - sf) / 0.55f).coerceIn(0f, 1f)
                                 val edgeAtten = (edgeL * edgeL * (3f - 2f * edgeL)) * (edgeR * edgeR * (3f - 2f * edgeR))
-                                val sa = (tiltSheen.sheenAlpha * (0.35f + 0.65f * edgeAtten)).coerceIn(0f, 0.26f)
+                                val sa = (tiltSheen.sheenAlpha * (0.38f + 0.62f * edgeAtten)).coerceIn(0f, 0.26f)
                                 if (sa > 0.006f) {
                                     val cx = w * sf
-                                    val bandHalf = max(w * 0.32f, min(w, h) * 0.45f)
+                                    val bandHalf = max(w * 0.52f, min(w, h) * 0.78f)
                                     val sweepBrush = Brush.linearGradient(
                                         0.00f to Color.Transparent,
-                                        0.28f to sheenTint.copy(alpha = sa * 0.42f),
+                                        0.14f to sheenTint.copy(alpha = sa * 0.10f),
+                                        0.28f to sheenTint.copy(alpha = sa * 0.34f),
+                                        0.40f to Color.White.copy(alpha = sa * 0.72f),
                                         0.50f to Color.White.copy(alpha = sa),
-                                        0.72f to sheenTint.copy(alpha = sa * 0.36f),
+                                        0.60f to Color.White.copy(alpha = sa * 0.70f),
+                                        0.72f to sheenTint.copy(alpha = sa * 0.32f),
+                                        0.86f to sheenTint.copy(alpha = sa * 0.09f),
                                         1.00f to Color.Transparent,
-                                        start = Offset(cx - bandHalf, -h * 0.08f),
-                                        end = Offset(cx + bandHalf, h * 1.08f),
+                                        start = Offset(cx - bandHalf, -h * 0.12f),
+                                        end = Offset(cx + bandHalf, h * 1.12f),
                                     )
                                     drawRect(brush = sweepBrush, blendMode = BlendMode.Screen)
                                 }
@@ -1042,8 +1046,8 @@ object CustomLiquidGlass {
                             if (staticTilt) {
                                 drawRect(facetBrush, blendMode = BlendMode.Screen)
                             } else {
-                                val fdx = tilt.x * w * 0.32f
-                                val fdy = tilt.y * h * 0.16f
+                                val fdx = tilt.x * w * 0.64f
+                                val fdy = tilt.y * h * 0.38f
                                 translate(left = fdx, top = fdy) {
                                     drawRect(
                                         brush = facetBrush,

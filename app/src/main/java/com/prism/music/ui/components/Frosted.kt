@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
+import com.prism.music.custom.chromaticPrismOverlay
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -514,6 +515,13 @@ val LocalPageBackdrop = compositionLocalOf<PageBackdrop?> { null }
  */
 @Composable
 fun Modifier.pane(shape: Shape, fallback: Color = Color.Unspecified): Modifier {
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    if (prismTokens.isPrismSynth) {
+        return clip(shape).chromaticPrismOverlay(
+            shape = shape,
+            active = false,
+        )
+    }
     val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     val scale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
     val crystal = com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
@@ -613,6 +621,7 @@ fun FrostedPanel(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val dark = LocalIsDark.current
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
     val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     val scale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
     val crystal = com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
@@ -621,24 +630,38 @@ fun FrostedPanel(
     } else {
         Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) 0.16f else 0.7f), Color.White.copy(alpha = 0.02f)))
     }
+    val clickMod = if (onClick != null) {
+        if (prismTokens.isPrismSynth) {
+            val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            Modifier.clickable(
+                interactionSource = interaction,
+                indication = com.prism.music.custom.rememberRefractiveRipple(bounded = true),
+                onClick = onClick,
+            )
+        } else {
+            Modifier.clickable(onClick = onClick)
+        }
+    } else Modifier
     Column(
-        modifier.clip(shape).background(frostFill(if (extended) (if (crystal) 1.06f else 1.15f) else 1f))
+        modifier.clip(shape)
             .let { m ->
-                if (extended) {
-                    with(com.prism.music.custom.CustomLiquidGlass) {
-                        m.liquidGlassChrome(
-                            shape = shape,
-                            dark = dark,
-                            intensity = scale * 0.86f,
-                            crystal = crystal,
-                            borderWidth = if (crystal) 1.0.dp else 0.9.dp,
-                        )
+                when {
+                    prismTokens.isPrismSynth -> m.chromaticPrismOverlay(shape = shape, active = false)
+                    extended -> m.background(frostFill(if (crystal) 1.06f else 1.15f)).let { inner ->
+                        with(com.prism.music.custom.CustomLiquidGlass) {
+                            inner.liquidGlassChrome(
+                                shape = shape,
+                                dark = dark,
+                                intensity = scale * 0.86f,
+                                crystal = crystal,
+                                borderWidth = if (crystal) 1.0.dp else 0.9.dp,
+                            )
+                        }
                     }
-                } else {
-                    m.border(0.7.dp, rim, shape)
+                    else -> m.background(frostFill(1f)).border(0.7.dp, rim, shape)
                 }
             }
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+            .then(clickMod),
         content = content,
     )
 }
