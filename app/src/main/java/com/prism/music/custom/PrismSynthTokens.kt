@@ -2,7 +2,9 @@ package com.prism.music.custom
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -39,6 +41,7 @@ enum class PrismBackdropMode {
 enum class PrismSurfaceMaterial {
     LIQUID_GLASS,
     OBSIDIAN_OPTICAL_SLAB,
+    CRYSTAL_CUT_GLASS,
 }
 
 enum class PrismRimStyle {
@@ -101,6 +104,7 @@ data class PrismNumericStyle(
 data class PrismDesignTokens(
     val style: VisualThemeStyle,
     val isPrismSynth: Boolean,
+    val isCrystalCut: Boolean,
     val obsidianBaseColor: Color,
     val intensityLevel: Int,
     val intensityScale: Float,
@@ -121,13 +125,25 @@ data class PrismDesignTokens(
         val OBSIDIAN_BASE: Color = Color(0xFF04060A)
         const val PRISM_SYNTH_MOOD_ALPHA_MULTIPLIER: Float = 0.55f
 
+        /**
+         * Subtle dark drop shadow applied automatically to text on high-transparency Cut Crystal
+         * surfaces (`isCrystalCut == true`) to guarantee crisp legibility over scrolling artwork.
+         */
+        val CRYSTAL_READABILITY_SHADOW: Shadow = Shadow(
+            color = Color.Black.copy(alpha = 0.48f),
+            offset = Offset(0f, 1.5f),
+            blurRadius = 6f,
+        )
+
         fun resolve(
             style: VisualThemeStyle,
             intensityLevel: Int = CustomSettings.DEFAULT_LIQUID_GLASS_TONE,
             performanceConstrained: Boolean = false,
+            crystalCutEnabled: Boolean = false,
         ): PrismDesignTokens {
             val level = intensityLevel.coerceIn(0, 2)
             val isSynth = style == VisualThemeStyle.PRISM_SYNTH
+            val isCrystalCut = isSynth && crystalCutEnabled
             val baseIntensity = CustomSettings.liquidGlassIntensityMultiplier(level)
             val effectiveIntensity = if (performanceConstrained) {
                 (baseIntensity * 0.78f).coerceAtLeast(0.55f)
@@ -142,11 +158,11 @@ data class PrismDesignTokens(
                 else -> 1.00f
             } * if (performanceConstrained) 0.78f else 1.0f
 
-            val auroraSat = when (level) {
+            val auroraSat = (when (level) {
                 0 -> 0.80f
                 2 -> 1.25f
                 else -> 1.00f
-            }
+            }) * if (isCrystalCut) PrismSynthPalette.CRYSTAL_AURORA_SATURATION_BOOST else 1.0f
 
             val lyricsHalo = when (level) {
                 0 -> 0.68f
@@ -163,6 +179,7 @@ data class PrismDesignTokens(
             return PrismDesignTokens(
                 style = style,
                 isPrismSynth = isSynth,
+                isCrystalCut = isCrystalCut,
                 obsidianBaseColor = OBSIDIAN_BASE,
                 intensityLevel = level,
                 intensityScale = effectiveIntensity,
@@ -171,7 +188,11 @@ data class PrismDesignTokens(
                 lyricsHaloScale = lyricsHalo,
                 auraGlowScale = auraGlow,
                 backdropMode = if (isSynth) PrismBackdropMode.OBSIDIAN_FLUID_AURORA else PrismBackdropMode.STANDARD,
-                surfaceMaterial = if (isSynth) PrismSurfaceMaterial.OBSIDIAN_OPTICAL_SLAB else PrismSurfaceMaterial.LIQUID_GLASS,
+                surfaceMaterial = when {
+                    isCrystalCut -> PrismSurfaceMaterial.CRYSTAL_CUT_GLASS
+                    isSynth -> PrismSurfaceMaterial.OBSIDIAN_OPTICAL_SLAB
+                    else -> PrismSurfaceMaterial.LIQUID_GLASS
+                },
                 rimStyle = if (isSynth) PrismRimStyle.PRISM_DISPERSION_HAIRLINE else PrismRimStyle.SPECULAR_BEVEL,
                 rippleStyle = if (isSynth) PrismRippleStyle.OPTICAL_PULSE_RING else PrismRippleStyle.MATERIAL_STANDARD,
                 numericStyle = PrismNumericStyle.resolve(isPrismSynth = isSynth),
@@ -221,6 +242,12 @@ object PrismSynthPalette {
     const val AURORA_SATURATION_MIN = 0.42f
     const val AURORA_SATURATION_MAX = 0.76f
     const val AURORA_SATURATION_MAX_VIVID = 0.88f
+
+    // Cut Crystal ('크리스탈 톤 확장') sub-mode aurora boost: +10% saturation & +0.04 lightness
+    const val CRYSTAL_AURORA_LIGHTNESS_LIFT = 0.04f
+    const val CRYSTAL_AURORA_SATURATION_BOOST = 1.10f
+    const val CRYSTAL_AURORA_SATURATION_MAX = 0.84f
+    const val CRYSTAL_AURORA_SATURATION_MAX_VIVID = 0.94f
 
     const val FIBER_LIGHTNESS_MIN = 0.68f
     const val FIBER_LIGHTNESS_MAX = 0.86f
@@ -294,6 +321,7 @@ object PrismSynthPalette {
         hueShiftDeg: Float = 0f,
         fallbackHueDeg: Float = FALLBACK_AURORA_HUE_PRIMARY,
         targetLightnessBias: Float = 0f,
+        crystalCut: Boolean = false,
     ): Color {
         val level = intensityLevel.coerceIn(0, 2)
         val (rawH, rawS, rawL) = toHsl(source)
@@ -304,24 +332,38 @@ object PrismSynthPalette {
         val baseHue = if (isExtremeAchromatic) fallbackHueDeg else rawH
         val hue = ((baseHue + hueShiftDeg) % 360f + 360f) % 360f
 
-        val satCeiling = if (level >= 2) AURORA_SATURATION_MAX_VIVID else AURORA_SATURATION_MAX
+        val satCeiling = when {
+            crystalCut && level >= 2 -> CRYSTAL_AURORA_SATURATION_MAX_VIVID
+            crystalCut -> CRYSTAL_AURORA_SATURATION_MAX
+            level >= 2 -> AURORA_SATURATION_MAX_VIVID
+            else -> AURORA_SATURATION_MAX
+        }
+        val satMin = if (crystalCut) {
+            (AURORA_SATURATION_MIN * CRYSTAL_AURORA_SATURATION_BOOST).coerceAtMost(satCeiling)
+        } else {
+            AURORA_SATURATION_MIN
+        }
         val satScale = when (level) {
             0 -> 0.86f
             2 -> 1.18f
             else -> 1.0f
         }
-        val baseSat = if (isExtremeAchromatic) 0.52f else rawS * satScale
+        val crystalSatMul = if (crystalCut) CRYSTAL_AURORA_SATURATION_BOOST else 1.0f
+        val baseSat = (if (isExtremeAchromatic) 0.52f else rawS * satScale) * crystalSatMul
         // Soften harsh neon yellow/lime slightly inside the safe band so obsidian backdrops stay lush.
         val yellowGuard = if (hue in 45f..78f) 0.86f else 1.0f
-        val clampedSat = (baseSat * yellowGuard).coerceIn(AURORA_SATURATION_MIN, satCeiling)
+        val clampedSat = (baseSat * yellowGuard).coerceIn(satMin, satCeiling)
 
-        // Remap arbitrary album lightness smoothly into [0.06f..0.22f] so dark/white covers never collapse.
+        // Remap arbitrary album lightness smoothly into [0.06f..0.22f] (+0.04f in Cut Crystal mode).
+        val lightnessLift = if (crystalCut) CRYSTAL_AURORA_LIGHTNESS_LIFT else 0f
+        val minL = AURORA_LIGHTNESS_MIN + lightnessLift
+        val maxL = AURORA_LIGHTNESS_MAX + lightnessLift
         val mappedL = if (isExtremeAchromatic) {
-            0.13f + targetLightnessBias
+            0.13f + lightnessLift + targetLightnessBias
         } else {
-            AURORA_LIGHTNESS_MIN + (rawL.coerceIn(0.05f, 0.95f) * (AURORA_LIGHTNESS_MAX - AURORA_LIGHTNESS_MIN)) + targetLightnessBias
+            minL + (rawL.coerceIn(0.05f, 0.95f) * (AURORA_LIGHTNESS_MAX - AURORA_LIGHTNESS_MIN)) + targetLightnessBias
         }
-        val clampedL = mappedL.coerceIn(AURORA_LIGHTNESS_MIN, AURORA_LIGHTNESS_MAX)
+        val clampedL = mappedL.coerceIn(minL, maxL)
         return fromHsl(hue, clampedSat, clampedL)
     }
 
@@ -373,6 +415,7 @@ object PrismSynthPalette {
         secondary: Color = primary,
         tertiary: Color = primary,
         intensityLevel: Int = CustomSettings.DEFAULT_LIQUID_GLASS_TONE,
+        crystalCut: Boolean = false,
     ): PrismSynthColors {
         val (h1, s1, _) = toHsl(primary)
         val (h2, s2, _) = toHsl(secondary)
@@ -387,6 +430,7 @@ object PrismSynthPalette {
             hueShiftDeg = 0f,
             fallbackHueDeg = FALLBACK_AURORA_HUE_PRIMARY,
             targetLightnessBias = 0.01f,
+            crystalCut = crystalCut,
         )
         val aurora2 = clampAuroraColor(
             source = if (s2 < ACHROMATIC_SAT_THRESHOLD && s1 >= ACHROMATIC_SAT_THRESHOLD) primary else secondary,
@@ -394,6 +438,7 @@ object PrismSynthPalette {
             hueShiftDeg = secShift,
             fallbackHueDeg = FALLBACK_AURORA_HUE_SECONDARY,
             targetLightnessBias = -0.02f,
+            crystalCut = crystalCut,
         )
         val aurora3 = clampAuroraColor(
             source = if (s3 < ACHROMATIC_SAT_THRESHOLD && s1 >= ACHROMATIC_SAT_THRESHOLD) primary else tertiary,
@@ -401,6 +446,7 @@ object PrismSynthPalette {
             hueShiftDeg = terShift,
             fallbackHueDeg = FALLBACK_AURORA_HUE_TERTIARY,
             targetLightnessBias = 0.02f,
+            crystalCut = crystalCut,
         )
         val fiber = clampFiberAccentColor(
             source = primary,

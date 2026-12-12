@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.prism.music.custom.CustomLiquidGlass
+import com.prism.music.custom.crystalReadabilityIconShadow
 import com.prism.music.data.prefs.MiniPlayerStyle
 import com.prism.music.data.prefs.MiniProgress
 import com.prism.music.data.prefs.PlayerGesture
@@ -138,7 +139,7 @@ fun MiniPlayer(
     val tint = com.prism.music.navFill(settings.navBarFill)
     val surface: @Composable (Modifier, @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) -> Unit = { m, content ->
         if (bare) Box(m, content = content)
-        else GlassSurface(m, shape = shape, tint = tint, content = content)
+        else GlassSurface(m, shape = shape, tint = tint, scrimFloor = true, content = content)
     }
 
     surface(
@@ -332,7 +333,7 @@ fun MiniPlayer(
                 }
             }
             if (settings.miniPrevButton) {
-                IconButton(onClick = { haptics.click(); pc.previous() }, modifier = Modifier.size(40.dp)) { Icon(PrismIcons.Previous, tr(R.string.widget_previous)) }
+                IconButton(onClick = { haptics.click(); pc.previous() }, modifier = Modifier.size(40.dp)) { Icon(PrismIcons.Previous, tr(R.string.widget_previous), Modifier.crystalReadabilityIconShadow()) }
             }
             // Play / pause can be left off (Reddit, 1.8.1): a tap still opens the player.
             if (!settings.view.miniPlayButton) {
@@ -359,11 +360,11 @@ fun MiniPlayer(
                 ) { Icon(if (playing) PrismIcons.Pause else PrismIcons.Play, tr(R.string.play_pause), Modifier.size(24.dp), tint = scheme.surface) }
             } else {
                 IconButton(onClick = { haptics.click(); pc.togglePlay() }, modifier = Modifier.size(44.dp)) {
-                    Icon(if (playing) PrismIcons.Pause else PrismIcons.Play, tr(R.string.play_pause), Modifier.size(if (style == MiniPlayerStyle.SLIM) 26.dp else 28.dp))
+                    Icon(if (playing) PrismIcons.Pause else PrismIcons.Play, tr(R.string.play_pause), Modifier.size(if (style == MiniPlayerStyle.SLIM) 26.dp else 28.dp).crystalReadabilityIconShadow())
                 }
             }
             if (settings.miniSkipButtons) {
-                IconButton(onClick = { haptics.click(); pc.next() }, modifier = Modifier.size(40.dp)) { Icon(PrismIcons.Next, tr(R.string.widget_next)) }
+                IconButton(onClick = { haptics.click(); pc.next() }, modifier = Modifier.size(40.dp)) { Icon(PrismIcons.Next, tr(R.string.widget_next), Modifier.crystalReadabilityIconShadow()) }
             }
         }
         if (settings.miniProgress == MiniProgress.LINE) {

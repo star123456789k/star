@@ -468,16 +468,36 @@ object CustomLiquidGlass {
 
         if (prismTokens.isPrismSynth) {
             val rounded = shape as? RoundedCornerShape ?: RoundedCornerShape(20.dp)
+            val isCrystalCut = prismTokens.isCrystalCut
             val synthChrome = Modifier.chromaticPrismOverlay(
                 shape = rounded,
                 active = active,
                 pressed = pressed,
                 accentTint = accentTint,
             )
+            val iconShadowMod = if (isCrystalCut && shape == CircleShape) {
+                Modifier.crystalReadabilityIconShadow()
+            } else {
+                Modifier
+            }
+            val crystalContent: @Composable BoxScope.() -> Unit = if (isCrystalCut) {
+                {
+                    val baseStyle = androidx.compose.material3.LocalTextStyle.current
+                    CompositionLocalProvider(
+                        androidx.compose.material3.LocalTextStyle provides baseStyle.copy(
+                            shadow = PrismDesignTokens.CRYSTAL_READABILITY_SHADOW,
+                        ),
+                    ) {
+                        content()
+                    }
+                }
+            } else {
+                content
+            }
             if (shouldSampleBackdrop() && haze != null) {
                 CompositionLocalProvider(LocalHazeState provides haze) {
                     GlassSurface(
-                        modifier = modifier,
+                        modifier = modifier.then(iconShadowMod),
                         shape = rounded,
                         tint = Color.Transparent,
                         onMedia = true,
@@ -492,6 +512,7 @@ object CustomLiquidGlass {
                 Box(
                     modifier = modifier
                         .clip(shape)
+                        .then(iconShadowMod)
                         .chromaticPrismOverlay(
                             shape = shape,
                             active = active,
@@ -499,7 +520,7 @@ object CustomLiquidGlass {
                             accentTint = accentTint,
                         ),
                     contentAlignment = contentAlignment,
-                    content = content,
+                    content = crystalContent,
                 )
             }
             return

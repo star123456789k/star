@@ -505,12 +505,14 @@ fun PrismTheme(settings: AppSettings, artworkColor: Color?, content: @Composable
     val scaled = remember(density, settings.textScale) { Density(density.density, density.fontScale * settings.textScale) }
     val visualThemeStyle = com.prism.music.custom.CustomSettings.rememberVisualThemeStyle()
     val liquidGlassTone = com.prism.music.custom.CustomSettings.rememberLiquidGlassTone()
+    val liquidGlassCrystal = com.prism.music.custom.CustomSettings.rememberLiquidGlassCrystal()
     val prismPerfConstrained = settings.performanceMode || settings.performancePauses(com.prism.music.data.prefs.PerformancePart.GLASS)
-    val prismDesignTokens = remember(visualThemeStyle, liquidGlassTone, prismPerfConstrained) {
+    val prismDesignTokens = remember(visualThemeStyle, liquidGlassTone, liquidGlassCrystal, prismPerfConstrained) {
         com.prism.music.custom.PrismDesignTokens.resolve(
             style = visualThemeStyle,
             intensityLevel = liquidGlassTone,
             performanceConstrained = prismPerfConstrained,
+            crystalCutEnabled = liquidGlassCrystal,
         )
     }
 

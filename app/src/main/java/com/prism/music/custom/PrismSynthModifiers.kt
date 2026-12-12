@@ -425,6 +425,7 @@ fun Modifier.prismListRowPressCapsule(
     return composed {
         val tokens = LocalPrismDesignTokens.current
         if (!tokens.isPrismSynth) return@composed this
+        val isCrystalCut = tokens.isCrystalCut
         val schemePrimary = MaterialTheme.colorScheme.primary
         val resolvedAccent = remember(accentColor, schemePrimary, tokens.intensityLevel) {
             val raw = if (accentColor.isSpecified) accentColor else schemePrimary
@@ -434,29 +435,91 @@ fun Modifier.prismListRowPressCapsule(
         this.drawWithCache {
             val outline = shape.createOutline(size, layoutDirection, this)
             val clipShapePath = Path().apply { addOutlineToPath(outline) }
-            val strokePx = 1.15.dp.toPx()
-            val topGloss = Brush.verticalGradient(
-                0.00f to Color.White.copy(alpha = (0.16f * disp).coerceAtMost(0.24f)),
-                0.38f to Color.White.copy(alpha = 0.04f),
-                1.00f to Color.Transparent,
-                startY = 0f,
-                endY = size.height.coerceAtLeast(1f),
-            )
+            val strokePx = (if (isCrystalCut) 1.8.dp else 1.15.dp).toPx()
+            val innerBevelPx = 0.5.dp.toPx().coerceAtLeast(1f)
+            val innerInsetPx = strokePx + 1.0.dp.toPx()
+            val topGloss = if (isCrystalCut) {
+                val diag = max(size.width, size.height).coerceAtLeast(1f)
+                Brush.linearGradient(
+                    0.00f to Color.Transparent,
+                    0.38f to Color.White.copy(alpha = 0.22f),
+                    0.42f to Color.White.copy(alpha = 0.04f),
+                    0.48f to Color.Transparent,
+                    1.00f to Color.Transparent,
+                    start = Offset.Zero,
+                    end = Offset(diag, diag),
+                )
+            } else {
+                Brush.verticalGradient(
+                    0.00f to Color.White.copy(alpha = (0.16f * disp).coerceAtMost(0.24f)),
+                    0.38f to Color.White.copy(alpha = 0.04f),
+                    1.00f to Color.Transparent,
+                    startY = 0f,
+                    endY = size.height.coerceAtLeast(1f),
+                )
+            }
+            val rimAlpha = if (isCrystalCut) PrismShaderGuardrail.crystalPrismRimAlpha(1f, disp) else (0.52f * disp).coerceAtMost(0.72f)
             val rimBrush = Brush.linearGradient(
-                0.00f to Color(0xFF28F3FF).copy(alpha = (0.52f * disp).coerceAtMost(0.72f)),
-                0.48f to Color.White.copy(alpha = 0.56f),
-                1.00f to resolvedAccent.copy(alpha = (0.48f * disp).coerceAtMost(0.68f)),
+                0.00f to Color(0xFF28F3FF).copy(alpha = rimAlpha),
+                0.35f to Color.White.copy(alpha = (rimAlpha * 1.04f).coerceAtMost(0.84f)),
+                0.68f to resolvedAccent.copy(alpha = (rimAlpha * 0.92f).coerceAtMost(0.80f)),
+                1.00f to Color(0xFFB388FF).copy(alpha = (rimAlpha * 0.88f).coerceAtMost(0.78f)),
+                start = Offset.Zero,
+                end = Offset(size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f)),
+            )
+            val innerBevelBrush = Brush.linearGradient(
+                0.0f to Color.White.copy(alpha = 0.54f),
+                1.0f to Color.White.copy(alpha = 0.22f),
                 start = Offset.Zero,
                 end = Offset(size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f)),
             )
             onDrawWithContent {
                 clipPath(clipShapePath) {
-                    drawRect(color = tokens.obsidianBaseColor.copy(alpha = 0.44f))
+                    if (isCrystalCut) {
+                        drawRect(color = Color.Black.copy(alpha = PrismShaderGuardrail.crystalClearDarkAlpha(active = true, pressed = true)))
+                        drawRect(color = Color.White.copy(alpha = PrismShaderGuardrail.crystalClearWhiteWashAlpha(active = true, pressed = true)))
+                    } else {
+                        drawRect(color = tokens.obsidianBaseColor.copy(alpha = 0.44f))
+                    }
                     drawRect(brush = topGloss)
+                    if (isCrystalCut && size.width > innerInsetPx * 2.5f && size.height > innerInsetPx * 2.5f) {
+                        val sx = ((size.width - innerInsetPx * 2f) / size.width).coerceIn(0.62f, 0.99f)
+                        val sy = ((size.height - innerInsetPx * 2f) / size.height).coerceIn(0.62f, 0.99f)
+                        scale(scaleX = sx, scaleY = sy, pivot = center) {
+                            drawOutline(outline = outline, brush = innerBevelBrush, style = Stroke(width = innerBevelPx))
+                        }
+                    }
                 }
                 drawContent()
                 drawOutline(outline = outline, brush = rimBrush, style = Stroke(width = strokePx))
             }
+        }
+    }
+}
+
+/**
+ * Zero-allocation draw-phase dark drop shadow behind white icons when `PRISM_SYNTH` Cut Crystal
+ * mode (`isCrystalCut == true`) is active, keeping icons razor-sharp over bright scrolling media.
+ */
+fun Modifier.crystalReadabilityIconShadow(): Modifier = composed {
+    val isCrystalCut = LocalPrismDesignTokens.current.isCrystalCut
+    if (!isCrystalCut) return@composed this
+    this.drawWithCache {
+        val radius = (max(size.width, size.height) * 0.68f).coerceAtLeast(1f)
+        val shadowCenter = Offset(size.width * 0.5f, size.height * 0.5f + 1.dp.toPx())
+        val shadowBrush = Brush.radialGradient(
+            0.00f to Color.Black.copy(alpha = 0.46f),
+            0.52f to Color.Black.copy(alpha = 0.22f),
+            1.00f to Color.Transparent,
+            center = shadowCenter,
+            radius = radius,
+        )
+        onDrawBehind {
+            drawCircle(
+                brush = shadowBrush,
+                radius = radius,
+                center = shadowCenter,
+            )
         }
     }
 }

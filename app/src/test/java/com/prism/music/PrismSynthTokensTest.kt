@@ -270,4 +270,76 @@ class PrismSynthTokensTest {
         assertEquals(0f, reducedIntensity, 1e-4f)
         assertEquals(0f, reducedDir, 1e-4f)
     }
+
+    @Test
+    fun crystalCutSubMode_activatesOnlyUnderPrismSynthAndBoostsAuroraAndMaterial() {
+        // LIQUID_GLASS ignores crystalCutEnabled for PrismDesignTokens.isCrystalCut
+        val liquidWithCrystal = PrismDesignTokens.resolve(
+            style = VisualThemeStyle.LIQUID_GLASS,
+            intensityLevel = 1,
+            crystalCutEnabled = true,
+        )
+        assertFalse(liquidWithCrystal.isPrismSynth)
+        assertFalse(liquidWithCrystal.isCrystalCut)
+        assertEquals(PrismSurfaceMaterial.LIQUID_GLASS, liquidWithCrystal.surfaceMaterial)
+
+        // PRISM_SYNTH with crystalCutEnabled = false stays obsidian
+        val synthObsidian = PrismDesignTokens.resolve(
+            style = VisualThemeStyle.PRISM_SYNTH,
+            intensityLevel = 1,
+            crystalCutEnabled = false,
+        )
+        assertTrue(synthObsidian.isPrismSynth)
+        assertFalse(synthObsidian.isCrystalCut)
+        assertEquals(PrismSurfaceMaterial.OBSIDIAN_OPTICAL_SLAB, synthObsidian.surfaceMaterial)
+
+        // PRISM_SYNTH with crystalCutEnabled = true activates Cut Crystal sub-mode (+10% aurora sat)
+        val synthCrystal = PrismDesignTokens.resolve(
+            style = VisualThemeStyle.PRISM_SYNTH,
+            intensityLevel = 1,
+            crystalCutEnabled = true,
+        )
+        assertTrue(synthCrystal.isPrismSynth)
+        assertTrue(synthCrystal.isCrystalCut)
+        assertEquals(PrismSurfaceMaterial.CRYSTAL_CUT_GLASS, synthCrystal.surfaceMaterial)
+        assertEquals(synthObsidian.auroraSaturationScale * 1.10f, synthCrystal.auroraSaturationScale, 1e-4f)
+        assertTrue(PrismDesignTokens.CRYSTAL_READABILITY_SHADOW.blurRadius >= 6f)
+        assertTrue(PrismDesignTokens.CRYSTAL_READABILITY_SHADOW.color.alpha in 0.45f..0.52f)
+    }
+
+    @Test
+    fun crystalCutOptics_enforcesClearFillScrimFloorRimAlphaAndLiftedAurora() {
+        // 1. Standard surfaces: Black 12~18% + White 8~14%
+        for ((active, pressed) in listOf(false to false, true to false, false to true, true to true)) {
+            val darkA = PrismShaderGuardrail.crystalClearDarkAlpha(active = active, pressed = pressed, scrimFloor = false)
+            val whiteA = PrismShaderGuardrail.crystalClearWhiteWashAlpha(active = active, pressed = pressed)
+            assertTrue("Standard crystal dark alpha $darkA out of [0.12, 0.18]", darkA in 0.12f..0.18f)
+            assertTrue("Crystal white wash alpha $whiteA out of [0.08, 0.14]", whiteA in 0.08f..0.14f)
+
+            // Scrim Floor (bottom floating nav bar & mini player): Black 24~28%
+            val floorA = PrismShaderGuardrail.crystalClearDarkAlpha(active = active, pressed = pressed, scrimFloor = true)
+            assertTrue("Scrim floor alpha $floorA out of [0.24, 0.28]", floorA in 0.24f..0.28f)
+        }
+
+        // 2. Jewelry-grade Cut Crystal prism rim dispersion alpha: 65~80%
+        for (active in listOf(0.22f, 0.82f, 1.0f)) {
+            for (intensity in listOf(0.65f, 1.0f, 1.45f)) {
+                val rimA = PrismShaderGuardrail.crystalPrismRimAlpha(active = active, intensity = intensity)
+                assertTrue("Crystal rim alpha $rimA out of [0.65, 0.80]", rimA in 0.65f..0.80f)
+            }
+        }
+
+        // 3. Procedural AGSL shader declares uCrystal without backdrop sampling
+        assertTrue(CHROMATIC_PRISM_RIM_AGSL.contains("uniform float uCrystal;"))
+        assertFalse(CHROMATIC_PRISM_RIM_AGSL.contains("uniform shader"))
+
+        // 4. Aurora palette lifts lightness by +0.04 and boosts saturation by +10% in Cut Crystal mode
+        val sampleCover = Color(0xFF4A6FA5) // moderate saturation/lightness blue
+        val baseAurora = PrismSynthPalette.clampAuroraColor(sampleCover, intensityLevel = 1, crystalCut = false)
+        val crystalAurora = PrismSynthPalette.clampAuroraColor(sampleCover, intensityLevel = 1, crystalCut = true)
+        val (_, baseS, baseL) = PrismSynthPalette.toHsl(baseAurora)
+        val (_, crystalS, crystalL) = PrismSynthPalette.toHsl(crystalAurora)
+        assertTrue("Expected crystal aurora lightness ($crystalL) ≈ base ($baseL) + 0.04", (crystalL - baseL) in 0.032f..0.048f)
+        assertTrue("Expected crystal aurora saturation ($crystalS) > base ($baseS)", crystalS > baseS + 0.03f)
+    }
 }

@@ -91,6 +91,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import com.prism.music.custom.crystalReadabilityIconShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
@@ -1365,7 +1366,7 @@ private fun TabBar(
             }
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 val prismSynthBar = com.prism.music.custom.LocalPrismDesignTokens.current.isPrismSynth
-                if (joined != null) GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), tint = tint) {
+                if (joined != null) GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), tint = tint, scrimFloor = true) {
                     Column {
                         joined()
                         if (prismSynthBar) {
@@ -1375,7 +1376,7 @@ private fun TabBar(
                         }
                         tabsRow()
                     }
-                } else GlassSurface(Modifier.fillMaxWidth(1f - 0.30f * compact).height(height), shape = RoundedCornerShape(height / 2), tint = tint) {
+                } else GlassSurface(Modifier.fillMaxWidth(1f - 0.30f * compact).height(height), shape = RoundedCornerShape(height / 2), tint = tint, scrimFloor = true) {
                     tabsRow()
                 }
             }
@@ -1419,7 +1420,7 @@ private fun TabBar(
                 else minLensAlpha.animateTo(target, tween(180))
             }
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                GlassSurface(Modifier.height(barSize.minimal.dp), shape = RoundedCornerShape((barSize.minimal / 2).dp), tint = tint) {
+                GlassSurface(Modifier.height(barSize.minimal.dp), shape = RoundedCornerShape((barSize.minimal / 2).dp), tint = tint, scrimFloor = true) {
                     Box(
                         Modifier
                             .fillMaxHeight()
@@ -1525,9 +1526,11 @@ private fun swipeBetweenTabs(tabs: List<Tab>, route: String?, onSelect: (String)
 internal fun navFill(fill: com.prism.music.data.prefs.NavBarFill): Color {
     val scheme = MaterialTheme.colorScheme
     val dark = com.prism.music.ui.theme.LocalIsDark.current
+    val isCrystalCut = com.prism.music.custom.LocalPrismDesignTokens.current.isCrystalCut
     return when (fill) {
         com.prism.music.data.prefs.NavBarFill.GLASS ->
-            if (dark) Color(0xFF0C0E14).copy(alpha = 0.58f) else Color(0xFFF6F7FB).copy(alpha = 0.72f)
+            if (isCrystalCut) Color.Transparent
+            else if (dark) Color(0xFF0C0E14).copy(alpha = 0.58f) else Color(0xFFF6F7FB).copy(alpha = 0.72f)
         com.prism.music.data.prefs.NavBarFill.LIGHT -> scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.56f else 0.52f)
         com.prism.music.data.prefs.NavBarFill.SOLID -> scheme.surfaceContainerHigh
     }
@@ -1591,7 +1594,7 @@ internal fun TabItem(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Icon(icon, tab.label, tint = fg, modifier = Modifier.size(24.dp).then(if (selected) Modifier.tabTint(tabTint) else Modifier))
+            Icon(icon, tab.label, tint = fg, modifier = Modifier.size(24.dp).crystalReadabilityIconShadow().then(if (selected) Modifier.tabTint(tabTint) else Modifier))
             // #237: a long name ("Liked songs") gets smaller rather than cut off, kept clear of the rounded corners, and
             // its line keeps its full height with big text; the bar slimming down only hides it.
             if (compact < 0.98f) {
@@ -1616,7 +1619,7 @@ internal fun TabItem(
         ) {
             Box(Modifier.size(52.dp, 32.dp).clip(CircleShape).background(indicator), contentAlignment = Alignment.Center) {
                 // 24 dp as in the other label styles (#272: 22 here made every icon a little smaller with "Selected").
-                Icon(icon, tab.label, tint = fg, modifier = Modifier.size(24.dp).then(if (selected) Modifier.tabTint(tabTint) else Modifier))
+                Icon(icon, tab.label, tint = fg, modifier = Modifier.size(24.dp).crystalReadabilityIconShadow().then(if (selected) Modifier.tabTint(tabTint) else Modifier))
             }
             AnimatedVisibility(selected && compact < 0.5f, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 Text(
@@ -1629,7 +1632,7 @@ internal fun TabItem(
         }
         NavLabels.NEVER -> Box(modifier.then(spectrumLine).then(click), contentAlignment = Alignment.Center) {
             Box(Modifier.size(52.dp, 40.dp).clip(CircleShape).background(indicator), contentAlignment = Alignment.Center) {
-                Icon(icon, tab.label, tint = fg, modifier = Modifier.size(24.dp).then(if (selected) Modifier.tabTint(tabTint) else Modifier))
+                Icon(icon, tab.label, tint = fg, modifier = Modifier.size(24.dp).crystalReadabilityIconShadow().then(if (selected) Modifier.tabTint(tabTint) else Modifier))
             }
         }
         // Words only (1.7.6): the tabs' names, no icons; the current one bolder.

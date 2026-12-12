@@ -92,19 +92,26 @@ fun GlassSample(choice: GlassChoice, modifier: Modifier = Modifier) {
 private fun PrismSynthGlassSample(art: Any?, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val tokens = LocalPrismDesignTokens.current
-    val synth = remember(scheme.primary, scheme.secondary, scheme.tertiary, tokens.intensityLevel) {
+    val crystalCut = tokens.isCrystalCut
+    val synth = remember(scheme.primary, scheme.secondary, scheme.tertiary, tokens.intensityLevel, crystalCut) {
         PrismSynthPalette.fromAlbumColors(
             primary = scheme.primary,
             secondary = scheme.secondary,
             tertiary = scheme.tertiary,
             intensityLevel = tokens.intensityLevel,
+            crystalCut = crystalCut,
         )
     }
-    val dispersionAlpha = (0.58f * tokens.prismDispersionScale).coerceIn(0.36f, 0.95f)
-    val rimBrush = remember(synth.fiberAccent, dispersionAlpha) {
+    val dispersionAlpha = if (crystalCut) {
+        (0.74f * tokens.prismDispersionScale).coerceIn(0.65f, 0.88f)
+    } else {
+        (0.58f * tokens.prismDispersionScale).coerceIn(0.36f, 0.95f)
+    }
+    val rimBrush = remember(synth.fiberAccent, dispersionAlpha, crystalCut) {
         Brush.linearGradient(
             listOf(
                 Color(0xFF5CEBFF).copy(alpha = dispersionAlpha),
+                if (crystalCut) Color.White.copy(alpha = (dispersionAlpha * 1.05f).coerceAtMost(0.92f)) else synth.fiberAccent.copy(alpha = dispersionAlpha),
                 synth.fiberAccent.copy(alpha = dispersionAlpha),
                 Color(0xFFB388FF).copy(alpha = dispersionAlpha * 0.92f),
                 Color(0xFFFFD180).copy(alpha = dispersionAlpha * 0.85f),
@@ -166,8 +173,8 @@ private fun PrismSynthGlassSample(art: Any?, modifier: Modifier = Modifier) {
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    synth.obsidianBase.copy(alpha = 0.14f),
-                                    synth.obsidianBase.copy(alpha = 0.56f),
+                                    synth.obsidianBase.copy(alpha = if (crystalCut) 0.08f else 0.14f),
+                                    synth.obsidianBase.copy(alpha = if (crystalCut) 0.34f else 0.56f),
                                 ),
                             ),
                         ),
@@ -208,7 +215,7 @@ private fun PrismSynthGlassSample(art: Any?, modifier: Modifier = Modifier) {
                 .padding(top = 5.dp, end = 7.dp),
         )
 
-        // Obsidian optical slab dock bar with spectral prism dispersion hairline rim
+        // Obsidian slab or High-Transparency Cut Crystal dock preview
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -217,14 +224,33 @@ private fun PrismSynthGlassSample(art: Any?, modifier: Modifier = Modifier) {
                 .height(44.dp)
                 .clip(dockShape)
                 .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            synth.obsidianBase.copy(alpha = 0.72f),
-                            synth.obsidianBase.copy(alpha = 0.88f),
-                        ),
-                    ),
+                    if (crystalCut) {
+                        Brush.linearGradient(
+                            0.00f to Color.White.copy(alpha = 0.14f),
+                            0.44f to Color.Black.copy(alpha = 0.24f),
+                            0.47f to Color.White.copy(alpha = 0.26f),
+                            0.52f to Color.Black.copy(alpha = 0.26f),
+                            1.00f to Color.White.copy(alpha = 0.09f),
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            listOf(
+                                synth.obsidianBase.copy(alpha = 0.72f),
+                                synth.obsidianBase.copy(alpha = 0.88f),
+                            ),
+                        )
+                    },
                 )
-                .border(1.1.dp, rimBrush, dockShape),
+                .border(if (crystalCut) 1.8.dp else 1.1.dp, rimBrush, dockShape)
+                .then(
+                    if (crystalCut) {
+                        Modifier
+                            .padding(2.5.dp)
+                            .border(0.5.dp, Color.White.copy(alpha = 0.42f), RoundedCornerShape(19.5.dp))
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
             Row(
                 Modifier.fillMaxSize(),
@@ -243,7 +269,7 @@ private fun PrismSynthGlassSample(art: Any?, modifier: Modifier = Modifier) {
                         Modifier
                             .size(10.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.42f)),
+                            .background(Color.White.copy(alpha = if (crystalCut) 0.62f else 0.42f)),
                     )
                 }
             }

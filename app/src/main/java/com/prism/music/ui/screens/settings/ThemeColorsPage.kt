@@ -526,16 +526,26 @@ fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean =
                     com.prism.music.custom.CustomSettings.setLiquidGlassTone(glassContext, it)
                 }
             }
-            if (extendedLiquidGlass) {
+            if (isPrismSynth || extendedLiquidGlass) {
                 SwitchRow(
                     "크리스탈 톤 확장",
                     crystalTone,
-                    value = "선명한 프리즘 색분산 광택과 고투명 커트 크리스탈 질감",
-                    info = "리퀴드 글래스를 선명하고 화려한 크리스탈 톤으로 확장합니다. 유리 테두리에 다이아몬드 프리즘 분산 광택, 대각선 커트 패싯 반사, 고선명 굴절 효과를 적용합니다.",
+                    value = if (isPrismSynth) {
+                        "고투명 커트 크리스탈 질감 · 45° 사면 반사광 · 주얼리급 프리즘 분광"
+                    } else {
+                        "선명한 프리즘 색분산 광택과 고투명 커트 크리스탈 질감"
+                    },
+                    info = if (isPrismSynth) {
+                        "PRISM SYNTH의 깊은 흑요석 유리를 초고투명 맑은 커트 크리스탈 질감으로 전환합니다. 45° 대각선 커트 사면 반사광과 0.5dp 내곽 이중 베젤, 1.8dp 주얼리급 프리즘 분광 림, 채도·명도가 열린 유체 오로라를 적용하며 하단 바와 글자 가독성 방어를 자동으로 유지합니다."
+                    } else {
+                        "리퀴드 글래스를 선명하고 화려한 크리스탈 톤으로 확장합니다. 유리 테두리에 다이아몬드 프리즘 분산 광택, 대각선 커트 패싯 반사, 고선명 굴절 효과를 적용합니다."
+                    },
                     changed = crystalTone,
                 ) {
                     com.prism.music.custom.CustomSettings.setLiquidGlassCrystalEnabled(glassContext, it)
                 }
+            }
+            if (extendedLiquidGlass) {
                 ShowChipsRow(
                     "리퀴드 글래스 세부 효과",
                     listOf(
