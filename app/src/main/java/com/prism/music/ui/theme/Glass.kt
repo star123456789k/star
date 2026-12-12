@@ -201,7 +201,9 @@ fun GlassSurface(
     val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
     val prismSynthOn = prismTokens.isPrismSynth
     val crystalCutOn = prismTokens.isCrystalCut
-    val effectiveContent: @Composable BoxScope.() -> Unit = if (crystalCutOn) {
+    val glassOff = !settings.liquidGlass && !settings.frostedGlass && !prismSynthOn
+    val crystalAny = crystalCutOn || (extended && crystal)
+    val effectiveContent: @Composable BoxScope.() -> Unit = if (crystalAny) {
         {
             val baseStyle = androidx.compose.material3.LocalTextStyle.current
             androidx.compose.runtime.CompositionLocalProvider(
@@ -215,7 +217,7 @@ fun GlassSurface(
     } else {
         content
     }
-    if (inPage && com.prism.music.ui.components.LocalFrosted.current) {
+    if (inPage && com.prism.music.ui.components.LocalFrosted.current && !glassOff) {
         Box(
             modifier
                 .shadow(elevation * 0.5f, shape, ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.22f))
@@ -253,10 +255,10 @@ fun GlassSurface(
             content = effectiveContent,
         )
     } else if (glassPath(android.os.Build.VERSION.SDK_INT, settings.liquidGlass, settings.frostedGlass, haze != null, refract) == GlassPath.LIQUID) {
-        val clear = onMedia || crystalCutOn || settings.glassKind == GlassKind.CLEAR
+        val clear = onMedia || crystalCutOn || settings.glassKind == GlassKind.CLEAR || (!prismSynthOn && settings.liquidGlass)
         val look = settings.view.glass
         val phoneDark = (androidx.compose.ui.platform.LocalConfiguration.current.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-        val style = remember(shape, tint, clear, dark, phoneDark, onMedia, look.blur, look.frost, extended, crystal, crystalCutOn, scale) {
+        val style = remember(shape, tint, clear, dark, phoneDark, onMedia, look.blur, look.frost, extended, crystal, crystalCutOn, crystalAny, scale) {
             val baseStyle = if (clear) GlassStyle.clear else GlassStyle.regular
             val baseVals = glassValues(dark, clear)
             baseStyle.then {
@@ -282,8 +284,8 @@ fun GlassSurface(
                         chromaMultiplier((baseVals.chroma * 1.08f).coerceIn(1.0f, 1.65f))
                     }
                 }
-                if (crystalCutOn) {
-                    // Cut Crystal keeps Haze pure clear glass while chromaticPrismOverlay manages the exact clear/scrim fill.
+                if (crystalAny) {
+                    // Crystal Tone keeps Haze pure ultra-clear glass (matching MiniPlayer & bottom nav bar).
                     if (tint.isSpecified && tint.alpha > 0.01f) tint(tint)
                 } else if (tint.isSpecified) {
                     tint(tint)
@@ -295,7 +297,7 @@ fun GlassSurface(
                     if (look.frost != 1f) whitePoint(liquidWhitePoint(dark, clear, look.frost))
                 }
                 // #429: no text shows through a bar's body. Glass over a picture (the player's) keeps Haze's own Clear.
-                if (!onMedia && !crystalCutOn) optics(liquidOptics(clear, look.blur))
+                if (!onMedia && !crystalAny) optics(liquidOptics(clear, look.blur))
             }
         }
         Box(
@@ -304,13 +306,17 @@ fun GlassSurface(
                 .hazeGlass(
                     input = HazeInput.Backdrop(haze),
                     style = style,
-                    performanceMode = if (onMedia) dev.chrisbanes.haze.HazePerformanceMode.Performance else dev.chrisbanes.haze.HazePerformanceMode.Default,
+                    performanceMode = if (onMedia && !crystalAny) dev.chrisbanes.haze.HazePerformanceMode.Performance else dev.chrisbanes.haze.HazePerformanceMode.Default,
                 )
                 .clip(shape)
                 .then(
-                    if (dark && !onMedia && !prismSynthOn) {
-                        Modifier.background(Color(0xFF0C0D12).copy(alpha = if (clear) 0.30f else 0.22f))
-                    } else Modifier,
+                    when {
+                        !prismSynthOn && crystal && (dark || onMedia) ->
+                            Modifier.background(Color.Black.copy(alpha = if (scrimFloor) 0.12f else 0.08f))
+                        dark && !onMedia && !prismSynthOn ->
+                            Modifier.background(Color(0xFF0C0D12).copy(alpha = if (clear) 0.24f else 0.20f))
+                        else -> Modifier
+                    },
                 )
                 .then(
                     when {
@@ -369,10 +375,14 @@ fun GlassSurface(
         // Opaque: with no glass, rows scrolling under the mini player read through even a 3% see-through fill.
         // Glass asked for where there's no blur (Android 11 or older): a see-through tint thick enough to read over.
         val noBlur = android.os.Build.VERSION.SDK_INT < BLUR_SDK && (settings.liquidGlass || settings.frostedGlass)
-        val fill = if (onMedia) Color.Black.copy(alpha = if (noBlur) 0.55f else 0.35f) else scheme.surfaceContainerHigh
+        val fill = if (onMedia) {
+            if (glassOff) Color.Black.copy(alpha = 0.38f) else Color.Black.copy(alpha = if (noBlur) 0.55f else 0.35f)
+        } else {
+            scheme.surfaceContainerHigh
+        }
         Box(
             modifier
-                .shadow(elevation, shape, ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f))
+                .shadow(if (glassOff) elevation * 0.5f else elevation, shape, ambientColor = Color.Black.copy(alpha = 0.24f), spotColor = Color.Black.copy(alpha = 0.24f))
                 .clip(shape)
                 .background(
                     when {
@@ -382,10 +392,13 @@ fun GlassSurface(
                     },
                 )
                 .then(
-                    chromeOverlay ?: if (prismSynthOn && enhancedOverlay && refract) {
-                        Modifier.chromaticPrismOverlay(shape = shape, active = false, rimWidth = 1.4.dp, obsidianAlpha = 0.56f, scrimFloor = scrimFloor)
-                    } else {
-                        Modifier.rim(Color.White.copy(alpha = if (dark || onMedia) 0.16f else 0.6f), Color.White.copy(alpha = 0.02f), shape, all = refract)
+                    when {
+                        glassOff -> Modifier
+                        chromeOverlay != null -> chromeOverlay
+                        prismSynthOn && enhancedOverlay && refract ->
+                            Modifier.chromaticPrismOverlay(shape = shape, active = false, rimWidth = 1.4.dp, obsidianAlpha = 0.56f, scrimFloor = scrimFloor)
+                        else ->
+                            Modifier.rim(Color.White.copy(alpha = if (dark || onMedia) 0.16f else 0.6f), Color.White.copy(alpha = 0.02f), shape, all = refract)
                     }
                 ),
             contentAlignment = contentAlignment,

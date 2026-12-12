@@ -499,75 +499,77 @@ fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean =
                 if (more != look.more) prefs.setGlassMore(more)
                 if (pages != s.frostedPages) prefs.setFrostedPages(pages)
             }
-            ShowChipsRow(
-                tr(R.string.tl_glass_also_on),
-                GlassAlso.entries.map { part -> ShowOption(part.label, part in also) { set(part, it) } } +
-                    ShowOption("리퀴드 글래스 확장", extendedLiquidGlass) {
-                        com.prism.music.custom.CustomSettings.setExtendedLiquidGlassEnabled(glassContext, it)
-                    },
-                info = GlassAlso.MORE.label + ": " + tr(R.string.glass_on_more_of_the_screen_detail) + ". " + tr(R.string.glass_on_more_of_the_screen_info) +
-                    "\n\n" + GlassAlso.PAGES.label + ": " + tr(R.string.artist_album_and_playlist_pages_sit) +
-                    "\n\n리퀴드 글래스 확장: 재생 화면 알약 버튼·하단 제어·가사 버튼, 표지 유리 광택, 비주얼라이저·아일랜드, 시트와 패널 등 앱 전반에 iOS 26 스타일 리퀴드 글래스 효과를 적용합니다.",
-                changed = look.more != d.view.glass.more || s.frostedPages != d.frostedPages || !extendedLiquidGlass,
-            )
-            if (extendedLiquidGlass || isPrismSynth) {
-                ChoiceRow(
-                    if (isPrismSynth) "강도 (프리즘 신스 연동)" else "리퀴드 글래스 강도",
-                    listOf(0, 1, 2),
-                    liquidGlassTone,
-                    { com.prism.music.custom.CustomSettings.LIQUID_GLASS_TONE_LABELS[it] },
-                    info = if (isPrismSynth) {
-                        "PRISM SYNTH의 프리즘 분광 강도, 유체 오로라 채도, 가사 발광 헤일로, 오라 광량 배율을 직접 조절합니다. '선명하게'를 선택하면 최대 범위가 풀 개방됩니다."
-                    } else {
-                        "iOS 26 스타일 리퀴드 글래스의 반사광·테두리 베벨·광학 질감 강도를 조절합니다."
-                    },
-                    changed = liquidGlassTone != com.prism.music.custom.CustomSettings.DEFAULT_LIQUID_GLASS_TONE,
-                ) {
-                    com.prism.music.custom.CustomSettings.setLiquidGlassTone(glassContext, it)
-                }
-            }
-            if (isPrismSynth || extendedLiquidGlass) {
-                SwitchRow(
-                    "크리스탈 톤 확장",
-                    crystalTone,
-                    value = if (isPrismSynth) {
-                        "고투명 커트 크리스탈 질감 · 45° 사면 반사광 · 주얼리급 프리즘 분광"
-                    } else {
-                        "선명한 프리즘 색분산 광택과 고투명 커트 크리스탈 질감"
-                    },
-                    info = if (isPrismSynth) {
-                        "PRISM SYNTH의 깊은 흑요석 유리를 초고투명 맑은 커트 크리스탈 질감으로 전환합니다. 45° 대각선 커트 사면 반사광과 0.5dp 내곽 이중 베젤, 1.8dp 주얼리급 프리즘 분광 림, 채도·명도가 열린 유체 오로라를 적용하며 하단 바와 글자 가독성 방어를 자동으로 유지합니다."
-                    } else {
-                        "리퀴드 글래스를 선명하고 화려한 크리스탈 톤으로 확장합니다. 유리 테두리에 다이아몬드 프리즘 분산 광택, 대각선 커트 패싯 반사, 고선명 굴절 효과를 적용합니다."
-                    },
-                    changed = crystalTone,
-                ) {
-                    com.prism.music.custom.CustomSettings.setLiquidGlassCrystalEnabled(glassContext, it)
-                }
-            }
-            if (extendedLiquidGlass) {
+            if (choice != GlassChoice.OFF) {
                 ShowChipsRow(
-                    "리퀴드 글래스 세부 효과",
-                    listOf(
-                        ShowOption("표지 유리 광택", glassCoverSheen) {
-                            com.prism.music.custom.CustomSettings.setGlassCoverSheenEnabled(glassContext, it)
+                    tr(R.string.tl_glass_also_on),
+                    GlassAlso.entries.map { part -> ShowOption(part.label, part in also) { set(part, it) } } +
+                        ShowOption("리퀴드 글래스 확장", extendedLiquidGlass) {
+                            com.prism.music.custom.CustomSettings.setExtendedLiquidGlassEnabled(glassContext, it)
                         },
-                        ShowOption("비주얼라이저 유리 질감", glassVizOptics) {
-                            com.prism.music.custom.CustomSettings.setGlassVisualizerOpticsEnabled(glassContext, it)
-                        },
-                        ShowOption("아일랜드 유리 질감", glassIslandBlur) {
-                            com.prism.music.custom.CustomSettings.setGlassIslandBlurEnabled(glassContext, it)
-                        },
-                        ShowOption("리퀴드 앰비언트 배경", liquidAmbientBackdrop) {
-                            com.prism.music.custom.CustomSettings.setLiquidAmbientBackdropEnabled(glassContext, it)
-                        },
-                        ShowOption("기울기 빛 반사", glassTiltReflection) {
-                            com.prism.music.custom.CustomSettings.setGlassTiltReflectionEnabled(glassContext, it)
-                        },
-                    ),
-                    info = "표지 유리 베벨·스와이프 반사광, 비주얼라이저·분위기 광학 커스틱, 다이내믹 아일랜드·엣지 링 유리 광택, 리퀴드 앰비언트 배경, 그리고 기기 기울기에 따라 유리 테두리·광택 각도가 부드럽게 흐르는 기울기 빛 반사를 개별 제어합니다. (센서 미지원 기기나 성능 모드에서는 기본 상단 각도를 유지합니다.)",
-                    changed = !glassCoverSheen || !glassVizOptics || !glassIslandBlur || liquidAmbientBackdrop || glassTiltReflection,
+                    info = GlassAlso.MORE.label + ": " + tr(R.string.glass_on_more_of_the_screen_detail) + ". " + tr(R.string.glass_on_more_of_the_screen_info) +
+                        "\n\n" + GlassAlso.PAGES.label + ": " + tr(R.string.artist_album_and_playlist_pages_sit) +
+                        "\n\n리퀴드 글래스 확장: 재생 화면 알약 버튼·하단 제어·가사 버튼, 표지 유리 광택, 비주얼라이저·아일랜드, 시트와 패널 등 앱 전반에 iOS 26 스타일 리퀴드 글래스 효과를 적용합니다.",
+                    changed = look.more != d.view.glass.more || s.frostedPages != d.frostedPages || !extendedLiquidGlass,
                 )
+                if (extendedLiquidGlass || isPrismSynth) {
+                    ChoiceRow(
+                        if (isPrismSynth) "강도 (프리즘 신스 연동)" else "리퀴드 글래스 강도",
+                        listOf(0, 1, 2),
+                        liquidGlassTone,
+                        { com.prism.music.custom.CustomSettings.LIQUID_GLASS_TONE_LABELS[it] },
+                        info = if (isPrismSynth) {
+                            "PRISM SYNTH의 프리즘 분광 강도, 유체 오로라 채도, 가사 발광 헤일로, 오라 광량 배율을 직접 조절합니다. '선명하게'를 선택하면 최대 범위가 풀 개방됩니다."
+                        } else {
+                            "iOS 26 스타일 리퀴드 글래스의 반사광·테두리 베벨·광학 질감 강도를 조절합니다."
+                        },
+                        changed = liquidGlassTone != com.prism.music.custom.CustomSettings.DEFAULT_LIQUID_GLASS_TONE,
+                    ) {
+                        com.prism.music.custom.CustomSettings.setLiquidGlassTone(glassContext, it)
+                    }
+                }
+                if (isPrismSynth || extendedLiquidGlass) {
+                    SwitchRow(
+                        "크리스탈 톤 확장",
+                        crystalTone,
+                        value = if (isPrismSynth) {
+                            "고투명 커트 크리스탈 질감 · 45° 사면 반사광 · 주얼리급 프리즘 분광"
+                        } else {
+                            "선명한 프리즘 색분산 광택과 고투명 커트 크리스탈 질감"
+                        },
+                        info = if (isPrismSynth) {
+                            "PRISM SYNTH의 깊은 흑요석 유리를 초고투명 맑은 커트 크리스탈 질감으로 전환합니다. 45° 대각선 커트 사면 반사광과 0.5dp 내곽 이중 베젤, 1.8dp 주얼리급 프리즘 분광 림, 채도·명도가 열린 유체 오로라를 적용하며 하단 바와 글자 가독성 방어를 자동으로 유지합니다."
+                        } else {
+                            "리퀴드 글래스를 선명하고 화려한 크리스탈 톤으로 확장합니다. 유리 테두리에 다이아몬드 프리즘 분산 광택, 대각선 커트 패싯 반사, 고선명 굴절 효과를 적용합니다."
+                        },
+                        changed = crystalTone,
+                    ) {
+                        com.prism.music.custom.CustomSettings.setLiquidGlassCrystalEnabled(glassContext, it)
+                    }
+                }
+                if (extendedLiquidGlass) {
+                    ShowChipsRow(
+                        "리퀴드 글래스 세부 효과",
+                        listOf(
+                            ShowOption("표지 유리 광택", glassCoverSheen) {
+                                com.prism.music.custom.CustomSettings.setGlassCoverSheenEnabled(glassContext, it)
+                            },
+                            ShowOption("비주얼라이저 유리 질감", glassVizOptics) {
+                                com.prism.music.custom.CustomSettings.setGlassVisualizerOpticsEnabled(glassContext, it)
+                            },
+                            ShowOption("아일랜드 유리 질감", glassIslandBlur) {
+                                com.prism.music.custom.CustomSettings.setGlassIslandBlurEnabled(glassContext, it)
+                            },
+                            ShowOption("리퀴드 앰비언트 배경", liquidAmbientBackdrop) {
+                                com.prism.music.custom.CustomSettings.setLiquidAmbientBackdropEnabled(glassContext, it)
+                            },
+                            ShowOption("기울기 빛 반사", glassTiltReflection) {
+                                com.prism.music.custom.CustomSettings.setGlassTiltReflectionEnabled(glassContext, it)
+                            },
+                        ),
+                        info = "표지 유리 베벨·스와이프 반사광, 비주얼라이저·분위기 광학 커스틱, 다이내믹 아일랜드·엣지 링 유리 광택, 리퀴드 앰비언트 배경, 그리고 기기 기울기에 따라 유리 테두리·광택 각도가 부드럽게 흐르는 기울기 빛 반사를 개별 제어합니다. (센서 미지원 기기나 성능 모드에서는 기본 상단 각도를 유지합니다.)",
+                        changed = !glassCoverSheen || !glassVizOptics || !glassIslandBlur || liquidAmbientBackdrop || glassTiltReflection,
+                    )
+                }
             }
         }
 

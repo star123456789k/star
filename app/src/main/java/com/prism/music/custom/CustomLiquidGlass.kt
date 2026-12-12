@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.RuntimeShader
 import android.os.Build
 import android.os.PowerManager
 import androidx.compose.animation.core.Spring
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -432,7 +434,7 @@ object CustomLiquidGlass {
         val s = LocalAppSettings.current
         val (powerSave, thermal) = rememberPowerThermalGuardrail()
         if (shouldThrottleBackdropSampling(powerSave, thermal)) return false
-        return CustomSettings.rememberExtendedLiquidGlass() &&
+        return (CustomSettings.rememberExtendedLiquidGlass() || LocalPrismDesignTokens.current.isPrismSynth) &&
             glassSamplesThePage(Build.VERSION.SDK_INT, s.liquidGlass, s.frostedGlass)
     }
 
@@ -465,6 +467,21 @@ object CustomLiquidGlass {
         val scale = intensityScale().let { if (it <= 0f) 1f else it }
         val effectiveActive = active || pressed
         val prismTokens = LocalPrismDesignTokens.current
+        val isCrystalAny = prismTokens.isCrystalCut || (enabled && crystal)
+        val crystalContent: @Composable BoxScope.() -> Unit = if (isCrystalAny) {
+            {
+                val baseStyle = androidx.compose.material3.LocalTextStyle.current
+                CompositionLocalProvider(
+                    androidx.compose.material3.LocalTextStyle provides baseStyle.copy(
+                        shadow = PrismDesignTokens.CRYSTAL_READABILITY_SHADOW,
+                    ),
+                ) {
+                    content()
+                }
+            }
+        } else {
+            content
+        }
 
         if (prismTokens.isPrismSynth) {
             val rounded = shape as? RoundedCornerShape ?: RoundedCornerShape(20.dp)
@@ -474,25 +491,12 @@ object CustomLiquidGlass {
                 active = active,
                 pressed = pressed,
                 accentTint = accentTint,
+                scrimFloor = false,
             )
             val iconShadowMod = if (isCrystalCut && shape == CircleShape) {
                 Modifier.crystalReadabilityIconShadow()
             } else {
                 Modifier
-            }
-            val crystalContent: @Composable BoxScope.() -> Unit = if (isCrystalCut) {
-                {
-                    val baseStyle = androidx.compose.material3.LocalTextStyle.current
-                    CompositionLocalProvider(
-                        androidx.compose.material3.LocalTextStyle provides baseStyle.copy(
-                            shadow = PrismDesignTokens.CRYSTAL_READABILITY_SHADOW,
-                        ),
-                    ) {
-                        content()
-                    }
-                }
-            } else {
-                content
             }
             if (shouldSampleBackdrop() && haze != null) {
                 CompositionLocalProvider(LocalHazeState provides haze) {
@@ -503,9 +507,10 @@ object CustomLiquidGlass {
                         onMedia = true,
                         elevation = elevation,
                         enhancedOverlay = false,
+                        scrimFloor = false,
                         contentAlignment = contentAlignment,
                         chromeOverlay = synthChrome,
-                        content = content,
+                        content = crystalContent,
                     )
                 }
             } else {
@@ -518,6 +523,7 @@ object CustomLiquidGlass {
                             active = active,
                             pressed = pressed,
                             accentTint = accentTint,
+                            scrimFloor = false,
                         ),
                     contentAlignment = contentAlignment,
                     content = crystalContent,
@@ -529,9 +535,9 @@ object CustomLiquidGlass {
         if (shouldSampleBackdrop() && haze != null) {
             val rounded = shape as? RoundedCornerShape ?: RoundedCornerShape(20.dp)
             val tintResolved = when {
-                pressed && glassTint.isSpecified -> lerp(glassTint, Color.White, if (crystal) 0.12f else 0.08f)
-                pressed -> Color.White.copy(alpha = if (crystal) 0.20f else 0.17f)
-                crystal && !glassTint.isSpecified -> Color.White.copy(alpha = 0.05f)
+                crystal -> Color.Transparent
+                pressed && glassTint.isSpecified -> lerp(glassTint, Color.White, 0.08f)
+                pressed -> Color.White.copy(alpha = 0.17f)
                 else -> glassTint
             }
             val chromeMod = if (enabled) {
@@ -553,13 +559,18 @@ object CustomLiquidGlass {
                     onMedia = true,
                     elevation = elevation,
                     enhancedOverlay = false,
+                    scrimFloor = crystal,
                     contentAlignment = contentAlignment,
                     chromeOverlay = chromeMod,
-                    content = content,
+                    content = crystalContent,
                 )
             }
         } else {
-            val bgResolved = if (crystal && !effectiveActive) lerp(fallbackBg, CrystalIce, 0.06f) else fallbackBg
+            val bgResolved = when {
+                !enabled -> Color.Black.copy(alpha = if (effectiveActive) 0.42f else 0.24f)
+                crystal -> Color.Black.copy(alpha = if (effectiveActive) 0.28f else 0.24f)
+                else -> fallbackBg
+            }
             Box(
                 modifier = modifier
                     .clip(shape)
@@ -576,11 +587,11 @@ object CustomLiquidGlass {
                                 crystal = crystal,
                             )
                         } else {
-                            Modifier.border(1.dp, fallbackBorder, shape)
+                            Modifier
                         },
                     ),
                 contentAlignment = contentAlignment,
-                content = content,
+                content = crystalContent,
             )
         }
     }
@@ -842,21 +853,21 @@ object CustomLiquidGlass {
             val strokePx = borderWidth.toPx()
             val meniscusBrush = if (crystal) {
                 if (dark) {
-                    val topA = ((if (pressed) 0.24f else if (active) 0.19f else 0.14f) * s).coerceIn(0f, 0.34f)
-                    val midA = ((if (pressed) 0.07f else 0.04f) * s).coerceIn(0f, 0.13f)
+                    val topA = ((if (pressed) 0.14f else if (active) 0.11f else 0.08f) * s).coerceIn(0f, 0.19f)
+                    val midA = ((if (pressed) 0.04f else 0.022f) * s).coerceIn(0f, 0.07f)
                     Brush.verticalGradient(
                         0.0f to CrystalDiamond.copy(alpha = topA),
-                        0.09f to CrystalIce.copy(alpha = topA * 0.48f),
+                        0.09f to CrystalIce.copy(alpha = topA * 0.45f),
                         0.26f to CrystalCyan.copy(alpha = midA),
                         0.46f to Color.Transparent,
                         startY = 0f,
                         endY = h * 0.48f,
                     )
                 } else {
-                    val topA = ((if (pressed) 0.52f else if (active) 0.42f else 0.34f) * s).coerceIn(0f, 0.66f)
+                    val topA = ((if (pressed) 0.42f else if (active) 0.34f else 0.26f) * s).coerceIn(0f, 0.54f)
                     Brush.verticalGradient(
                         0.0f to Color.White.copy(alpha = topA),
-                        0.12f to CrystalIce.copy(alpha = topA * 0.55f),
+                        0.12f to CrystalIce.copy(alpha = topA * 0.50f),
                         0.42f to Color.Transparent,
                         startY = 0f,
                         endY = h * 0.46f,
@@ -886,7 +897,8 @@ object CustomLiquidGlass {
 
             val lensRadius = (min(w, h) * 0.92f).coerceAtLeast(12f)
             val lensCenter = Offset(w * 0.18f, h * 0.10f)
-            val lensAlpha = ((if (crystal) 0.14f else 0.085f) * (if (pressed) 1.35f else if (active) 1.15f else 1f) * s).coerceIn(0f, 0.24f)
+            val lensBase = if (crystal && dark) 0.065f else if (crystal) 0.10f else 0.085f
+            val lensAlpha = (lensBase * (if (pressed) 1.30f else if (active) 1.12f else 1f) * s).coerceIn(0f, if (crystal && dark) 0.11f else 0.20f)
             val lensBrush = Brush.radialGradient(
                 0.0f to (if (crystal) CrystalDiamond else Color.White).copy(alpha = lensAlpha),
                 0.48f to (if (crystal) CrystalIce else Color.White).copy(alpha = lensAlpha * 0.35f),
@@ -901,7 +913,8 @@ object CustomLiquidGlass {
                 crystal -> CrystalDiamond
                 else -> Color.White
             }
-            val bounceAlpha = ((if (crystal) 0.105f else 0.055f) * (if (effectiveActive) 1.3f else 1f) * s).coerceIn(0f, 0.18f)
+            val bounceBase = if (crystal && dark) 0.055f else if (crystal) 0.085f else 0.055f
+            val bounceAlpha = (bounceBase * (if (effectiveActive) 1.25f else 1f) * s).coerceIn(0f, if (crystal && dark) 0.09f else 0.16f)
             val causticBounceBrush = Brush.verticalGradient(
                 0.0f to Color.Transparent,
                 0.65f to bounceColor.copy(alpha = bounceAlpha * 0.45f),
@@ -911,7 +924,8 @@ object CustomLiquidGlass {
             )
 
             val facetBrush = if (crystal) {
-                val fa = ((if (effectiveActive) 0.13f else 0.088f) * s).coerceIn(0f, 0.19f)
+                val fa = ((if (dark) { if (effectiveActive) 0.070f else 0.045f } else { if (effectiveActive) 0.11f else 0.075f }) * s)
+                    .coerceIn(0f, if (dark) 0.10f else 0.16f)
                 val facetLeft = if (harmonizedAccent.isSpecified) harmonizedAccent else CrystalDiamond
                 val facetRight = if (harmonizedAccent.isSpecified) lerp(harmonizedAccent, Color.White, 0.35f) else CrystalIce
                 Brush.linearGradient(
@@ -1331,6 +1345,10 @@ object CustomLiquidGlass {
                 0.0f to Color.White,
                 0.16f to Color.Transparent,
             )
+            val warpedShader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runCatching { RuntimeShader(COVER_WARPED_SHEEN_AGSL) }.getOrNull()
+            } else null
+            val warpedRibbonPath = Path()
             onDrawWithContent {
                 drawContent()
                 val vis = visibility().coerceIn(0f, 1f)
@@ -1341,9 +1359,9 @@ object CustomLiquidGlass {
 
                 clipPath(clipPath) {
                     if (coverSheenOn) {
-                        // 1. 좌상단 모서리 유리 글린트 (기울기 빛 반사 시 부드럽게 이동)
-                        val glintAlpha = (((if (crystal) 0.095f else 0.070f) + energy * (if (crystal) 0.045f else 0.032f)) * scale * vis)
-                            .coerceIn(0f, if (crystal) 0.165f else 0.120f)
+                        // 1. 좌상단 모서리 은은한 곡면 글린트 (덜 밝고 자연스러운 반사)
+                        val glintAlpha = (((if (crystal) 0.056f else 0.042f) + energy * (if (crystal) 0.026f else 0.018f)) * scale * vis)
+                            .coerceIn(0f, if (crystal) 0.095f else 0.072f)
                         if (glintAlpha > 0.005f) {
                             if (staticTilt) {
                                 drawRect(brush = glintBrush, alpha = glintAlpha, blendMode = BlendMode.Screen)
@@ -1363,20 +1381,20 @@ object CustomLiquidGlass {
                             }
                         }
 
-                        // 1b. 크리스탈 톤 ON: 우하단 대각선 프리즘 보조 커스틱 글린트
+                        // 1b. 크리스탈 톤 ON: 우하단 보조 프리즘 글린트
                         if (botCrystalBrush != null) {
-                            val botGlint = ((0.055f + energy * 0.032f) * scale * vis).coerceIn(0f, 0.105f)
+                            val botGlint = ((0.032f + energy * 0.018f) * scale * vis).coerceIn(0f, 0.060f)
                             if (botGlint > 0.005f) {
                                 drawRect(brush = botCrystalBrush, alpha = botGlint, blendMode = BlendMode.Screen)
                             }
                         }
 
-                        // 2. 상단 모서리 메니스커스 미세 광택
-                        val topAlpha = ((if (crystal) 0.072f else 0.052f) * scale * vis).coerceIn(0f, if (crystal) 0.10f else 0.075f)
+                        // 2. 상단 모서리 미세 메니스커스
+                        val topAlpha = ((if (crystal) 0.044f else 0.032f) * scale * vis).coerceIn(0f, if (crystal) 0.060f else 0.045f)
                         drawRect(brush = topMeniscusBrush, alpha = topAlpha, blendMode = BlendMode.Screen)
                     }
 
-                    // 3. 스와이프 반사 리본 또는 3D 홀로그래픽 포일 + 스포트라이트 글레어 (Draw 단계 전용)
+                    // 3. 스와이프 반사 리본 또는 곡면 왜곡 2.5D 광학 광택 (Draw 단계 전용)
                     if (!reduceMotion) {
                         val swipeFrac = swipeFractionProvider().coerceIn(-1f, 1f)
                         val swipeMag = abs(swipeFrac)
@@ -1384,13 +1402,13 @@ object CustomLiquidGlass {
                             val centerFrac = 0.5f - swipeFrac * 0.42f
                             val bandHalf = 0.24f
                             val cx = w * centerFrac
-                            val sheenAlpha = (min(1f, swipeMag * 1.45f) * (if (crystal || prismSynthOn) 0.18f else 0.125f) * scale * vis).coerceIn(0f, 0.26f)
+                            val sheenAlpha = (min(1f, swipeMag * 1.35f) * (if (crystal || prismSynthOn) 0.11f else 0.08f) * scale * vis).coerceIn(0f, 0.15f)
                             val ribbonBrush = if (crystal || prismSynthOn) {
                                 Brush.linearGradient(
                                     0.0f to Color.Transparent,
-                                    0.26f to CrystalCyan.copy(alpha = sheenAlpha * 0.68f),
+                                    0.26f to CrystalCyan.copy(alpha = sheenAlpha * 0.65f),
                                     0.50f to Color.White.copy(alpha = sheenAlpha),
-                                    0.74f to (if (prismSynthOn) foilMagenta else CrystalViolet).copy(alpha = sheenAlpha * 0.68f),
+                                    0.74f to (if (prismSynthOn) foilMagenta else CrystalViolet).copy(alpha = sheenAlpha * 0.65f),
                                     1.0f to Color.Transparent,
                                     start = Offset(cx - w * bandHalf, 0f),
                                     end = Offset(cx + w * bandHalf, h),
@@ -1408,56 +1426,77 @@ object CustomLiquidGlass {
                             }
                             drawRect(brush = ribbonBrush, blendMode = BlendMode.Screen)
                         } else if (!staticTilt && tiltReflectionOn) {
-                            // 레이어 1: 무지개 포일 (-40% ~ 140% 풀 스윕, BlendMode.ColorDodge, 0.28f~0.42f 강도 연동)
+                            // 레이어 1: 곡면 렌즈·유리 물결 왜곡 광학 광택 (덜 밝고 유기적으로 휘어지는 반사)
                             val (centerFrac, baseFoilAlpha) = GlassTiltReflection.computeCoverHolographicSweep(
                                 tilt = tilt,
                                 visibility = vis,
                                 intensityScale = scale,
                             )
-                            val foilAlpha = if (prismSynthOn) {
-                                (baseFoilAlpha * (1.16f + 0.18f * prismDisp)).coerceIn(0f, 0.52f)
+                            val warpedStrength = if (prismSynthOn) {
+                                (baseFoilAlpha * (1.08f + 0.12f * prismDisp)).coerceIn(0f, 0.20f)
                             } else {
-                                baseFoilAlpha
+                                baseFoilAlpha.coerceIn(0f, 0.17f)
                             }
-                            if (foilAlpha > 0.004f) {
-                                val cx = w * centerFrac
-                                val bandHalfX = w * 0.46f
-                                val foilBrush = Brush.linearGradient(
-                                    0.00f to Color.Transparent,
-                                    0.18f to foilCyan.copy(alpha = foilAlpha * 0.88f),
-                                    0.38f to foilThemeColor.copy(alpha = foilAlpha),
-                                    0.56f to Color.White.copy(alpha = foilAlpha * 0.92f),
-                                    0.70f to foilMagenta.copy(alpha = foilAlpha * 0.95f),
-                                    0.86f to foilGold.copy(alpha = foilAlpha * 0.84f),
-                                    1.00f to Color.Transparent,
-                                    start = Offset(cx - bandHalfX, -h * 0.14f),
-                                    end = Offset(cx + bandHalfX, h * 1.14f),
-                                )
-                                drawRect(brush = foilBrush, blendMode = BlendMode.ColorDodge)
-                                if (prismSynthOn) {
-                                    // PRISM SYNTH 전용 대각선 프리즘 스페큘러 슬래시 광택 (기울기 크기·가장자리 부드러운 감쇠)
-                                    val foilRamp = (baseFoilAlpha / 0.28f).coerceIn(0f, 1f)
-                                    val smoothFoil = foilRamp * foilRamp * (3f - 2f * foilRamp)
-                                    val edgeL = ((centerFrac + 0.30f) / 0.45f).coerceIn(0f, 1f)
-                                    val edgeR = ((1.30f - centerFrac) / 0.45f).coerceIn(0f, 1f)
-                                    val edgeAtten = (edgeL * edgeL * (3f - 2f * edgeL)) * (edgeR * edgeR * (3f - 2f * edgeR))
-                                    val slashAlpha = (0.14f * prismDisp * vis * smoothFoil * (0.40f + 0.60f * edgeAtten)).coerceIn(0f, 0.20f)
-                                    if (slashAlpha > 0.004f) {
-                                        val slashBrush = Brush.linearGradient(
-                                            0.00f to Color.Transparent,
-                                            0.38f to foilCyan.copy(alpha = slashAlpha * 0.65f),
-                                            0.50f to Color.White.copy(alpha = slashAlpha),
-                                            0.62f to foilMagenta.copy(alpha = slashAlpha * 0.65f),
-                                            1.00f to Color.Transparent,
-                                            start = Offset(cx - w * 0.24f, 0f),
-                                            end = Offset(cx + w * 0.24f, h),
-                                        )
-                                        drawRect(brush = slashBrush, blendMode = BlendMode.Screen)
-                                    }
+                            if (warpedStrength > 0.004f) {
+                                if (warpedShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    warpedShader.setFloatUniform("uResolution", w, h)
+                                    warpedShader.setFloatUniform(
+                                        "uTilt",
+                                        (tilt.x * 1.45f).coerceIn(-1f, 1f),
+                                        (tilt.y * 1.45f).coerceIn(-1f, 1f),
+                                    )
+                                    warpedShader.setFloatUniform("uStrength", warpedStrength)
+                                    warpedShader.setFloatUniform(
+                                        "uPrism",
+                                        if (prismSynthOn) prismDisp else if (crystal) 1.0f else 0.55f,
+                                    )
+                                    warpedShader.setFloatUniform(
+                                        "uAccent",
+                                        foilThemeColor.red,
+                                        foilThemeColor.green,
+                                        foilThemeColor.blue,
+                                    )
+                                    drawRect(
+                                        brush = ShaderBrush(warpedShader),
+                                        blendMode = BlendMode.Screen,
+                                    )
+                                } else {
+                                    // API < 33 fallback: 곡선 S-웨이브 왜곡 유리 리본 + 미세 색분산
+                                    val cx = w * centerFrac
+                                    val bend = (tilt.x - tilt.y) * w * 0.24f
+                                    val ribbonW = w * 0.34f
+                                    warpedRibbonPath.reset()
+                                    warpedRibbonPath.moveTo(cx - ribbonW * 0.65f, -h * 0.12f)
+                                    warpedRibbonPath.cubicTo(
+                                        cx + bend - ribbonW * 0.2f, h * 0.32f,
+                                        cx - bend + ribbonW * 0.3f, h * 0.68f,
+                                        cx + ribbonW * 0.65f, h * 1.12f,
+                                    )
+                                    warpedRibbonPath.lineTo(cx + ribbonW * 1.25f, h * 1.12f)
+                                    warpedRibbonPath.cubicTo(
+                                        cx - bend + ribbonW * 0.9f, h * 0.66f,
+                                        cx + bend + ribbonW * 0.45f, h * 0.30f,
+                                        cx + ribbonW * 0.15f, -h * 0.12f,
+                                    )
+                                    warpedRibbonPath.close()
+                                    val warpedBrush = Brush.linearGradient(
+                                        0.00f to Color.Transparent,
+                                        0.22f to foilCyan.copy(alpha = warpedStrength * 0.52f),
+                                        0.48f to Color.White.copy(alpha = warpedStrength * 0.85f),
+                                        0.74f to foilMagenta.copy(alpha = warpedStrength * 0.50f),
+                                        1.00f to Color.Transparent,
+                                        start = Offset(cx - ribbonW, 0f),
+                                        end = Offset(cx + ribbonW, h),
+                                    )
+                                    drawPath(
+                                        path = warpedRibbonPath,
+                                        brush = warpedBrush,
+                                        blendMode = BlendMode.Screen,
+                                    )
                                 }
                             }
 
-                            // 레이어 2: 기울기를 따라 움직이는 원형 흰 스포트라이트 글레어 (중심 White 45% -> 외곽 0%)
+                            // 레이어 2: 은은하고 약간 왜곡된 타원형 반사 하이라이트 (최대 15% 이하로 부드럽게 억제)
                             val spot = GlassTiltReflection.computeCoverSpotlightGlare(
                                 width = w,
                                 height = h,
@@ -1465,42 +1504,52 @@ object CustomLiquidGlass {
                                 visibility = vis,
                                 intensityScale = scale,
                             )
-                            if (spot.centerAlpha > 0.004f) {
+                            val subduedSpot = (spot.centerAlpha * 0.62f).coerceIn(0f, 0.10f)
+                            if (subduedSpot > 0.004f) {
                                 val spotBrush = Brush.radialGradient(
-                                    0.00f to Color.White.copy(alpha = spot.centerAlpha),
-                                    0.36f to Color.White.copy(alpha = spot.centerAlpha * 0.36f),
-                                    0.72f to Color.White.copy(alpha = spot.centerAlpha * 0.08f),
+                                    0.00f to Color.White.copy(alpha = subduedSpot),
+                                    0.40f to foilThemeColor.copy(alpha = subduedSpot * 0.34f),
+                                    0.78f to Color.Transparent,
                                     1.00f to Color.Transparent,
                                     center = spot.center,
-                                    radius = spot.radius,
+                                    radius = spot.radius * 1.12f,
                                 )
                                 drawRect(brush = spotBrush, blendMode = BlendMode.Screen)
                             }
                         } else if (prismSynthOn) {
-                            // PRISM SYNTH 정적/휴식 상태에서도 은은하게 유지되는 대각선 프리즘 유리 광택 스윕
-                            val restAlpha = (0.11f * prismDisp * vis).coerceIn(0.04f, 0.18f)
-                            val restSweep = Brush.linearGradient(
-                                0.00f to Color.Transparent,
-                                0.30f to foilCyan.copy(alpha = restAlpha * 0.45f),
-                                0.46f to Color.White.copy(alpha = restAlpha),
-                                0.60f to foilMagenta.copy(alpha = restAlpha * 0.45f),
-                                1.00f to Color.Transparent,
-                                start = Offset(w * 0.06f, 0f),
-                                end = Offset(w * 0.62f, h * 0.85f),
-                            )
-                            drawRect(brush = restSweep, blendMode = BlendMode.Screen)
+                            // PRISM SYNTH 정적 상태: 과하지 않은 곡면 유리 반사 힌트
+                            val restAlpha = (0.055f * prismDisp * vis).coerceIn(0.02f, 0.09f)
+                            if (warpedShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                warpedShader.setFloatUniform("uResolution", w, h)
+                                warpedShader.setFloatUniform("uTilt", -0.22f, -0.14f)
+                                warpedShader.setFloatUniform("uStrength", restAlpha)
+                                warpedShader.setFloatUniform("uPrism", prismDisp * 0.75f)
+                                warpedShader.setFloatUniform("uAccent", foilThemeColor.red, foilThemeColor.green, foilThemeColor.blue)
+                                drawRect(brush = ShaderBrush(warpedShader), blendMode = BlendMode.Screen)
+                            } else {
+                                val restSweep = Brush.linearGradient(
+                                    0.00f to Color.Transparent,
+                                    0.32f to foilCyan.copy(alpha = restAlpha * 0.42f),
+                                    0.48f to Color.White.copy(alpha = restAlpha * 0.85f),
+                                    0.64f to foilMagenta.copy(alpha = restAlpha * 0.40f),
+                                    1.00f to Color.Transparent,
+                                    start = Offset(w * 0.06f, 0f),
+                                    end = Offset(w * 0.62f, h * 0.85f),
+                                )
+                                drawRect(brush = restSweep, blendMode = BlendMode.Screen)
+                            }
                         }
                     }
                 }
 
-                // 4. 표지 외곽 스페큘러 베벨 림 (기울기 빛 반사 시 Draw 단계에서만 회전 + 엣지 광택)
+                // 4. 표지 외곽 스페큘러 베벨 림 (기울기 빛 반사 시 Draw 단계에서만 회전 + 은은한 엣지 광택)
                 if (coverSheenOn || tiltReflectionOn) {
                     if (staticTilt) {
                         if (coverSheenOn) {
                             drawOutline(
                                 outline = outline,
                                 brush = staticRimBrush,
-                                alpha = vis,
+                                alpha = vis * 0.82f,
                                 style = Stroke(width = strokePx),
                             )
                         }
@@ -1510,23 +1559,24 @@ object CustomLiquidGlass {
                         drawOutline(
                             outline = outline,
                             brush = activeRimBrush,
-                            alpha = vis,
+                            alpha = vis * 0.85f,
                             style = Stroke(width = strokePx),
                         )
                         val sheen = GlassTiltReflection.computeGlassTiltSheen(tilt = tilt, intensityScale = scale, dark = true)
-                        if (sheen.rimBoostAlpha > 0.01f) {
+                        val rimA = (sheen.rimBoostAlpha * 0.58f * vis).coerceIn(0f, 0.22f)
+                        if (rimA > 0.008f) {
                             val rimGlint = Brush.linearGradient(
-                                0.00f to Color.White.copy(alpha = sheen.rimBoostAlpha * vis),
-                                0.35f to foilCyan.copy(alpha = sheen.rimBoostAlpha * 0.40f * vis),
+                                0.00f to Color.White.copy(alpha = rimA),
+                                0.35f to foilCyan.copy(alpha = rimA * 0.40f),
                                 0.72f to Color.Transparent,
-                                1.00f to foilGold.copy(alpha = sheen.rimBoostAlpha * 0.42f * vis),
+                                1.00f to foilGold.copy(alpha = rimA * 0.42f),
                                 start = start,
                                 end = end,
                             )
                             drawOutline(
                                 outline = outline,
                                 brush = rimGlint,
-                                style = Stroke(width = strokePx * 1.2f),
+                                style = Stroke(width = strokePx * 1.1f),
                                 blendMode = BlendMode.Screen,
                             )
                         }
@@ -1535,6 +1585,45 @@ object CustomLiquidGlass {
             }
         }
     }
+
+    private const val COVER_WARPED_SHEEN_AGSL = """
+uniform float2 uResolution;
+uniform float2 uTilt;
+uniform float uStrength;
+uniform float uPrism;
+uniform float3 uAccent;
+
+half4 main(float2 fragCoord) {
+    float2 res = max(uResolution, float2(1.0, 1.0));
+    float2 uv = fragCoord / res;
+    float2 q = uv * 2.0 - 1.0;
+
+    float r2 = dot(q, q);
+    float2 curved = q * (1.0 + 0.30 * r2);
+    float2 tilt = clamp(uTilt, -1.0, 1.0);
+    float warpX = sin(curved.y * 3.8 + tilt.x * 2.8) * 0.14 + cos(curved.x * 2.7 - tilt.y * 2.2) * 0.08;
+    float warpY = cos(curved.x * 3.5 - tilt.y * 2.6) * 0.12 + sin(curved.y * 2.4 + tilt.x * 1.9) * 0.06;
+    float2 w = curved + float2(warpX, warpY);
+
+    float sweep = tilt.x * 0.92 + tilt.y * 0.58;
+    float diag1 = (w.x * 0.78 + w.y * 0.54) - sweep * 1.15;
+    float diag2 = (w.x * 0.42 - w.y * 0.86) + sweep * 0.65 + sin(w.x * 2.6) * 0.18;
+
+    float spread = 0.032 + 0.024 * clamp(uPrism, 0.0, 1.4);
+    float bR = exp(-pow((diag1 - spread) * 2.85, 2.0));
+    float bG = exp(-pow(diag1 * 2.85, 2.0));
+    float bB = exp(-pow((diag1 + spread) * 2.85, 2.0));
+    float ripple = exp(-pow((diag2 - 0.12) * 3.4, 2.0)) * 0.42;
+
+    float edge = 1.0 - smoothstep(0.68, 1.18, length(q));
+    float3 prismCol = float3(bR, bG, bB);
+    float3 tinted = mix(prismCol, prismCol * (uAccent * 0.55 + 0.65), 0.34);
+    float3 col = (tinted * 0.82 + float3(0.75, 0.92, 1.0) * ripple * 0.45) * edge;
+
+    float alpha = clamp(max(max(col.r, col.g), col.b) * uStrength, 0.0, 0.24);
+    return half4(half3(col * uStrength), half(alpha));
+}
+"""
 
     /** 시트 등 Z축 상위 레이어 뒤쪽 배경에 적용하는 광학 가우시안 블러 반경(dp) */
     internal const val MODAL_BACKDROP_BLUR_DP = 34f

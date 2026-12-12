@@ -339,7 +339,8 @@ fun ScreenBackdrop(screen: BackdropScreen, content: @Composable BoxScope.() -> U
     val motion = s.backdropMotion && !s.reduceMotion
     val frosted = ambientFrostShown(s, LocalIsDark.current)
     val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
-    val prismSynthScreen = prismTokens.isPrismSynth && solid == null && style != Backdrop.PHOTO
+    val glassOff = !s.liquidGlass && !s.frostedGlass && !prismTokens.isPrismSynth
+    val prismSynthScreen = prismTokens.isPrismSynth && solid == null && style == Backdrop.DEFAULT
     val liveLiquidAmbient = com.prism.music.custom.CustomLiquidGlass.isEnabled() &&
         com.prism.music.custom.CustomSettings.rememberLiquidAmbientBackdrop()
     val sharedClock = if (!prismSynthScreen && ((style == Backdrop.DEFAULT && frosted && liveLiquidAmbient) || style.kind == BackdropKind.LIQUID_GLASS)) {
@@ -347,7 +348,6 @@ fun ScreenBackdrop(screen: BackdropScreen, content: @Composable BoxScope.() -> U
     } else null
     val density = LocalDensity.current
     var height by remember { mutableStateOf(0.dp) }
-    val showTopAurora = !prismSynthScreen && solid == null && screen != BackdropScreen.SETTINGS && style == Backdrop.DEFAULT && !liveLiquidAmbient
     val dark = LocalIsDark.current
     val draw: @Composable (Modifier) -> Unit = { m ->
         CompositionLocalProvider(com.prism.music.custom.LocalBackdropClock provides sharedClock) {
@@ -359,16 +359,10 @@ fun ScreenBackdrop(screen: BackdropScreen, content: @Composable BoxScope.() -> U
                     frosted -> AmbientFrost(Modifier.fillMaxSize())
                     else -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
                 }
-                if (showTopAurora) {
-                    TopAmbientAuroraGlow(
-                        modifier = Modifier.fillMaxSize(),
-                        dark = dark,
-                    )
-                }
             }
         }
     }
-    val page = remember(style, photo, frosted, height, s.backdropDim, motion, liveLiquidAmbient, showTopAurora, dark, prismSynthScreen) { PageBackdrop(height, draw) }
+    val page = remember(style, photo, frosted, height, s.backdropDim, motion, liveLiquidAmbient, dark, prismSynthScreen) { PageBackdrop(height, draw) }
     Box(Modifier.fillMaxSize().onSizeChanged { height = with(density) { it.height.toDp() } }) {
         // The frost only changes with the song, so it's kept as a picture in a layer: drawn afresh, its gradients and grain
         // over the whole screen cost a Galaxy A16's GPU about 15 ms of every frame, even a blinking cursor's (#355).
@@ -387,8 +381,8 @@ fun ScreenBackdrop(screen: BackdropScreen, content: @Composable BoxScope.() -> U
         )
         // The background reaches under the navigation rail (wide windows); the page itself starts beside it.
         Box(Modifier.fillMaxSize().zIndex(1f).padding(start = LocalChromeStart.current)) {
-            // Over any background (the ambient frost or a picked one), the page's panels and buttons are glass.
-            CompositionLocalProvider(LocalFrosted provides (frosted || style != Backdrop.DEFAULT || prismSynthScreen), LocalPageBackdrop provides page, LocalChromeStart provides 0.dp) {
+            // Over any background (the ambient frost or a picked one), the page's panels and buttons are glass unless Glass is OFF.
+            CompositionLocalProvider(LocalFrosted provides (!glassOff && (frosted || style != Backdrop.DEFAULT || prismSynthScreen)), LocalPageBackdrop provides page, LocalChromeStart provides 0.dp) {
                 // On a solid color (or PRISM SYNTH obsidian in light mode) the page's text, icons and glass stay legible.
                 when {
                     solid != null -> SolidInk(solid, bars = true) { content() }
@@ -488,7 +482,8 @@ fun DetailScreenBackdrop(
     val solid = if (style == Backdrop.COLOR) Backdrop.solidColor(photo) else null
     val motion = settings.backdropMotion && !settings.reduceMotion
     val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
-    val prismSynthDetail = prismTokens.isPrismSynth && solid == null && style != Backdrop.PHOTO
+    val glassOff = !settings.liquidGlass && !settings.frostedGlass && !prismTokens.isPrismSynth
+    val prismSynthDetail = prismTokens.isPrismSynth && solid == null && style == Backdrop.DEFAULT
     val dark = LocalIsDark.current
     val sharedClock = if (!prismSynthDetail && style.kind == BackdropKind.LIQUID_GLASS) {
         drift(motion, 26_000, 0.18f)
@@ -512,7 +507,7 @@ fun DetailScreenBackdrop(
             else -> dark
         },
     )
-    CompositionLocalProvider(LocalFrosted provides (settings.frostedPages || style != Backdrop.DEFAULT || prismSynthDetail)) {
+    CompositionLocalProvider(LocalFrosted provides (!glassOff && (settings.frostedPages || style != Backdrop.DEFAULT || prismSynthDetail))) {
         when {
             solid != null -> SolidInk(solid, bars = true) { Box(Modifier.fillMaxSize().zIndex(1f)) { content(draw) } }
             prismSynthDetail && !dark -> SolidInk(prismTokens.obsidianBaseColor, bars = true) { Box(Modifier.fillMaxSize().zIndex(1f)) { content(draw) } }

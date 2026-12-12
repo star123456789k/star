@@ -147,6 +147,7 @@ import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import com.prism.music.R
+import com.prism.music.custom.crystalReadabilityIconShadow
 import com.prism.music.data.canvas.CanvasArtwork
 import com.prism.music.data.model.Song
 import com.prism.music.data.model.hiRes
@@ -865,11 +866,12 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
             } else 0f
         })
     }
+    val auroraAlbumColors = rememberAlbumThreeColors(songArt, reactiveAccent)
     val reactiveAlbumColors = if (
         vizStyle == com.prism.music.data.prefs.VisualizerStyle.MELODY ||
         vizStyle == com.prism.music.data.prefs.VisualizerStyle.AUTO
     ) {
-        rememberAlbumThreeColors(songArt, reactiveAccent)
+        auroraAlbumColors
     } else {
         remember(reactiveAccent) { AlbumThreeColors(reactiveAccent, reactiveAccent, reactiveAccent) }
     }
@@ -960,11 +962,11 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                 .zIndex(0f)
                 .then(if (playerGlassOn) Modifier.hazeSource(playerHaze) else Modifier),
         ) {
-        if (prismTokens.isPrismSynth && !inkLight) {
+        if (prismTokens.isPrismSynth && !inkLight && settings.player.background == com.prism.music.data.prefs.PlayerBackground.MESH) {
             com.prism.music.custom.FluidAuroraBackground(
-                primary = reactiveAlbumColors.c0,
-                secondary = reactiveAlbumColors.c1,
-                tertiary = reactiveAlbumColors.c2,
+                primary = auroraAlbumColors.c0,
+                secondary = auroraAlbumColors.c1,
+                tertiary = auroraAlbumColors.c2,
                 modifier = Modifier.fillMaxSize(),
             )
             if (fullBlur > 0f) {
@@ -1899,8 +1901,13 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                         !settings.behavior.gesturesEverywhere || lyricsOpen || queueOpen || statsOpen -> Modifier
                         else -> sleeveGesture.then(doubleTapSeek)
                     }
+                    val commentsDeckAlpha by animateFloatAsState(
+                        targetValue = if (showComments && !wide) 0f else 1f,
+                        animationSpec = tween(180),
+                        label = "commentsDeckAlpha",
+                    )
                     Column(
-                        swipes.then(coverGestures).testTag("playerDeck").onSizeChanged { deckHeightPx = it.height }.graphicsLayer { alpha = ctl() }.inked(),
+                        swipes.then(coverGestures).testTag("playerDeck").onSizeChanged { deckHeightPx = it.height }.graphicsLayer { alpha = ctl() * commentsDeckAlpha }.inked(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         // #293: closer together over a full-bleed picture ("More room for the picture").
@@ -2034,6 +2041,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
             ) + fadeOut(tween(160)),
             modifier = Modifier
                 .fillMaxSize()
+                .zIndex(5f)
                 .padding(top = effectiveDockTop),
         ) {
             com.prism.music.custom.YouTubeCommentsDockedPanel(
@@ -2701,8 +2709,9 @@ internal fun PlayerQuickPill(
     val interaction = remember { MutableInteractionSource() }
     val isPressed by interaction.collectIsPressedAsState()
     val bgAlpha by animateFloatAsState(if (active) 0.22f else 0.12f, label = "pillBg")
-    val inkAlpha by animateFloatAsState(if (active) 1f else 0.90f, label = "pillInk")
     val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val crystalAny = prismTokens.isCrystalCut || com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
+    val inkAlpha by animateFloatAsState(if (active || crystalAny) 1f else 0.90f, label = "pillInk")
     val synthRipple = if (prismTokens.isPrismSynth) com.prism.music.custom.rememberRefractiveRipple(bounded = true) else null
     com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
         modifier = modifier
@@ -2725,12 +2734,21 @@ internal fun PlayerQuickPill(
             horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, contentDescription, tint = Color.White.copy(alpha = inkAlpha), modifier = Modifier.size(16.dp))
+            Icon(
+                icon,
+                contentDescription,
+                tint = Color.White.copy(alpha = inkAlpha),
+                modifier = Modifier.size(16.dp).crystalReadabilityIconShadow(),
+            )
             if (label != null) {
                 Text(
                     label,
                     color = Color.White.copy(alpha = inkAlpha),
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        shadow = if (crystalAny) com.prism.music.custom.PrismDesignTokens.CRYSTAL_READABILITY_SHADOW else null,
+                    ),
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,

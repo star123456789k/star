@@ -1526,11 +1526,16 @@ private fun swipeBetweenTabs(tabs: List<Tab>, route: String?, onSelect: (String)
 internal fun navFill(fill: com.prism.music.data.prefs.NavBarFill): Color {
     val scheme = MaterialTheme.colorScheme
     val dark = com.prism.music.ui.theme.LocalIsDark.current
-    val isCrystalCut = com.prism.music.custom.LocalPrismDesignTokens.current.isCrystalCut
+    val settings = com.prism.music.ui.theme.LocalAppSettings.current
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val glassOff = !settings.liquidGlass && !settings.frostedGlass && !prismTokens.isPrismSynth
+    val isCrystalClear = prismTokens.isCrystalCut || com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
     return when (fill) {
-        com.prism.music.data.prefs.NavBarFill.GLASS ->
-            if (isCrystalCut) Color.Transparent
-            else if (dark) Color(0xFF0C0E14).copy(alpha = 0.58f) else Color(0xFFF6F7FB).copy(alpha = 0.72f)
+        com.prism.music.data.prefs.NavBarFill.GLASS -> when {
+            glassOff -> scheme.surfaceContainerHigh
+            isCrystalClear -> Color.Transparent
+            else -> if (dark) Color(0xFF0C0E14).copy(alpha = 0.58f) else Color(0xFFF6F7FB).copy(alpha = 0.72f)
+        }
         com.prism.music.data.prefs.NavBarFill.LIGHT -> scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.56f else 0.52f)
         com.prism.music.data.prefs.NavBarFill.SOLID -> scheme.surfaceContainerHigh
     }

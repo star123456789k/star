@@ -128,6 +128,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.prism.music.custom.CustomLiquidGlass.liquidGlassPress
+import com.prism.music.custom.crystalReadabilityIconShadow
 import com.prism.music.data.lyrics.LyricLine
 import com.prism.music.data.lyrics.Lyrics
 import com.prism.music.data.lyrics.LyricsRepository
@@ -559,9 +560,13 @@ fun CurrentLyricStrip(
     val readingLineHeight = readingFontSize * 1.28f
     val transFontSize = 16.sp * transScale
     val transLineHeight = transFontSize * 1.35f
+    val crystalAny = com.prism.music.custom.LocalPrismDesignTokens.current.isCrystalCut ||
+        com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
+    val crystalShadow = if (crystalAny) com.prism.music.custom.PrismDesignTokens.CRYSTAL_READABILITY_SHADOW else null
     val baseStyle = MaterialTheme.typography.titleMedium.copy(
         fontSize = baseFontSize,
-        lineHeight = baseLineHeight
+        lineHeight = baseLineHeight,
+        shadow = crystalShadow,
     ).let { if (centered) it.copy(textAlign = TextAlign.Center) else it }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val songHasPronunciation = remember(showStripPronunciation, state.lines, customTranslation, fallbackRoman) {
@@ -686,12 +691,12 @@ fun CurrentLyricStrip(
                                 rtl = rtl,
                             ) {
                                 if (line != null && !line.isGap && (line.isWordSynced || !look.plainWhenLineTimed)) {
-                                    SungLine(line, clock, origScrollStyle.copy(shadow = look.shadow), look, null, maxLines = 1, strip = true)
+                                    SungLine(line, clock, origScrollStyle.copy(shadow = look.shadow ?: crystalShadow), look, null, maxLines = 1, strip = true)
                                 } else {
                                     Text(
                                         t,
                                         style = origScrollStyle,
-                                        color = if (instrumental) Color.White.copy(alpha = 0.5f) else Color.White,
+                                        color = if (instrumental) Color.White.copy(alpha = if (crystalAny) 0.82f else 0.5f) else Color.White,
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Visible,
@@ -705,7 +710,7 @@ fun CurrentLyricStrip(
                                     fontWeight = FontWeight.Normal,
                                     letterSpacing = 0.2.sp,
                                     textAlign = TextAlign.Unspecified,
-                                    shadow = look.shadow,
+                                    shadow = look.shadow ?: crystalShadow,
                                 )
                                 ProgressScrollingLyricRow(
                                     lineKey = "r_$i" to reading,
@@ -718,7 +723,7 @@ fun CurrentLyricStrip(
                                     Text(
                                         reading,
                                         style = rawReadingStyle,
-                                        color = Color.White.copy(alpha = 0.62f),
+                                        color = Color.White.copy(alpha = if (crystalAny) 0.86f else 0.62f),
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Visible,
@@ -730,7 +735,7 @@ fun CurrentLyricStrip(
                                     fontSize = transFontSize,
                                     lineHeight = transLineHeight,
                                     textAlign = TextAlign.Unspecified,
-                                    shadow = look.shadow,
+                                    shadow = look.shadow ?: crystalShadow,
                                 )
                                 ProgressScrollingLyricRow(
                                     lineKey = i to trans,
@@ -743,7 +748,7 @@ fun CurrentLyricStrip(
                                     Text(
                                         trans,
                                         style = rawTransStyle,
-                                        color = Color.White.copy(alpha = transBrightness),
+                                        color = Color.White.copy(alpha = if (crystalAny) transBrightness.coerceAtLeast(0.88f) else transBrightness),
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Visible,
@@ -756,7 +761,7 @@ fun CurrentLyricStrip(
             }
             // On mobile data with "Lyrics on mobile data" off (#95): opening them looks them up.
             state.waiting -> StripRow(onClick, note = false, centered = centered) {
-                Text(tr(R.string.tap_to_load_lyrics), style = baseStyle, color = Color.White.copy(alpha = 0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr(R.string.tap_to_load_lyrics), style = baseStyle, color = Color.White.copy(alpha = if (crystalAny) 0.88f else 0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             state.unavailable -> {
                 var visible by remember(state.song.id) { mutableStateOf(true) }
@@ -773,7 +778,7 @@ fun CurrentLyricStrip(
                     Text(
                         tr(R.string.lyrics_not_available),
                         style = baseStyle,
-                        color = Color.White.copy(alpha = 0.65f),
+                        color = Color.White.copy(alpha = if (crystalAny) 0.88f else 0.65f),
                         maxLines = 1,
                         textAlign = if (centered) TextAlign.Center else null,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
@@ -791,7 +796,7 @@ fun CurrentLyricStrip(
                 Text(
                     tr(R.string.looking_for_lyrics),
                     style = baseStyle,
-                    color = Color.White.copy(alpha = 0.65f),
+                    color = Color.White.copy(alpha = if (crystalAny) 0.88f else 0.65f),
                     maxLines = 1,
                     textAlign = if (centered) TextAlign.Center else null,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
@@ -1223,13 +1228,19 @@ private fun StripRow(
                 // with less beside the words gets the difference as empty room.
                 val before = if (note) STRIP_NOTE else 0.dp
                 if (centered && STRIP_ARROW > before) Spacer(Modifier.width(STRIP_ARROW - before))
+                val crystalAny = prismTokens.isCrystalCut || com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
                 if (note) {
-                    Icon(PrismIcons.Song, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Icon(PrismIcons.Song, null, tint = Color.White, modifier = Modifier.size(16.dp).crystalReadabilityIconShadow())
                     Spacer(Modifier.width(6.dp))
                 }
                 Box(Modifier.weight(1f, fill = false)) { content() }
                 Spacer(Modifier.width(6.dp))
-                Icon(PrismIcons.ChevronRight, null, tint = Color.White.copy(alpha = 0.62f), modifier = Modifier.size(14.dp))
+                Icon(
+                    PrismIcons.ChevronRight,
+                    null,
+                    tint = Color.White.copy(alpha = if (crystalAny) 0.88f else 0.62f),
+                    modifier = Modifier.size(14.dp).crystalReadabilityIconShadow(),
+                )
                 if (centered && before > STRIP_ARROW) Spacer(Modifier.width(before - STRIP_ARROW))
             }
         }

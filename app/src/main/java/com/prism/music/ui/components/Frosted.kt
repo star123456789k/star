@@ -522,6 +522,12 @@ fun Modifier.pane(shape: Shape, fallback: Color = Color.Unspecified): Modifier {
             active = false,
         )
     }
+    val s = com.prism.music.ui.theme.LocalAppSettings.current
+    val glassOff = !s.liquidGlass && !s.frostedGlass
+    if (glassOff) {
+        val solidFill = if (fallback != Color.Unspecified) fallback else MaterialTheme.colorScheme.surfaceContainerHigh
+        return clip(shape).background(solidFill)
+    }
     val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     val scale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
     val crystal = com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
@@ -544,7 +550,7 @@ fun Modifier.pane(shape: Shape, fallback: Color = Color.Unspecified): Modifier {
                     }
                 }
         }
-        if (com.prism.music.ui.theme.LocalAppSettings.current.glassEverywhere) return clip(shape)
+        if (s.glassEverywhere) return clip(shape)
             .background(frostFill())
             .background(Brush.verticalGradient(0f to Color.White.copy(alpha = if (dark) 0.09f else 0.30f), 0.55f to Color.Transparent))
             .border(1.dp, glassEdge(), shape)
@@ -579,8 +585,12 @@ fun featureInk(): Color = MaterialTheme.colorScheme.onSurface
 
 /** A quiet fill for small controls: frosted on a frosted page, a faint ink tint (or [fallback]) elsewhere. */
 @Composable
-fun quietFill(fallback: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)): Color =
-    if (LocalFrosted.current) frostFill(1.4f) else fallback
+fun quietFill(fallback: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)): Color {
+    val s = com.prism.music.ui.theme.LocalAppSettings.current
+    val prismSynth = com.prism.music.custom.LocalPrismDesignTokens.current.isPrismSynth
+    val glassOff = !s.liquidGlass && !s.frostedGlass && !prismSynth
+    return if (!glassOff && LocalFrosted.current) frostFill(1.4f) else fallback
+}
 
 /**
  * A scroll edge under the status bar (and a [bar] below it) for pages on the app's own
@@ -621,7 +631,9 @@ fun FrostedPanel(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val dark = LocalIsDark.current
+    val s = com.prism.music.ui.theme.LocalAppSettings.current
     val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val glassOff = !s.liquidGlass && !s.frostedGlass && !prismTokens.isPrismSynth
     val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     val scale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
     val crystal = com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
@@ -646,6 +658,7 @@ fun FrostedPanel(
         modifier.clip(shape)
             .let { m ->
                 when {
+                    glassOff -> m.background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     prismTokens.isPrismSynth -> m.chromaticPrismOverlay(shape = shape, active = false)
                     extended -> m.background(frostFill(if (crystal) 1.06f else 1.15f)).let { inner ->
                         with(com.prism.music.custom.CustomLiquidGlass) {

@@ -1620,6 +1620,7 @@ private fun EpisodeActionRow(queueOpen: Boolean, onToggleQueue: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val label = "${speed.toString().removeSuffix(".0")}×"
+                val crystalAny = com.prism.music.custom.LocalPrismDesignTokens.current.isCrystalCut || com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
                 Box(
                     Modifier.height(BOTTOM_ACTION_SIZE).clip(CircleShape)
                         .background(if (speed != 1f) Color.White.copy(alpha = 0.14f) else Color.Transparent)
@@ -1630,7 +1631,13 @@ private fun EpisodeActionRow(queueOpen: Boolean, onToggleQueue: () -> Unit) {
                         .padding(horizontal = 18.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        label,
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            shadow = if (crystalAny) com.prism.music.custom.PrismDesignTokens.CRYSTAL_READABILITY_SHADOW else null,
+                        ),
+                    )
                 }
                 BottomGlyph(PrismIcons.Queue, tr(R.string.up_next), queueOpen, onToggleQueue)
             }
@@ -1700,6 +1707,7 @@ private fun PillSegment(
     val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale().let { if (it <= 0f) 1f else it }
     val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val crystalAny = prismTokens.isCrystalCut || com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
     val synthRipple = if (prismTokens.isPrismSynth) com.prism.music.custom.rememberRefractiveRipple(bounded = true) else null
 
     Box(
@@ -1718,7 +1726,7 @@ private fun PillSegment(
                     active = highlighted,
                     pressed = isPressed,
                     elevation = 0.dp,
-                    glassTint = Color.White.copy(alpha = 0.14f + 0.14f * pressProgress),
+                    glassTint = if (crystalAny) Color.Transparent else Color.White.copy(alpha = 0.14f + 0.14f * pressProgress),
                     fallbackBg = Color.White.copy(alpha = 0.18f + 0.12f * pressProgress),
                     fallbackBorder = Color.White.copy(alpha = 0.28f + 0.18f * pressProgress),
                 ) {}
@@ -1730,11 +1738,10 @@ private fun PillSegment(
                     if (!glassOn) {
                         drawRoundRect(Color.White.copy(alpha = (0.16f + 0.14f * pressProgress) * liquidStrength), cornerRadius = r)
                     } else if (pressProgress > 0.01f) {
-                        // 눌렀을 때 유리 렌즈 내부로 퍼지는 리퀴드 프레스 광택
                         drawRoundRect(
                             Brush.radialGradient(
-                                0.0f to Color.White.copy(alpha = 0.34f * pressProgress * s),
-                                0.65f to Color.White.copy(alpha = 0.12f * pressProgress * s),
+                                0.0f to Color.White.copy(alpha = (if (crystalAny) 0.18f else 0.34f) * pressProgress * s),
+                                0.65f to Color.White.copy(alpha = (if (crystalAny) 0.06f else 0.12f) * pressProgress * s),
                                 1.0f to Color.Transparent,
                                 center = Offset(size.width * 0.5f, size.height * 0.38f),
                                 radius = maxOf(size.width, size.height) * 0.72f,
@@ -1754,11 +1761,19 @@ private fun PillSegment(
                 },
             )
         }
-        val tint = Color.White.copy(alpha = when { !enabled -> 0.25f; highlighted || isPressed -> 1f; else -> 0.72f })
+        val tint = Color.White.copy(alpha = when { !enabled -> 0.35f; highlighted || isPressed -> 1f; crystalAny -> 0.92f; else -> 0.72f })
         Crossfade(Triple(icon, label, loading), animationSpec = tween(200), label = "segment") { (ic, lb, busy) ->
             if (busy) CircularProgressIndicator(color = Color.White, strokeWidth = 1.5.dp, modifier = Modifier.size(20.dp))
-            else if (ic != null) Icon(ic, description, tint = tint, modifier = Modifier.size(24.dp))
-            else if (lb != null) Text(lb, color = tint, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+            else if (ic != null) Icon(ic, description, tint = tint, modifier = Modifier.size(24.dp).crystalReadabilityIconShadow())
+            else if (lb != null) Text(
+                lb,
+                color = tint,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Medium,
+                    shadow = if (crystalAny) com.prism.music.custom.PrismDesignTokens.CRYSTAL_READABILITY_SHADOW else null,
+                ),
+            )
         }
         if (!glassOn && !prismTokens.isPrismSynth) OnMark(highlighted && enabled)
     }
@@ -1783,6 +1798,7 @@ private fun BottomGlyph(icon: ImageVector, description: String, highlighted: Boo
     val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale().let { if (it <= 0f) 1f else it }
     val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val crystalAny = prismTokens.isCrystalCut || com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
     val synthRipple = if (prismTokens.isPrismSynth) com.prism.music.custom.rememberRefractiveRipple(bounded = true) else null
 
     Box(
@@ -1801,7 +1817,7 @@ private fun BottomGlyph(icon: ImageVector, description: String, highlighted: Boo
                     active = highlighted,
                     pressed = isPressed,
                     elevation = 0.dp,
-                    glassTint = Color.White.copy(alpha = 0.14f + 0.14f * pressProgress),
+                    glassTint = if (crystalAny) Color.Transparent else Color.White.copy(alpha = 0.14f + 0.14f * pressProgress),
                     fallbackBg = Color.White.copy(alpha = 0.18f + 0.12f * pressProgress),
                     fallbackBorder = Color.White.copy(alpha = 0.28f + 0.18f * pressProgress),
                 ) {}
@@ -1813,11 +1829,10 @@ private fun BottomGlyph(icon: ImageVector, description: String, highlighted: Boo
                     if (!glassOn) {
                         drawRoundRect(Color.White.copy(alpha = (0.16f + 0.14f * pressProgress) * liquidStrength), cornerRadius = r)
                     } else if (pressProgress > 0.01f) {
-                        // 가사·큐 버튼 터치 시 리퀴드 글래스 렌즈 파문·스펙큘러 하이라이트
                         drawRoundRect(
                             Brush.radialGradient(
-                                0.0f to Color.White.copy(alpha = 0.34f * pressProgress * s),
-                                0.65f to Color.White.copy(alpha = 0.12f * pressProgress * s),
+                                0.0f to Color.White.copy(alpha = (if (crystalAny) 0.18f else 0.34f) * pressProgress * s),
+                                0.65f to Color.White.copy(alpha = (if (crystalAny) 0.06f else 0.12f) * pressProgress * s),
                                 1.0f to Color.Transparent,
                                 center = Offset(size.width * 0.5f, size.height * 0.38f),
                                 radius = maxOf(size.width, size.height) * 0.72f,
@@ -1837,7 +1852,12 @@ private fun BottomGlyph(icon: ImageVector, description: String, highlighted: Boo
                 },
             )
         }
-        Icon(icon, description, tint = Color.White.copy(alpha = when { !enabled -> 0.25f; highlighted || isPressed -> 1f; else -> 0.72f }), modifier = Modifier.size(25.dp))
+        Icon(
+            icon,
+            description,
+            tint = Color.White.copy(alpha = when { !enabled -> 0.35f; highlighted || isPressed -> 1f; crystalAny -> 0.92f; else -> 0.72f }),
+            modifier = Modifier.size(25.dp).crystalReadabilityIconShadow(),
+        )
         if (!glassOn && !prismTokens.isPrismSynth) OnMark(highlighted && enabled)
     }
 }
@@ -1845,11 +1865,12 @@ private fun BottomGlyph(icon: ImageVector, description: String, highlighted: Boo
 /** A bare button beside the credits (like, menu): Spectrum keeps them out of discs; [active] (liked) in full white. */
 @Composable
 fun CircleGlyph(icon: ImageVector, description: String, active: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val ink by animateFloatAsState(if (active) 1f else 0.8f, label = "glyphInk")
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val crystalAny = prismTokens.isCrystalCut || com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
+    val ink by animateFloatAsState(if (active || crystalAny) 1f else 0.8f, label = "glyphInk")
     val haptics = rememberHaptics()
     val interaction = remember { MutableInteractionSource() }
     val isPressed by interaction.collectIsPressedAsState()
-    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
     val synthRipple = if (prismTokens.isPrismSynth) com.prism.music.custom.rememberRefractiveRipple(bounded = true) else null
     com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
         modifier = modifier.size(40.dp)
@@ -1863,7 +1884,9 @@ fun CircleGlyph(icon: ImageVector, description: String, active: Boolean = false,
         fallbackBg = Color.White.copy(alpha = if (active) 0.22f else 0.13f),
         fallbackBorder = Color.White.copy(alpha = 0.16f),
     ) {
-        Crossfade(icon, animationSpec = tween(180), label = "glyph") { Icon(it, description, tint = Color.White.copy(alpha = ink), modifier = Modifier.size(20.dp)) }
+        Crossfade(icon, animationSpec = tween(180), label = "glyph") {
+            Icon(it, description, tint = Color.White.copy(alpha = ink), modifier = Modifier.size(20.dp).crystalReadabilityIconShadow())
+        }
     }
 }
 
@@ -1888,11 +1911,12 @@ fun OutputCaption() {
         is com.prism.music.connect.CastState.Connecting -> tr(R.string.connecting_to, cs.renderer.name)
         else -> null
     }
-    // Where the sound goes, after a dot of split light; while casting, a glass pill with the cast mark, so it's plain
-    // the music is playing somewhere else.
     val away = castLabel != null
     val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
+    val crystalAny = prismTokens.isCrystalCut || com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
     val outputInteraction = remember { MutableInteractionSource() }
+    val outputPressed by outputInteraction.collectIsPressedAsState()
     val outputClick = if (prismTokens.isPrismSynth) {
         Modifier.clickable(
             interactionSource = outputInteraction,
@@ -1900,42 +1924,50 @@ fun OutputCaption() {
             onClick = { picking = true },
         )
     } else {
-        Modifier.clickable { picking = true }
+        Modifier.clickable(interactionSource = outputInteraction, indication = null) { picking = true }
     }
-    Row(
-        Modifier.clip(CircleShape)
-            .then(
-                when {
-                    prismTokens.isPrismSynth -> Modifier.chromaticPrismOverlay(
-                        shape = CircleShape,
-                        active = away,
-                        accentColor = if (away) Color(0xFF5CEBFF) else Color.Unspecified,
-                    )
-                    away -> Modifier.background(Color.White.copy(alpha = 0.12f)).border(1.dp, com.prism.music.ui.theme.PrismTokens.spectrum, CircleShape)
-                    else -> Modifier.background(Color.White.copy(alpha = 0.08f)).border(0.6.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-                },
+    val outputContent: @Composable () -> Unit = {
+        Row(
+            Modifier.padding(horizontal = if (away) 12.dp else 10.dp, vertical = if (away) 5.dp else 4.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (away) Icon(PrismIcons.Cast, null, Modifier.size(14.dp).crystalReadabilityIconShadow(), tint = Color.White)
+            else Box(Modifier.size(6.dp).clip(CircleShape).background(com.prism.music.ui.theme.PrismTokens.spectrumRing()))
+            Spacer(Modifier.width(7.dp))
+            Text(
+                castLabel ?: current?.let { outputLabel(it, phoneName) } ?: phoneName,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    shadow = if (crystalAny) com.prism.music.custom.PrismDesignTokens.CRYSTAL_READABILITY_SHADOW else null,
+                ),
+                color = Color.White.copy(alpha = if (away || crystalAny) 0.96f else 0.84f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
             )
-            .then(outputClick)
-            .padding(horizontal = if (away) 12.dp else 10.dp, vertical = if (away) 5.dp else 4.dp),
-        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (away) Icon(PrismIcons.Cast, null, Modifier.size(14.dp).crystalReadabilityIconShadow(), tint = Color.White)
-        else Box(Modifier.size(6.dp).clip(CircleShape).background(com.prism.music.ui.theme.PrismTokens.spectrumRing()))
-        Spacer(Modifier.width(7.dp))
-        Text(
-            castLabel ?: current?.let { outputLabel(it, phoneName) } ?: phoneName,
-            style = MaterialTheme.typography.labelMedium.copy(
-                shadow = if (prismTokens.isCrystalCut) com.prism.music.custom.PrismDesignTokens.CRYSTAL_READABILITY_SHADOW else null,
-            ),
-            color = Color.White.copy(alpha = if (away) 0.96f else 0.84f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-        )
-        if (!away) {
-            Spacer(Modifier.width(6.dp))
-            Icon(PrismIcons.Cast, tr(R.string.play_on_a_speaker_or_tv), Modifier.size(13.dp).crystalReadabilityIconShadow(), tint = Color.White.copy(alpha = 0.78f))
+            if (!away) {
+                Spacer(Modifier.width(6.dp))
+                Icon(PrismIcons.Cast, tr(R.string.play_on_a_speaker_or_tv), Modifier.size(13.dp).crystalReadabilityIconShadow(), tint = Color.White.copy(alpha = if (crystalAny) 0.92f else 0.78f))
+            }
         }
+    }
+    if (prismTokens.isPrismSynth || glassOn) {
+        com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+            modifier = Modifier.clip(CircleShape).then(outputClick),
+            shape = CircleShape,
+            active = away,
+            pressed = outputPressed,
+            elevation = 4.dp,
+            accentTint = if (away) Color(0xFF5CEBFF) else Color.Unspecified,
+            fallbackBg = Color.White.copy(alpha = if (away) 0.14f else 0.08f),
+            fallbackBorder = Color.White.copy(alpha = 0.14f),
+        ) { outputContent() }
+    } else {
+        Box(
+            Modifier.clip(CircleShape)
+                .background(Color.Black.copy(alpha = if (away) 0.42f else 0.28f))
+                .then(outputClick),
+        ) { outputContent() }
     }
     if (picking) OutputPickerSheet(phoneName) { picking = false }
 }
@@ -1957,8 +1989,9 @@ fun SleepBadge(modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
     val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
-    val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
+    val crystalAny = prismTokens.isCrystalCut || com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
     val sleepInteraction = remember { MutableInteractionSource() }
+    val sleepPressed by sleepInteraction.collectIsPressedAsState()
     val sleepClick = if (prismTokens.isPrismSynth) {
         Modifier.clickable(
             interactionSource = sleepInteraction,
@@ -1966,35 +1999,42 @@ fun SleepBadge(modifier: Modifier = Modifier) {
             onClick = { open = true },
         )
     } else {
-        Modifier.clickable { open = true }
+        Modifier.clickable(interactionSource = sleepInteraction, indication = null) { open = true }
     }
-    Row(
-        modifier.clip(CircleShape)
-            .then(
-                when {
-                    prismTokens.isPrismSynth -> Modifier.chromaticPrismOverlay(shape = CircleShape, active = true)
-                    glassOn -> Modifier
-                        .background(Color.White.copy(alpha = 0.10f))
-                        .background(com.prism.music.custom.CustomLiquidGlass.topMeniscusBrush(dark = true, intensity = glassScale))
-                        .border(0.75.dp, com.prism.music.custom.CustomLiquidGlass.specularRimBrush(dark = true, intensity = glassScale), CircleShape)
-                    else -> Modifier.background(Color.White.copy(alpha = 0.10f))
-                },
+    val sleepContent: @Composable () -> Unit = {
+        Row(
+            Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                .semantics(mergeDescendants = true) { contentDescription = tr(R.string.sleep_timer_tap_to_change_it, left) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(PrismIcons.Moon, null, Modifier.size(13.dp).crystalReadabilityIconShadow(), tint = Color.White.copy(alpha = if (crystalAny) 0.96f else 0.88f))
+            Spacer(Modifier.width(5.dp))
+            Text(
+                left,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    shadow = if (crystalAny) com.prism.music.custom.PrismDesignTokens.CRYSTAL_READABILITY_SHADOW else null,
+                ),
+                color = Color.White.copy(alpha = if (crystalAny) 0.98f else 0.90f),
+                maxLines = 1,
             )
-            .then(sleepClick)
-            .padding(horizontal = 9.dp, vertical = 3.dp)
-            .semantics(mergeDescendants = true) { contentDescription = tr(R.string.sleep_timer_tap_to_change_it, left) },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(PrismIcons.Moon, null, Modifier.size(13.dp).crystalReadabilityIconShadow(), tint = Color.White.copy(alpha = 0.88f))
-        Spacer(Modifier.width(5.dp))
-        Text(
-            left,
-            style = MaterialTheme.typography.labelMedium.copy(
-                shadow = if (prismTokens.isCrystalCut) com.prism.music.custom.PrismDesignTokens.CRYSTAL_READABILITY_SHADOW else null,
-            ),
-            color = Color.White.copy(alpha = 0.90f),
-            maxLines = 1,
-        )
+        }
+    }
+    if (prismTokens.isPrismSynth || glassOn) {
+        com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
+            modifier = modifier.clip(CircleShape).then(sleepClick),
+            shape = CircleShape,
+            active = true,
+            pressed = sleepPressed,
+            elevation = 4.dp,
+            fallbackBg = Color.White.copy(alpha = 0.10f),
+            fallbackBorder = Color.White.copy(alpha = 0.14f),
+        ) { sleepContent() }
+    } else {
+        Box(
+            modifier.clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.34f))
+                .then(sleepClick),
+        ) { sleepContent() }
     }
     if (open) SleepTimerDialog { open = false }
 }

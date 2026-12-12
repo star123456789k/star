@@ -264,20 +264,20 @@ class LiquidGlassSystemTest {
         assertEquals(0.5f, restCenter, 1e-4f)
         assertEquals(0f, restAlpha, 1e-4f)
 
-        // Opposite tilts sweep broadly toward -40% .. +140% with foil alpha in 0.28f..0.42f
+        // Opposite tilts sweep broadly toward -40% .. +140% with refined subdued foil alpha in 0.10f..0.18f
         val (leftCenter, leftAlpha) = GlassTiltReflection.computeCoverHolographicSweep(Offset(-0.6f, -0.4f), intensityScale = 0.5f)
         val (rightCenter, rightAlpha) = GlassTiltReflection.computeCoverHolographicSweep(Offset(0.6f, 0.4f), intensityScale = 1.4f)
         assertTrue("Left tilt should sweep past left edge toward -40%, got $leftCenter", leftCenter in -0.40f..0.0f)
         assertTrue("Right tilt should sweep past right edge toward 140%, got $rightCenter", rightCenter in 1.0f..1.40f)
-        assertEquals(0.28f, leftAlpha, 1e-2f)
-        assertEquals(0.42f, rightAlpha, 1e-2f)
+        assertEquals(0.10f, leftAlpha, 1e-2f)
+        assertEquals(0.18f, rightAlpha, 1e-2f)
 
-        // Spotlight glare stays off at rest and tracks tilt direction with max 45% white center
+        // Spotlight glare stays off at rest and tracks tilt direction with subdued max 15% white center
         val restSpot = GlassTiltReflection.computeCoverSpotlightGlare(400f, 400f, Offset.Zero)
         assertEquals(0f, restSpot.centerAlpha, 1e-4f)
         val rightSpot = GlassTiltReflection.computeCoverSpotlightGlare(400f, 400f, Offset(0.5f, -0.5f), intensityScale = 1.0f)
         assertTrue("Right-up tilt should move spotlight right and up, got ${rightSpot.center}", rightSpot.center.x > 300f && rightSpot.center.y < 100f)
-        assertTrue("Spotlight center alpha must be within (0.25..0.45], got ${rightSpot.centerAlpha}", rightSpot.centerAlpha in 0.25f..0.45f)
+        assertTrue("Spotlight center alpha must be within (0.08..0.15], got ${rightSpot.centerAlpha}", rightSpot.centerAlpha in 0.08f..0.15f)
     }
 
     @Test

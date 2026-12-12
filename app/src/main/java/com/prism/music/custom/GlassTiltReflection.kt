@@ -192,9 +192,9 @@ object GlassTiltReflection {
     const val COVER_TILT_SENSITIVITY = 2.6f
     const val COVER_FOIL_SWEEP_MIN = -0.40f
     const val COVER_FOIL_SWEEP_MAX = 1.40f
-    const val COVER_FOIL_ALPHA_MIN = 0.28f
-    const val COVER_FOIL_ALPHA_MAX = 0.42f
-    const val COVER_SPOTLIGHT_MAX_ALPHA = 0.45f
+    const val COVER_FOIL_ALPHA_MIN = 0.10f
+    const val COVER_FOIL_ALPHA_MAX = 0.18f
+    const val COVER_SPOTLIGHT_MAX_ALPHA = 0.15f
 
     data class GlassTiltSheen(
         val sweepFrac: Float,

@@ -201,21 +201,21 @@ fun YouTubeCommentsDockedPanel(
                 .fillMaxSize()
                 .clip(sheetShape)
                 .then(
-                    if (prismSynthOn) {
-                        Modifier.chromaticPrismOverlay(
+                    when {
+                        prismSynthOn -> Modifier.chromaticPrismOverlay(
                             shape = sheetShape,
                             active = false,
                             rimWidth = 1.5.dp,
                             obsidianAlpha = 0f,
                         )
-                    } else {
-                        with(CustomLiquidGlass) {
+                        CustomLiquidGlass.isEnabled() -> with(CustomLiquidGlass) {
                             Modifier.specularGlassBorder(
                                 shape = sheetShape,
                                 dark = dark,
                                 width = 1.dp,
                             )
                         }
+                        else -> Modifier
                     }
                 )
                 .navigationBarsPadding()
@@ -1066,14 +1066,16 @@ private fun CommentsHeader(
                         else MaterialTheme.colorScheme.onSurface.copy(alpha = if (sortDark) 0.06f else 0.05f),
                     )
                     .then(
-                        with(CustomLiquidGlass) {
-                            Modifier.specularGlassBorder(
-                                shape = CircleShape,
-                                dark = sortDark,
-                                width = 1.dp,
-                                accentTint = if (selected) sortAccent else Color.Unspecified,
-                            )
-                        }
+                        if (CustomLiquidGlass.isEnabled() || LocalPrismDesignTokens.current.isPrismSynth) {
+                            with(CustomLiquidGlass) {
+                                Modifier.specularGlassBorder(
+                                    shape = CircleShape,
+                                    dark = sortDark,
+                                    width = 1.dp,
+                                    accentTint = if (selected) sortAccent else Color.Unspecified,
+                                )
+                            }
+                        } else Modifier
                     )
                     .clickable(interactionSource = chipInteraction, indication = null, onClick = onClick)
                     .padding(horizontal = 14.dp, vertical = 7.dp),

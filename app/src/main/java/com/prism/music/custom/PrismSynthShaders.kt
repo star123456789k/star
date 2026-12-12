@@ -289,47 +289,47 @@ half4 main(float2 fragCoord) {
     float2 uv = fragCoord / res;
     float aspect = res.x / res.y;
 
-    // Aspect-corrected centered space + subtle clamped gyro parallax
+    // Aspect-corrected centered space + gentle clamped gyro parallax (no abrupt sloshing)
     float2 p = (uv - 0.5) * float2(aspect, 1.0);
     float2 safeTilt = clamp(uTilt, -1.0, 1.0);
-    p += safeTilt * float2(0.065, 0.055);
+    p += safeTilt * float2(0.015, 0.012);
 
-    float t = uTime * 0.24;
+    float t = uTime * 0.11;
 
-    // Domain warp layer 1: broad diagonal obsidian silk current
+    // Domain warp layer 1: broad slow obsidian silk drift
     float2 q = float2(
-        sin(p.y * 2.35 + t * 1.15 + cos(p.x * 1.85 - t * 0.65)),
-        cos(p.x * 2.15 - t * 0.92 + sin(p.y * 1.95 + t * 0.72))
+        sin(p.y * 2.15 + t * 0.72 + cos(p.x * 1.65 - t * 0.42)),
+        cos(p.x * 1.95 - t * 0.58 + sin(p.y * 1.75 + t * 0.46))
     );
 
     // Domain warp layer 2: counter-flowing silk ribbon fold
     float2 r = q;
     if (uWarpLayers >= 1.5) {
-        float2 p2 = p * 1.35 + q * 0.42;
+        float2 p2 = p * 1.25 + q * 0.28;
         r = float2(
-            sin(p2.x * 2.75 - p2.y * 1.65 + t * 0.88),
-            cos(p2.y * 2.55 + p2.x * 1.45 - t * 1.05)
+            sin(p2.x * 2.35 - p2.y * 1.45 + t * 0.54),
+            cos(p2.y * 2.20 + p2.x * 1.30 - t * 0.62)
         );
     }
 
     // Domain warp layer 3: fine luminous silk filament caustics
     float filament = 0.0;
     if (uWarpLayers >= 2.5) {
-        float2 p3 = rot2(p + r * 0.34, 0.42);
-        float wA = sin(p3.x * 4.4 + r.y * 2.3 - t * 1.28);
-        float wB = cos(p3.y * 3.8 - q.x * 2.1 + t * 0.94);
-        filament = pow(clamp(0.5 + 0.5 * sin(wA * 1.65 + wB * 1.35), 0.0, 1.0), 2.4);
+        float2 p3 = rot2(p + r * 0.24, 0.42);
+        float wA = sin(p3.x * 3.8 + r.y * 1.6 - t * 0.72);
+        float wB = cos(p3.y * 3.4 - q.x * 1.5 + t * 0.58);
+        filament = pow(clamp(0.5 + 0.5 * sin(wA * 1.45 + wB * 1.20), 0.0, 1.0), 2.6);
     }
 
     // Smooth silk ribbon masks blending 3 clamped aurora hues
-    float band0 = smoothstep(-0.35, 0.88, sin(p.x * 1.95 + q.y * 1.35 - t * 0.75) * 0.62 + cos(p.y * 1.55 + r.x * 1.05) * 0.38);
-    float band1 = smoothstep(-0.25, 0.92, cos(p.y * 2.15 - r.x * 1.45 + t * 0.62) * 0.58 + sin(p.x * 1.75 - q.y * 1.15) * 0.42);
-    float band2 = smoothstep(-0.15, 0.96, sin((p.x - p.y) * 2.05 + r.y * 1.65 + t * 0.82) * 0.55 + 0.45 * filament);
+    float band0 = smoothstep(-0.35, 0.88, sin(p.x * 1.80 + q.y * 0.95 - t * 0.46) * 0.62 + cos(p.y * 1.45 + r.x * 0.75) * 0.38);
+    float band1 = smoothstep(-0.25, 0.92, cos(p.y * 1.95 - r.x * 1.00 + t * 0.40) * 0.58 + sin(p.x * 1.60 - q.y * 0.85) * 0.42);
+    float band2 = smoothstep(-0.15, 0.96, sin((p.x - p.y) * 1.85 + r.y * 1.10 + t * 0.50) * 0.55 + 0.45 * filament);
 
-    // Spatial organic anchors so aurora flows richly across top, diagonal waist, and lower sheen
-    float anchor0 = exp(-dot(p - float2(-0.22, -0.26) - q * 0.14, p - float2(-0.22, -0.26) - q * 0.14) * 1.65);
-    float anchor1 = exp(-dot(p - float2(0.28, -0.02) - r * 0.16, p - float2(0.28, -0.02) - r * 0.16) * 1.55);
-    float anchor2 = exp(-dot(p - float2(-0.08, 0.30) + q * 0.12, p - float2(-0.08, 0.30) + q * 0.12) * 1.75);
+    // Spatial organic anchors keeping aurora calm and balanced across the player
+    float anchor0 = exp(-dot(p - float2(-0.22, -0.26) - q * 0.07, p - float2(-0.22, -0.26) - q * 0.07) * 1.65);
+    float anchor1 = exp(-dot(p - float2(0.28, -0.02) - r * 0.08, p - float2(0.28, -0.02) - r * 0.08) * 1.55);
+    float anchor2 = exp(-dot(p - float2(-0.08, 0.30) + q * 0.06, p - float2(-0.08, 0.30) + q * 0.06) * 1.75);
 
     float w0 = clamp(band0 * 0.68 + anchor0 * 0.58, 0.0, 1.0);
     float w1 = clamp(band1 * 0.64 + anchor1 * 0.54, 0.0, 1.0);
@@ -623,9 +623,9 @@ private fun DrawScope.drawFluidAuroraFallback(
     val w = size.width
     val h = size.height
     val maxD = max(w, h)
-    val t = time * 0.35f
-    val px = tilt.x * w * 0.045f
-    val py = tilt.y * h * 0.045f
+    val t = time * 0.14f
+    val px = tilt.x * w * 0.012f
+    val py = tilt.y * h * 0.012f
     val gain = saturation.coerceIn(0.75f, 1.30f)
 
     fun ribbon(color: Color, cx: Float, cy: Float, radius: Float, alpha: Float) {
@@ -644,12 +644,12 @@ private fun DrawScope.drawFluidAuroraFallback(
         )
     }
 
-    ribbon(c0, w * (0.24f + 0.16f * sin(t)) + px, h * (0.20f + 0.10f * cos(t * 0.8f)) + py, maxD * 0.68f, 0.72f)
-    ribbon(c1, w * (0.78f + 0.14f * cos(t * 1.1f)) - px * 0.7f, h * (0.46f + 0.12f * sin(t * 0.9f)) + py, maxD * 0.64f, 0.66f)
-    ribbon(c2, w * (0.42f + 0.18f * cos(t * 0.7f)) + px * 0.5f, h * (0.80f + 0.08f * sin(t * 1.2f)) - py * 0.6f, maxD * 0.60f, 0.60f)
+    ribbon(c0, w * (0.24f + 0.06f * sin(t)) + px, h * (0.20f + 0.05f * cos(t * 0.8f)) + py, maxD * 0.68f, 0.72f)
+    ribbon(c1, w * (0.78f + 0.05f * cos(t * 1.1f)) - px * 0.7f, h * (0.46f + 0.05f * sin(t * 0.9f)) + py, maxD * 0.64f, 0.66f)
+    ribbon(c2, w * (0.42f + 0.06f * cos(t * 0.7f)) + px * 0.5f, h * (0.80f + 0.04f * sin(t * 1.2f)) - py * 0.6f, maxD * 0.60f, 0.60f)
 
     // Subtle silk sheen band
-    val sheenOffset = (sin(t * 0.6f) * 0.18f) * w
+    val sheenOffset = (sin(t * 0.45f) * 0.08f) * w
     drawRect(
         brush = Brush.linearGradient(
             0.0f to Color.Transparent,
@@ -781,30 +781,19 @@ fun Modifier.chromaticPrismOverlay(
                 return@onDrawWithContent
             }
 
-            // 1. Interior fill behind child icons/text
-            if (isCrystalCut) {
-                // High-transparency clear crystal transmission (Black 12~18% [24~28% scrim floor] + White 8~14%)
-                drawOutline(outline = outline, color = crystalDarkFill)
-                drawOutline(outline = outline, color = crystalWhiteFill)
-            } else if (resolvedObsidianAlpha > 0.005f) {
-                // High-gloss obsidian tint (#04060A @ 0.50..0.60 default, or custom alpha)
-                drawOutline(outline = outline, color = obsidianFill)
-            }
-
-            // 2. Child content (icons, labels, capsules)
-            drawContent()
-
             val rawTilt = tiltState.currentTilt()
             val tx = rawTilt.x.coerceIn(-1f, 1f)
             val ty = rawTilt.y.coerceIn(-1f, 1f)
             val tilt = Offset(tx, ty)
 
-            // 3. Surface optical reflection (full-span silky smooth diagonal sheen for Cut Crystal & Obsidian)
-            clipPath(clipShapePath) {
-                if (isCrystalCut) {
+            // 1. Interior fill + Cut Crystal facet sheen BEHIND child icons/text so foreground stays razor-sharp
+            if (isCrystalCut) {
+                // High-transparency clear crystal transmission (Black 12~18% [24~28% scrim floor] + White 8~14%)
+                drawOutline(outline = outline, color = crystalDarkFill)
+                drawOutline(outline = outline, color = crystalWhiteFill)
+                clipPath(clipShapePath) {
                     val diag = kotlin.math.hypot(w, h).coerceAtLeast(1f)
-                    val facetStrength = (0.86f + 0.22f * dispersionIntensity).coerceIn(0.72f, 1.22f)
-                    // Full-span tilt travel so light glides smoothly across 100% of the surface width/height
+                    val facetStrength = (0.78f + 0.18f * dispersionIntensity).coerceIn(0.65f, 1.10f)
                     val normX = (tx * 0.92f + ty * 0.34f).coerceIn(-1.20f, 1.20f)
                     val normY = (ty * 0.78f + tx * 0.24f).coerceIn(-1.15f, 1.15f)
                     val centerX = w * (0.50f + normX * 0.68f)
@@ -813,17 +802,17 @@ fun Modifier.chromaticPrismOverlay(
                     val proj = bandHalf * 0.7071f
                     val facetStart = Offset(centerX - proj, centerY - proj)
                     val facetEnd = Offset(centerX + proj, centerY + proj)
-                    val peak = (0.24f * facetStrength).coerceAtMost(0.30f)
+                    val peak = (0.16f * facetStrength).coerceAtMost(0.20f)
                     val cyanTint = Color(0xFF94F6FF)
                     val cutFacetBrush = Brush.linearGradient(
                         0.00f to Color.Transparent,
-                        0.12f to Color.White.copy(alpha = peak * 0.09f),
-                        0.26f to Color.White.copy(alpha = peak * 0.32f),
-                        0.39f to cyanTint.copy(alpha = peak * 0.64f),
+                        0.12f to Color.White.copy(alpha = peak * 0.08f),
+                        0.26f to Color.White.copy(alpha = peak * 0.28f),
+                        0.39f to cyanTint.copy(alpha = peak * 0.58f),
                         0.50f to Color.White.copy(alpha = peak),
-                        0.61f to resolvedAccent.copy(alpha = peak * 0.48f),
-                        0.74f to Color.White.copy(alpha = peak * 0.26f),
-                        0.88f to Color.White.copy(alpha = peak * 0.07f),
+                        0.61f to resolvedAccent.copy(alpha = peak * 0.44f),
+                        0.74f to Color.White.copy(alpha = peak * 0.24f),
+                        0.88f to Color.White.copy(alpha = peak * 0.06f),
                         1.00f to Color.Transparent,
                         start = facetStart,
                         end = facetEnd,
@@ -834,7 +823,18 @@ fun Modifier.chromaticPrismOverlay(
                         size = size,
                         blendMode = BlendMode.Screen,
                     )
+                }
+            } else if (resolvedObsidianAlpha > 0.005f) {
+                // High-gloss obsidian tint (#04060A @ 0.50..0.60 default, or custom alpha)
+                drawOutline(outline = outline, color = obsidianFill)
+            }
 
+            // 2. Child content (icons, labels, capsules) — drawn cleanly above facet sheen
+            drawContent()
+
+            // 3. Perimeter inner bevel (Cut Crystal) or subtle top gloss (Obsidian)
+            clipPath(clipShapePath) {
+                if (isCrystalCut) {
                     // Crisp 0.5.dp inner double bevel inset inside the outer 1.8.dp prism rim (glides with tilt)
                     if (w > innerBevelInsetPx * 2.6f && h > innerBevelInsetPx * 2.6f) {
                         val sx = ((w - innerBevelInsetPx * 2f) / w).coerceIn(0.62f, 0.99f)

@@ -502,14 +502,14 @@ fun Modifier.prismListRowPressCapsule(
  * mode (`isCrystalCut == true`) is active, keeping icons razor-sharp over bright scrolling media.
  */
 fun Modifier.crystalReadabilityIconShadow(): Modifier = composed {
-    val isCrystalCut = LocalPrismDesignTokens.current.isCrystalCut
-    if (!isCrystalCut) return@composed this
+    val isCrystal = LocalPrismDesignTokens.current.isCrystalCut || CustomLiquidGlass.isCrystalTone()
+    if (!isCrystal) return@composed this
     this.drawWithCache {
-        val radius = (max(size.width, size.height) * 0.68f).coerceAtLeast(1f)
+        val radius = (max(size.width, size.height) * 0.72f).coerceAtLeast(1f)
         val shadowCenter = Offset(size.width * 0.5f, size.height * 0.5f + 1.dp.toPx())
         val shadowBrush = Brush.radialGradient(
-            0.00f to Color.Black.copy(alpha = 0.46f),
-            0.52f to Color.Black.copy(alpha = 0.22f),
+            0.00f to Color.Black.copy(alpha = 0.50f),
+            0.54f to Color.Black.copy(alpha = 0.24f),
             1.00f to Color.Transparent,
             center = shadowCenter,
             radius = radius,
