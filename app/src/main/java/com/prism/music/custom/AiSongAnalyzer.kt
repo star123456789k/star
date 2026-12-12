@@ -5,6 +5,8 @@ import com.prism.music.data.lyrics.LyricLine
 import com.prism.music.data.model.Song
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -179,8 +181,13 @@ object AiSongAnalyzer {
     }
     private val inFlightLocks = ConcurrentHashMap<String, Mutex>()
 
+    private val _cacheVersion = MutableStateFlow(0)
+    /** AI 심층 해석 캐시가 새로 저장될 때마다 증가해 플레이어 감정선 트래커가 추가 API 호출 없이 즉시 반영하도록 알림 */
+    val cacheVersion: StateFlow<Int> = _cacheVersion
+
     fun clearMemoryCache() {
         synchronized(memCache) { memCache.clear() }
+        _cacheVersion.value++
     }
 
     private fun md5(input: String): String {
@@ -396,6 +403,7 @@ object AiSongAnalyzer {
             }
             getCacheFile(context, key).writeText(json.toString(), Charsets.UTF_8)
         }
+        _cacheVersion.value++
     }
 
     fun getCached(
@@ -408,6 +416,36 @@ object AiSongAnalyzer {
         val config = AiTranslationConfigStore.getConfig(context)
         val key = cacheKey(songId, cleaned, config)
         return loadFromCache(context, key)
+    }
+
+    /**
+     * 모델/프로바이더 설정이 바뀐 뒤에도 해당 곡의 기존 로컬 AI 심층 해석 캐시를 읽기 전용으로 조회합니다.
+     * 네트워크/AI API 호출을 절대 수행하지 않습니다.
+     */
+    fun getCachedAnyModel(
+        context: Context,
+        songId: String,
+        lyricsLines: List<LyricLine>,
+    ): SongAnalysisResult? {
+        if (songId.isBlank()) return null
+        getCached(context, songId, lyricsLines)?.let { return it }
+
+        val songHash = md5(songId)
+        val prefix = "${CACHE_VERSION}_comprehensive_${songHash}_"
+        synchronized(memCache) {
+            memCache.entries.lastOrNull { it.key.startsWith(prefix) }?.value?.let { return it }
+        }
+
+        val dir = cacheDir(context)
+        val candidates = dir.listFiles { f ->
+            f.isFile && f.name.startsWith(prefix) && f.name.endsWith(".json")
+        }?.sortedByDescending { it.lastModified() }.orEmpty()
+
+        for (file in candidates) {
+            val key = file.name.removeSuffix(".json")
+            loadFromCache(context, key)?.let { return it }
+        }
+        return null
     }
 
     suspend fun analyze(

@@ -822,6 +822,11 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
     val vocalReactiveLyricsOn = com.prism.music.custom.CustomSettings.rememberVocalReactiveLyricsEnabled()
     val moodOnPanel = (lyricsOpen || queueOpen) && !statsOpen
     val moodEffectEnabled = com.prism.music.custom.CustomSettings.rememberMoodEffectEnabled()
+    val emotionTracker = com.prism.music.custom.rememberEmotionIntensityTracker(
+        songId = song.id,
+        lyricsLines = lyricsState.lines,
+        songDurationMs = pc.shownDuration.takeIf { it > 0L } ?: (song.durationSec.toLong() * 1000L),
+    )
     val reactiveState = rememberReactiveVisualizer(
         style = vizStyle,
         songId = song.id,
@@ -831,6 +836,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         bassStarSpeedMultiplier = com.prism.music.custom.CustomSettings.bassStarSpeedMultiplier(bassStarSpeedLevel),
         bassSpectrumOffsetDp = bassSpectrumOffsetDp,
         melodyClassicBuild42 = melodyClassicBuild42,
+        emotionTracker = emotionTracker,
     )
     // 비주얼라이저가 꺼져 있거나 가사·큐 화면이 열려 있을 때도 보컬 연동 가사 및 자동 분위기 이펙트를 끊김 없이 유지
     val mainHandlesAudio = reactiveState != null && reactiveVisible
@@ -1038,6 +1044,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                 kickImpulseProvider = { reactiveState?.kickImpulse ?: 0f },
                 rmsProvider = { reactiveState?.takeIf { mainHandlesAudio }?.let { maxOf(it.bassRmsSmooth, it.melodyHaloRms) } ?: auxVocalState?.rmsEnergy ?: 0f },
                 midHighProvider = { reactiveState?.takeIf { mainHandlesAudio }?.frame?.midHighEnergy ?: auxVocalState?.vocalEnergy ?: 0f },
+                emotionTracker = emotionTracker,
             )
         }
         // Settings → Player → Background → "Animated cover fills the player" (1.7.4): the clip plays behind everything,

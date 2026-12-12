@@ -415,6 +415,9 @@ internal class ReactiveVisualizerState {
     /** 멜로디 모드 스타일 전환 (false: 와이드 오로라 / true: 간결한 클래식). */
     @Volatile var melodyClassicBuild42: Boolean = false
 
+    /** AI 가사 심층 해석 감정선 실시간 트래커 (Draw/Animation 전용 읽기 -> 리컴포지션 0회). */
+    @Volatile var emotionTracker: com.prism.music.custom.EmotionIntensityTracker? = null
+
     /** 오토 씬 크로스페이드 진행도 (0f: 멜로디 ↔ 1f: 베이스). */
     var sceneBlend: Float = 0f
 
@@ -605,7 +608,8 @@ internal class ReactiveVisualizerState {
             VisualizerStyle.BASS -> {
                 sceneBlend = 1f
                 climaxFusion = 0f
-                auroraTimeSec += dt * (0.85f + rms * 0.45f) * (0.20f + 0.80f * pEase)
+                val eSpeed = emotionTracker?.speedMultiplier() ?: 1f
+                auroraTimeSec += dt * (0.85f + rms * 0.45f) * eSpeed * (0.20f + 0.80f * pEase)
                 stepBassPhysics(dt, pEase, bass, midHigh, rms, playing)
             }
 
@@ -672,7 +676,8 @@ internal class ReactiveVisualizerState {
                 if (needMelody) {
                     stepMelodyPhysics(dt, pEase, bass, midHigh, rms)
                 } else {
-                    auroraTimeSec += dt * (0.85f + rms * 0.45f) * (0.20f + 0.80f * pEase)
+                    val eSpeed = emotionTracker?.speedMultiplier() ?: 1f
+                    auroraTimeSec += dt * (0.85f + rms * 0.45f) * eSpeed * (0.20f + 0.80f * pEase)
                 }
                 if (needBass) {
                     stepBassPhysics(dt, pEase, bass, midHigh, rms, playing)
@@ -711,19 +716,20 @@ internal class ReactiveVisualizerState {
         melodyHaloRms += (rms - melodyHaloRms) * rmsAlpha
         val shimmerAlpha = 1f - exp((-dt / 0.070f).toDouble()).toFloat()
         melodyShimmer += (midHigh - melodyShimmer) * shimmerAlpha
+        val eSpeed = emotionTracker?.speedMultiplier() ?: 1f
 
         if (melodyClassicBuild42) {
-            auroraTimeSec += dt * (0.72f + rms * 0.42f) * (0.25f + 0.75f * pEase)
-            silkPhase += dt * (1.05f + midHigh * 1.90f + bass * 0.50f) * (0.20f + 0.80f * pEase)
+            auroraTimeSec += dt * (0.72f + rms * 0.42f) * eSpeed * (0.25f + 0.75f * pEase)
+            silkPhase += dt * (1.05f + midHigh * 1.90f + bass * 0.50f) * eSpeed * (0.20f + 0.80f * pEase)
             for (b in classicBokeh) {
-                b.y -= b.speedY * dt * (0.58f + rms * 0.65f) * (0.25f + 0.75f * pEase)
+                b.y -= b.speedY * dt * (0.58f + rms * 0.65f) * eSpeed * (0.25f + 0.75f * pEase)
                 if (b.y < -0.06f) b.y = 1.06f
             }
         } else {
-            auroraTimeSec += dt * (0.85f + rms * 0.55f) * (0.25f + 0.75f * pEase)
-            silkPhase += dt * (1.35f + midHigh * 2.20f + bass * 0.65f) * (0.20f + 0.80f * pEase)
+            auroraTimeSec += dt * (0.85f + rms * 0.55f) * eSpeed * (0.25f + 0.75f * pEase)
+            silkPhase += dt * (1.35f + midHigh * 2.20f + bass * 0.65f) * eSpeed * (0.20f + 0.80f * pEase)
             for (b in bokeh) {
-                b.y -= b.speedY * dt * (0.65f + rms * 0.80f + (if (b.isSpark) midHigh * 0.45f else 0f)) * (0.25f + 0.75f * pEase)
+                b.y -= b.speedY * dt * (0.65f + rms * 0.80f + (if (b.isSpark) midHigh * 0.45f else 0f)) * eSpeed * (0.25f + 0.75f * pEase)
                 if (b.y < -0.06f) b.y = 1.06f
             }
         }
@@ -769,8 +775,9 @@ internal class ReactiveVisualizerState {
         // 통짜 연속 스펙트럼 갱신
         updateSolidBassWave(dt, pEase, bass, midHigh)
 
-        // 우주 여행 흰색 빛 파티클(3D 원근 워프) — 사용자 선택 속도 배율 적용
-        val speedMul = bassStarSpeedMultiplier.coerceIn(0.25f, 3.0f)
+        // 우주 여행 흰색 빛 파티클(3D 원근 워프) — 사용자 선택 속도 배율 + 감정선 속도 배율 적용
+        val eSpeed = emotionTracker?.speedMultiplier() ?: 1f
+        val speedMul = (bassStarSpeedMultiplier * eSpeed).coerceIn(0.25f, 3.4f)
         val warpSpeed = (0.20f + bassBounce * 0.96f + rms * 0.28f) * speedMul * (0.15f + 0.85f * pEase)
         for (star in warpStars) {
             star.prevZ = star.z
@@ -849,7 +856,8 @@ internal class ReactiveVisualizerState {
                     0.12f * sin(t * 20f + auroraTimeSec * 4.4f + side * 1.15f) +
                     0.06f * cos(t * 34f - auroraTimeSec * 5.8f)
                 val punch = 0.46f + bass * 1.14f * centerWeight.pow(1.10f) + midHigh * 0.38f * (1f - centerWeight * 0.40f)
-                val target = (spec * punch * mountainEnv * organic * pEase).coerceIn(0f, 1f)
+                val eAmp = emotionTracker?.auraAmplitudeMultiplier() ?: 1f
+                val target = (spec * punch * mountainEnv * organic * pEase * eAmp).coerceIn(0f, 1f)
 
                 val prev = wave[i]
                 val a = if (target >= prev) riseAlpha else fallAlpha
@@ -863,10 +871,11 @@ internal class ReactiveVisualizerState {
         }
 
         val half = BASS_ROUND_POINTS / 2
+        val roundAmp = emotionTracker?.auraAmplitudeMultiplier() ?: 1f
         for (i in 0 until BASS_ROUND_POINTS) {
             val sym = if (i < half) i.toFloat() / half else (BASS_ROUND_POINTS - 1 - i).toFloat() / half
             val spec = sampleDynamicBand(sym.pow(1.15f) * 32f)
-            val target = (spec * (0.62f + bass * 0.72f) * pEase).coerceIn(0f, 1f)
+            val target = (spec * (0.62f + bass * 0.72f) * pEase * roundAmp).coerceIn(0f, 1f)
             val prev = roundWave[i]
             val a = if (target >= prev) riseAlpha else fallAlpha
             val next = prev + (target - prev) * a
@@ -897,6 +906,7 @@ internal fun rememberReactiveVisualizer(
     bassStarSpeedMultiplier: Float = 1.0f,
     bassSpectrumOffsetDp: Float = 0f,
     melodyClassicBuild42: Boolean = false,
+    emotionTracker: com.prism.music.custom.EmotionIntensityTracker? = null,
 ): ReactiveVisualizerState? {
     if (style == VisualizerStyle.OFF || reduceMotion) return null
 
@@ -925,6 +935,7 @@ internal fun rememberReactiveVisualizer(
     state.bassStarSpeedMultiplier = bassStarSpeedMultiplier
     state.bassSpectrumOffsetDp = bassSpectrumOffsetDp
     state.melodyClassicBuild42 = melodyClassicBuild42
+    state.emotionTracker = emotionTracker
 
     DisposableEffect(audioActive) {
         if (audioActive) {
@@ -987,16 +998,18 @@ internal fun rememberReactiveVisualizer(
                 }
                 lastNanos = nowNanos
 
+                val syncedPosMs = com.prism.music.custom.AudioSyncPresetStore.applySyncedPosition(
+                    shownPosMs.toLong(),
+                    audioSyncOffsetRef.value,
+                )
                 if (isPlaying) {
-                    val syncedPosMs = com.prism.music.custom.AudioSyncPresetStore.applySyncedPosition(
-                        shownPosMs.toLong(),
-                        audioSyncOffsetRef.value,
-                    )
                     val matched = ReactiveAudioEngine.sampleAt(syncedPosMs, mediaIdHash, state.frame)
                     if (!matched) state.frame.decay(dtSec)
                 } else {
                     state.frame.decay(dtSec * 1.15f)
                 }
+                val fallbackEnergy = (state.frame.rmsEnergy * 0.60f + state.frame.midHighEnergy * 0.40f).coerceIn(0f, 1f)
+                state.emotionTracker?.stepAtFrame(nowNanos, syncedPosMs, dtSec, fallbackEnergy)
                 state.stepPhysics(dtSec, style, playing = isPlaying)
 
                 if (!isPlaying && state.presence <= 0.004f && state.frame.isNearZero()) {
@@ -1133,7 +1146,8 @@ internal fun ReactiveBackdropLayer(
     Canvas(modifier.fillMaxSize()) {
         @Suppress("UNUSED_VARIABLE")
         val tick = state.frameTick.longValue
-        val vis = (visibility().coerceIn(0f, 1f) * state.smoothPresence()).coerceIn(0f, 1f)
+        val eGlow = state.emotionTracker?.glowLuminanceMultiplier() ?: 1f
+        val vis = (visibility().coerceIn(0f, 1f) * state.smoothPresence() * eGlow).coerceIn(0f, 1.32f)
         if (vis <= 0.005f) return@Canvas
 
         when (style) {
@@ -1295,7 +1309,10 @@ private fun DrawScope.drawMelodyBackdrop(
     strokeP.shader = null
     strokeP.strokeWidth = strokeW
 
-    for (p in state.bokeh) {
+    val eDensity = state.emotionTracker?.densityMultiplier() ?: 1f
+    val activeBokehCount = (state.bokeh.size * eDensity).roundToInt().coerceIn(10, state.bokeh.size)
+    for (idx in 0 until activeBokehCount) {
+        val p = state.bokeh[idx]
         val twinkle = 0.48f + 0.52f * sin(t * (if (p.isSpark) 2.6f else 1.35f) + p.phase)
         val px = (p.x + sin(t * 0.34f + p.phase) * p.driftX) * size.width
         val py = p.y * size.height
@@ -1423,7 +1440,10 @@ private fun DrawScope.drawMelodyBackdropBuild42(
     val c1Rgb = albumColors.c1.toArgb()
     fillP.shader = null
 
-    for (p in state.classicBokeh) {
+    val eDensity = state.emotionTracker?.densityMultiplier() ?: 1f
+    val activeClassicCount = (state.classicBokeh.size * eDensity).roundToInt().coerceIn(8, state.classicBokeh.size)
+    for (idx in 0 until activeClassicCount) {
+        val p = state.classicBokeh[idx]
         val twinkle = 0.55f + 0.45f * sin(t * 1.25f + p.phase)
         val alpha = (0.055f + 0.085f * rms + 0.085f * midHigh) * twinkle * p.depth * vis * bokehMoodScale
         if (alpha <= 0.008f) continue
@@ -1743,11 +1763,13 @@ internal fun ReactiveCoverAura(
     Canvas(modifier) {
         @Suppress("UNUSED_VARIABLE")
         val tick = state.frameTick.longValue
-        val vis = (visibility().coerceIn(0f, 1f) * state.smoothPresence()).coerceIn(0f, 1f)
+        val eAmp = state.emotionTracker?.auraAmplitudeMultiplier() ?: 1f
+        val eGlow = state.emotionTracker?.glowLuminanceMultiplier() ?: 1f
+        val vis = (visibility().coerceIn(0f, 1f) * state.smoothPresence() * eGlow).coerceIn(0f, 1.32f)
         if (vis <= 0.005f || size.width <= 1f || size.height <= 1f) return@Canvas
 
-        val safeMelodyReach = maxOutwardPx.coerceAtLeast(10.dp.toPx())
-        val safeBassReach = bassMaxOutwardPx.coerceAtLeast(10.dp.toPx())
+        val safeMelodyReach = (maxOutwardPx * eAmp).coerceAtLeast(10.dp.toPx())
+        val safeBassReach = (bassMaxOutwardPx * eAmp).coerceAtLeast(10.dp.toPx())
         when (style) {
             VisualizerStyle.MELODY -> drawMelodyCoverAura(
                 state = state,

@@ -536,12 +536,16 @@ class CarState(private val context: Context, private val scope: CoroutineScope, 
 
     /** Android Auto's connection provider (what androidx.car.app's CarConnection reads): 2 = projecting. */
     private fun projecting(): Boolean = runCatching {
-        context.contentResolver.query(Uri.parse("content://androidx.car.app.connection"), arrayOf("CarConnectionState"), null, null, null)?.use { cur ->
+        if (context.packageManager.resolveContentProvider(CAR_CONNECTION_AUTHORITY, 0) == null) {
+            return false
+        }
+        context.contentResolver.query(Uri.parse("content://$CAR_CONNECTION_AUTHORITY"), arrayOf("CarConnectionState"), null, null, null)?.use { cur ->
             cur.moveToNext() && cur.getInt(cur.getColumnIndexOrThrow("CarConnectionState")) != 0
         } ?: false
     }.getOrDefault(false)
 
     private companion object {
+        const val CAR_CONNECTION_AUTHORITY = "androidx.car.app.connection"
         const val CONNECTION_UPDATED = "androidx.car.app.connection.action.CAR_CONNECTION_UPDATED"
     }
 }

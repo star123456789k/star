@@ -1455,9 +1455,13 @@ fun MoodEffectOverlayLayer(
     kickImpulseProvider: () -> Float = { 0f },
     rmsProvider: () -> Float = { 0f },
     midHighProvider: () -> Float = { 0f },
+    emotionTracker: EmotionIntensityTracker? = null,
 ) {
     val context = LocalContext.current
     val c = LocalContainer.current
+    val pc = c.player
+    val audioSyncOffsetMs by AudioSyncPresetStore.observeActiveOffsetMs(context).collectAsState()
+    val audioSyncOffsetRef = androidx.compose.runtime.rememberUpdatedState(audioSyncOffsetMs)
     val enabled = CustomSettings.rememberMoodEffectEnabled()
     val intensityLevel = CustomSettings.rememberMoodEffectIntensity()
     val overrideName = CustomSettings.rememberMoodEffectOverride()
@@ -1639,12 +1643,17 @@ fun MoodEffectOverlayLayer(
                     canvasMounted = false
                     keepRunning = false
                 } else {
-                    anim.timeSec += dt
+                    val syncedPosMs = AudioSyncPresetStore.applySyncedPosition(pc.position, audioSyncOffsetRef.value)
+                    val fallbackEnergy = (rmsProvider().coerceIn(0f, 1f) * 0.60f + midHighProvider().coerceIn(0f, 1f) * 0.40f).coerceIn(0f, 1f)
+                    emotionTracker?.stepAtFrame(nowNanos, syncedPosMs, dt, fallbackEnergy)
+                    val eSpeed = emotionTracker?.speedMultiplier() ?: 1f
+
+                    anim.timeSec += dt * eSpeed
                     val activeT = anim.currentTheme ?: anim.prevTheme
-                    stepMoodParticles(particles, dt, activeT)
+                    stepMoodParticles(particles, dt * eSpeed, activeT)
                     val bw = bassWeightProvider()
                     if (bw > 0.005f) {
-                        stepMoodWarpParticles(warpParticles, dt, bassBounceProvider(), bassSpeedMultiplier, activeT)
+                        stepMoodWarpParticles(warpParticles, dt, bassBounceProvider(), bassSpeedMultiplier * eSpeed, activeT)
                     }
                     frameTick.longValue++
                 }
@@ -1666,8 +1675,11 @@ fun MoodEffectOverlayLayer(
     Canvas(modifier.fillMaxSize()) {
         @Suppress("UNUSED_VARIABLE")
         val tick = frameTick.longValue
+        val eGlow = emotionTracker?.glowLuminanceMultiplier() ?: 1f
+        val eDensity = emotionTracker?.densityMultiplier() ?: 1f
+        val eAmp = emotionTracker?.auraAmplitudeMultiplier() ?: 1f
         val pEase = anim.presence * anim.presence * (3f - 2f * anim.presence)
-        val vis = (visibility().coerceIn(0f, 1f) * pEase * intensityMul).coerceIn(0f, 1.45f)
+        val vis = (visibility().coerceIn(0f, 1f) * pEase * intensityMul * eGlow).coerceIn(0f, 1.50f)
         if (vis <= 0.006f) return@Canvas
 
         val t = anim.timeSec
@@ -1680,18 +1692,19 @@ fun MoodEffectOverlayLayer(
         val bw = bassWeightProvider().coerceIn(0f, 1f)
         val bb = bassBounceProvider().coerceIn(0f, 1.5f)
         val ki = kickImpulseProvider().coerceIn(0f, 1.2f)
-        val rms = rmsProvider().coerceIn(0f, 1f)
-        val mh = midHighProvider().coerceIn(0f, 1f)
+        val rms = (rmsProvider().coerceIn(0f, 1f) * eAmp).coerceIn(0f, 1f)
+        val mh = (midHighProvider().coerceIn(0f, 1f) * eAmp).coerceIn(0f, 1f)
         val ox = size.width * 0.5f
         val oy = size.height * coverCenterYFraction
 
         // 베이스 모드(또는 클라이맥스 융합)에서는 일반 파티클을 살짝 낮추고 테마 전용 3D 원근 워프가 주인공이 되도록 균형 조절
         val ambientFactor = if (bw > 0.1f) (1f - bw * 0.42f).coerceIn(0.45f, 1f) else 1f
-        renderCache.maxAmbientParticles = if (bw > 0.15f) {
+        val baseAmbientMax = if (bw > 0.15f) {
             (34 + ((1f - bw) * 18f).toInt()).coerceIn(34, MOOD_PARTICLE_COUNT)
         } else {
             MOOD_PARTICLE_COUNT
         }
+        renderCache.maxAmbientParticles = (baseAmbientMax * eDensity).toInt().coerceIn(22, MOOD_PARTICLE_COUNT)
 
         if (pT < 0.99f && (oldT != null || prevAcc)) {
             val ov = vis * (1f - pT)
