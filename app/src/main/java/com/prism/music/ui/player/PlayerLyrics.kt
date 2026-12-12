@@ -1192,13 +1192,15 @@ private fun StripRow(
     val haptics = rememberHaptics()
     val interaction = remember { MutableInteractionSource() }
     val isPressed by interaction.collectIsPressedAsState()
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val stripIndication = if (prismTokens.isPrismSynth) com.prism.music.custom.rememberRefractiveRipple(bounded = true) else null
     val shape = com.prism.music.ui.theme.AppCorners.LargeShape
     com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
         modifier = Modifier
             .fillMaxWidth()
             .fillMaxHeight()
             .liquidGlassPress(interaction, scaleDown = 0.985f)
-            .clickable(interaction, indication = null, onClickLabel = tr(R.string.open_lyrics)) {
+            .clickable(interaction, indication = stripIndication, onClickLabel = tr(R.string.open_lyrics)) {
                 haptics.click()
                 onClick()
             },

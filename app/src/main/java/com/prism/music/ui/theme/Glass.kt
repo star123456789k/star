@@ -1,5 +1,6 @@
 package com.prism.music.ui.theme
 
+import com.prism.music.custom.chromaticPrismOverlay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -196,6 +197,8 @@ fun GlassSurface(
     val extended = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     val crystal = com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
     val scale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val prismSynthOn = prismTokens.isPrismSynth
     if (inPage && com.prism.music.ui.components.LocalFrosted.current) {
         Box(
             modifier
@@ -205,6 +208,12 @@ fun GlassSurface(
                 .then(
                     when {
                         chromeOverlay != null -> chromeOverlay
+                        prismSynthOn && refract && enhancedOverlay -> Modifier.chromaticPrismOverlay(
+                            shape = shape,
+                            active = false,
+                            rimWidth = 1.4.dp,
+                            obsidianAlpha = if (onMedia) 0.48f else 0.42f,
+                        )
                         extended && refract && enhancedOverlay -> with(com.prism.music.custom.CustomLiquidGlass) {
                             Modifier.liquidGlassChrome(
                                 shape = shape,
@@ -270,13 +279,19 @@ fun GlassSurface(
                 )
                 .clip(shape)
                 .then(
-                    if (dark && !onMedia) {
+                    if (dark && !onMedia && !prismSynthOn) {
                         Modifier.background(Color(0xFF0C0D12).copy(alpha = if (clear) 0.30f else 0.22f))
                     } else Modifier,
                 )
                 .then(
                     when {
                         chromeOverlay != null -> chromeOverlay
+                        prismSynthOn && enhancedOverlay && refract -> Modifier.chromaticPrismOverlay(
+                            shape = shape,
+                            active = false,
+                            rimWidth = 1.4.dp,
+                            obsidianAlpha = if (onMedia) 0.44f else 0.50f,
+                        )
                         enhancedOverlay && extended && refract -> with(com.prism.music.custom.CustomLiquidGlass) {
                             Modifier.liquidGlassChrome(
                                 shape = shape,
@@ -330,7 +345,13 @@ fun GlassSurface(
                 .shadow(elevation, shape, ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f))
                 .clip(shape)
                 .background(if (tint.isSpecified) (if (noBlur) tint.copy(alpha = tint.alpha.coerceAtLeast(0.88f)) else tint) else fill)
-                .then(chromeOverlay ?: Modifier.rim(Color.White.copy(alpha = if (dark || onMedia) 0.16f else 0.6f), Color.White.copy(alpha = 0.02f), shape, all = refract)),
+                .then(
+                    chromeOverlay ?: if (prismSynthOn && enhancedOverlay && refract) {
+                        Modifier.chromaticPrismOverlay(shape = shape, active = false, rimWidth = 1.4.dp, obsidianAlpha = 0.56f)
+                    } else {
+                        Modifier.rim(Color.White.copy(alpha = if (dark || onMedia) 0.16f else 0.6f), Color.White.copy(alpha = 0.02f), shape, all = refract)
+                    }
+                ),
             contentAlignment = contentAlignment,
             content = content,
         )

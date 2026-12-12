@@ -57,9 +57,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.statusBarsPadding
 import com.prism.music.custom.CustomLiquidGlass
 import com.prism.music.custom.LiquidCapsuleMotion
+import com.prism.music.custom.chromaticPrismOverlay
 import com.prism.music.custom.liquidCapsuleContainer
 import com.prism.music.custom.liquidCapsuleSlot
 import com.prism.music.custom.liquidSlidingCapsule
+import com.prism.music.custom.prismCapsuleTravelDispersion
 import com.prism.music.custom.rememberLiquidCapsuleState
 import com.prism.music.ui.components.customizable
 import androidx.compose.foundation.layout.padding
@@ -1311,8 +1313,22 @@ private fun TabBar(
                                     },
                                 )
                                 .let { m ->
-                                    if (glassOn) {
-                                        with(CustomLiquidGlass) {
+                                    val prismSynthOn = com.prism.music.custom.LocalPrismDesignTokens.current.isPrismSynth
+                                    when {
+                                        prismSynthOn -> m
+                                            .chromaticPrismOverlay(
+                                                shape = lensShape,
+                                                accentColor = navPrimary,
+                                                active = true,
+                                                rimWidth = 1.35.dp,
+                                                obsidianAlpha = 0.24f,
+                                            )
+                                            .prismCapsuleTravelDispersion(
+                                                state = capsuleState,
+                                                shape = lensShape,
+                                                reduceMotion = settings.reduceMotion,
+                                            )
+                                        glassOn -> with(CustomLiquidGlass) {
                                             m.liquidGlassChrome(
                                                 shape = lensShape,
                                                 dark = dark,
@@ -1323,7 +1339,8 @@ private fun TabBar(
                                                 borderWidth = 0.95.dp,
                                             )
                                         }
-                                    } else m
+                                        else -> m
+                                    }
                                 },
                         )
                         Row(Modifier.testTag(NAV_TABS_TAG).fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
@@ -1347,10 +1364,15 @@ private fun TabBar(
                 }
             }
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                val prismSynthBar = com.prism.music.custom.LocalPrismDesignTokens.current.isPrismSynth
                 if (joined != null) GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), tint = tint) {
                     Column {
                         joined()
-                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(0.75.dp).background(MaterialTheme.colorScheme.hairline))
+                        if (prismSynthBar) {
+                            com.prism.music.custom.OpticalFiberDivider(horizontalPadding = 16.dp)
+                        } else {
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(0.75.dp).background(MaterialTheme.colorScheme.hairline))
+                        }
                         tabsRow()
                     }
                 } else GlassSurface(Modifier.fillMaxWidth(1f - 0.30f * compact).height(height), shape = RoundedCornerShape(height / 2), tint = tint) {
@@ -1416,8 +1438,22 @@ private fun TabBar(
                                     .clip(CircleShape)
                                     .background(if (accent) scheme.primary else scheme.onSurface)
                                     .let { m ->
-                                        if (minGlassOn) {
-                                            with(CustomLiquidGlass) {
+                                        val prismSynthOn = com.prism.music.custom.LocalPrismDesignTokens.current.isPrismSynth
+                                        when {
+                                            prismSynthOn -> m
+                                                .chromaticPrismOverlay(
+                                                    shape = CircleShape,
+                                                    accentColor = if (accent) scheme.primary else Color.Unspecified,
+                                                    active = true,
+                                                    rimWidth = 1.25.dp,
+                                                    obsidianAlpha = 0.22f,
+                                                )
+                                                .prismCapsuleTravelDispersion(
+                                                    state = minCapsuleState,
+                                                    shape = CircleShape,
+                                                    reduceMotion = settings.reduceMotion,
+                                                )
+                                            minGlassOn -> with(CustomLiquidGlass) {
                                                 m.liquidGlassChrome(
                                                     shape = CircleShape,
                                                     dark = !dark,
@@ -1428,7 +1464,8 @@ private fun TabBar(
                                                     borderWidth = 0.9.dp,
                                                 )
                                             }
-                                        } else m
+                                            else -> m
+                                        }
                                     },
                             )
                         }

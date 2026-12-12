@@ -503,8 +503,26 @@ fun PrismTheme(settings: AppSettings, artworkColor: Color?, content: @Composable
     val density = LocalDensity.current
     // The app's own text size sits on top of the phone's.
     val scaled = remember(density, settings.textScale) { Density(density.density, density.fontScale * settings.textScale) }
+    val visualThemeStyle = com.prism.music.custom.CustomSettings.rememberVisualThemeStyle()
+    val liquidGlassTone = com.prism.music.custom.CustomSettings.rememberLiquidGlassTone()
+    val prismPerfConstrained = settings.performanceMode || settings.performancePauses(com.prism.music.data.prefs.PerformancePart.GLASS)
+    val prismDesignTokens = remember(visualThemeStyle, liquidGlassTone, prismPerfConstrained) {
+        com.prism.music.custom.PrismDesignTokens.resolve(
+            style = visualThemeStyle,
+            intensityLevel = liquidGlassTone,
+            performanceConstrained = prismPerfConstrained,
+        )
+    }
 
-    CompositionLocalProvider(LocalAppSettings provides settings, LocalIsDark provides dark, LocalUi provides ui, LocalDensity provides scaled, LocalLyricsFont provides lyricsFont, LocalArtworkColor provides artworkColor) {
+    CompositionLocalProvider(
+        LocalAppSettings provides settings,
+        LocalIsDark provides dark,
+        LocalUi provides ui,
+        LocalDensity provides scaled,
+        LocalLyricsFont provides lyricsFont,
+        LocalArtworkColor provides artworkColor,
+        com.prism.music.custom.LocalPrismDesignTokens provides prismDesignTokens,
+    ) {
         MaterialTheme(colorScheme = scheme, typography = typography, shapes = ui.materialShapes) {
             // Text and icons outside a Surface read LocalContentColor, which
             // otherwise defaults to black — unreadable in dark mode.

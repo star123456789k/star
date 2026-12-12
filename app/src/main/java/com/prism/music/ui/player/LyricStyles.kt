@@ -264,7 +264,18 @@ fun SungLine(
     dimAlpha: Float = 0.38f,
     fillWidth: Boolean = true,
 ) {
-    val st = style.copy(shadow = look.shadow ?: style.shadow)
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val prismHaloShadow = if (prismTokens.isPrismSynth && !onCard && !strip) {
+        val haloScale = prismTokens.lyricsHaloScale
+        androidx.compose.ui.graphics.Shadow(
+            color = Color.White.copy(alpha = (0.28f * haloScale).coerceIn(0.14f, 0.44f)),
+            offset = androidx.compose.ui.geometry.Offset.Zero,
+            blurRadius = (12f * haloScale).coerceIn(7f, 20f),
+        )
+    } else {
+        null
+    }
+    val st = style.copy(shadow = prismHaloShadow ?: look.shadow ?: style.shadow)
     val timed = if (look.timesWords) remember(line) { line.withWords() } else line
     val plan = look.sungPlan(timed.isWordSynced, onCard, strip, axis != null, dimAlpha)
     val set = if (plan.weight != null) st.copy(fontWeight = FontWeight(plan.weight)) else st

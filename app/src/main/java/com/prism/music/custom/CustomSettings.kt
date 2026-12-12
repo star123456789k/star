@@ -72,6 +72,7 @@ object CustomSettings {
     private const val KEY_GLASS_TILT_REFLECTION = "glass_tilt_reflection"
     private const val KEY_LYRICS_TRANS_BRIGHTNESS = "lyrics_trans_brightness"
     private const val KEY_DISABLE_DRC = "disable_drc"
+    private const val KEY_VISUAL_THEME_STYLE = "visual_theme_style"
 
     const val MIN_LYRICS_TRANS_BRIGHTNESS = 0.45f
     const val MAX_LYRICS_TRANS_BRIGHTNESS = 1.00f
@@ -160,6 +161,29 @@ object CustomSettings {
     private var _lyricsTransBrightnessFlow: MutableStateFlow<Float>? = null
     private var _disableDrcFlow: MutableStateFlow<Boolean>? = null
     private var _lyricsDisplayModeFlow: MutableStateFlow<LyricsDisplayMode>? = null
+    private var _visualThemeStyleFlow: MutableStateFlow<VisualThemeStyle>? = null
+
+    private fun getVisualThemeStyleFlow(context: Context): MutableStateFlow<VisualThemeStyle> {
+        return _visualThemeStyleFlow ?: synchronized(this) {
+            _visualThemeStyleFlow ?: MutableStateFlow(getVisualThemeStyle(context)).also {
+                _visualThemeStyleFlow = it
+            }
+        }
+    }
+
+    fun observeVisualThemeStyle(context: Context): kotlinx.coroutines.flow.StateFlow<VisualThemeStyle> =
+        getVisualThemeStyleFlow(context.applicationContext)
+
+    fun getVisualThemeStyle(context: Context): VisualThemeStyle {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return VisualThemeStyle.fromStored(prefs.getString(KEY_VISUAL_THEME_STYLE, null))
+    }
+
+    fun setVisualThemeStyle(context: Context, style: VisualThemeStyle) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_VISUAL_THEME_STYLE, style.name).commit()
+        getVisualThemeStyleFlow(context).value = style
+    }
 
     private fun getLyricsDisplayModeFlow(context: Context): MutableStateFlow<LyricsDisplayMode> {
         return _lyricsDisplayModeFlow ?: synchronized(this) {
@@ -933,6 +957,7 @@ object CustomSettings {
         _lyricsTransBrightnessFlow?.value = getLyricsTransBrightness(context)
         _disableDrcFlow?.value = isDisableDrcEnabled(context)
         _lyricsDisplayModeFlow?.value = getLyricsDisplayMode(context)
+        _visualThemeStyleFlow?.value = getVisualThemeStyle(context)
     }
 
     @Composable
@@ -1219,6 +1244,14 @@ object CustomSettings {
     fun rememberLyricsDisplayMode(): LyricsDisplayMode {
         val context = LocalContext.current
         val flow = remember(context) { getLyricsDisplayModeFlow(context) }
+        val state by flow.collectAsState()
+        return state
+    }
+
+    @Composable
+    fun rememberVisualThemeStyle(): VisualThemeStyle {
+        val context = LocalContext.current
+        val flow = remember(context) { getVisualThemeStyleFlow(context) }
         val state by flow.collectAsState()
         return state
     }

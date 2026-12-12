@@ -3,6 +3,12 @@ package com.prism.music.ui.components
 import com.prism.music.R
 import com.prism.music.tr
 import com.prism.music.download.forRow
+import com.prism.music.custom.chromaticPrismOverlay
+import com.prism.music.custom.crystalTileBezel
+import com.prism.music.custom.opticalFiberBottomDivider
+import com.prism.music.custom.prismListRowPressCapsule
+import com.prism.music.custom.prismNowPlayingSpotlight
+import com.prism.music.custom.prismThumbnailUnderglow
 import com.prism.music.ui.theme.LocalIsDark
 import com.prism.music.ui.theme.lit
 import androidx.compose.ui.semantics.semantics
@@ -114,6 +120,7 @@ fun Artwork(
     val scheme = MaterialTheme.colorScheme
     val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
+    val prismSynthOn = com.prism.music.custom.LocalPrismDesignTokens.current.isPrismSynth
     Box(
         modifier
             .clip(shape)
@@ -128,7 +135,9 @@ fun Artwork(
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
-        if (glassOn) {
+        if (prismSynthOn) {
+            Box(Modifier.matchParentSize().crystalTileBezel(shape = shape))
+        } else if (glassOn) {
             Box(
                 Modifier.matchParentSize().border(
                     0.75.dp,
@@ -153,13 +162,14 @@ fun sectionTitleStyle(): androidx.compose.ui.text.TextStyle = MaterialTheme.typo
 fun SectionHeader(title: String, modifier: Modifier = Modifier, strapline: String? = null, onMore: (() -> Unit)? = null) {
     val ui = com.prism.music.ui.theme.LocalUi.current
     val scheme = MaterialTheme.colorScheme
-    Column(
-        modifier.fillMaxWidth()
-            .padding(start = 8.dp, end = 8.dp, top = ui.gap(18.dp), bottom = ui.gap(2.dp))
-            .clip(RoundedCornerShape(12.dp))
-            .then(if (onMore != null) Modifier.clickable(onClickLabel = tr(R.string.see_all), onClick = onMore) else Modifier)
-            .padding(start = 12.dp, end = 4.dp, top = ui.gap(8.dp), bottom = ui.gap(8.dp)),
-    ) {
+    val prismSynthOn = com.prism.music.custom.LocalPrismDesignTokens.current.isPrismSynth
+    val headerMod = modifier.fillMaxWidth()
+        .padding(start = 8.dp, end = 8.dp, top = ui.gap(18.dp), bottom = ui.gap(2.dp))
+        .then(if (prismSynthOn) Modifier.opticalFiberBottomDivider(horizontalInset = 12.dp) else Modifier)
+        .clip(RoundedCornerShape(12.dp))
+        .then(if (onMore != null) Modifier.clickable(onClickLabel = tr(R.string.see_all), onClick = onMore) else Modifier)
+        .padding(start = 12.dp, end = 4.dp, top = ui.gap(8.dp), bottom = ui.gap(8.dp))
+    Column(headerMod) {
         if (!strapline.isNullOrBlank()) Text(
             strapline, style = MaterialTheme.typography.labelMedium,
             color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -320,17 +330,40 @@ fun SongRowLayout(
     @Suppress("NAME_SHADOWING") val song = com.prism.music.data.SongVersions.shownOf(song)
     val view = com.prism.music.ui.theme.LocalAppSettings.current.view
     val pageMark = if (view.playingInPageColor) LocalPageColor.current else null
+    val prismSynthOn = com.prism.music.custom.LocalPrismDesignTokens.current.isPrismSynth
+    val playingAccent = pageMark ?: scheme.primary
+    val rowShape = RoundedCornerShape(14.dp)
+    val rowInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val rowPressed by rowInteraction.collectIsPressedAsState()
+    val rowIndication = if (prismSynthOn) com.prism.music.custom.rememberRefractiveRipple(bounded = true, accentColor = playingAccent) else androidx.compose.foundation.LocalIndication.current
+    val prismRowModifier = if (prismSynthOn) {
+        Modifier
+            .padding(horizontal = 6.dp)
+            .clip(rowShape)
+            .then(
+                if (playing) Modifier.prismNowPlayingSpotlight(shape = rowShape, accentColor = playingAccent)
+                else Modifier.prismListRowPressCapsule(pressed = rowPressed, shape = rowShape, accentColor = playingAccent)
+            )
+    } else {
+        Modifier
+    }
     Row(
         modifier
             .fillMaxWidth()
             // The line starts under the words (after the number and the cover), as Apple Music draws it.
-            .listRowLook(view.listRows, position, scheme.onSurface, lineStart = if (index != null) 116.dp else 78.dp)
+            .then(if (prismSynthOn && playing) Modifier else Modifier.listRowLook(view.listRows, position, scheme.onSurface, lineStart = if (index != null) 116.dp else 78.dp))
+            .then(prismRowModifier)
             .then(if (pick == true) Modifier.background(scheme.onSurface.copy(alpha = 0.08f)) else Modifier)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                interactionSource = rowInteraction,
+                indication = rowIndication,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .then(if (pick != null) Modifier.semantics { selected = pick } else Modifier)
             // The playing song says so to TalkBack too, not only in color and the bars.
             .then(if (playing) Modifier.semantics { stateDescription = tr(R.string.now_playing) } else Modifier)
-            .padding(start = 16.dp, end = 4.dp, top = ui.gap(6.dp), bottom = ui.gap(6.dp)),
+            .padding(start = if (prismSynthOn) 10.dp else 16.dp, end = 4.dp, top = ui.gap(6.dp), bottom = ui.gap(6.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (index != null) {
@@ -345,12 +378,17 @@ fun SongRowLayout(
             }
         }
         // The cover picked for it or its album (#305), else its own.
-        Artwork(com.prism.music.data.PlaylistCovers.artOf(song), Modifier.size(48.dp), art, size = 226)
+        // PRISM SYNTH: ONLY the single currently playing row gets full thumbnail underglow (0 blur/underglow on inactive rows).
+        val thumbMod = if (prismSynthOn && playing) {
+            Modifier.size(48.dp).prismThumbnailUnderglow(accentColor = playingAccent)
+        } else {
+            Modifier.size(48.dp)
+        }
+        Artwork(com.prism.music.data.PlaylistCovers.artOf(song), thumbMod, art, size = 226)
         Spacer(Modifier.width(14.dp))
         val dark = com.prism.music.ui.theme.LocalIsDark.current
         val hasTranslation = !translatedTitle.isNullOrBlank()
         val hasRightOverride = !rightOverride.isNullOrBlank()
-        val playingAccent = pageMark ?: scheme.primary
         val titleStyle = if (playing) {
             MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
         } else {
@@ -911,10 +949,14 @@ fun PrismSheet(
         }
     }
     val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
-    val resolvedContainer = if (glassOn && containerColor == androidx.compose.material3.BottomSheetDefaults.ContainerColor) {
-        com.prism.music.custom.CustomLiquidGlass.glassSheetContainerColor(containerColor)
-    } else {
-        containerColor
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val prismSynthOn = prismTokens.isPrismSynth
+    val resolvedContainer = when {
+        prismSynthOn && containerColor == androidx.compose.material3.BottomSheetDefaults.ContainerColor ->
+            prismTokens.obsidianBaseColor.copy(alpha = 0.88f)
+        glassOn && containerColor == androidx.compose.material3.BottomSheetDefaults.ContainerColor ->
+            com.prism.music.custom.CustomLiquidGlass.glassSheetContainerColor(containerColor)
+        else -> containerColor
     }
     val sheetShape = com.prism.music.ui.theme.LocalUi.current.sheetTop
     ModalBottomSheet(
@@ -923,11 +965,24 @@ fun PrismSheet(
         shape = sheetShape,
         containerColor = resolvedContainer,
         contentColor = contentColor,
-        scrimColor = Color.Black.copy(alpha = 0.56f),
+        scrimColor = Color.Black.copy(alpha = if (prismSynthOn) 0.64f else 0.56f),
         dragHandle = dragHandle,
     ) {
         val keep = remember { KeepFlingsOffSheet() }
-        Column(Modifier.fillMaxWidth().nestedScroll(keep)) { content(close) }
+        val sheetMod = Modifier
+            .fillMaxWidth()
+            .then(
+                if (prismSynthOn) {
+                    Modifier.chromaticPrismOverlay(
+                        shape = sheetShape,
+                        active = false,
+                        rimWidth = 1.5.dp,
+                        obsidianAlpha = 0f,
+                    )
+                } else Modifier
+            )
+            .nestedScroll(keep)
+        Column(sheetMod) { content(close) }
     }
 }
 

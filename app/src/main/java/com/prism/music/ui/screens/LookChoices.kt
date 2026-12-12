@@ -1,15 +1,19 @@
 package com.prism.music.ui.screens
 
+import android.content.Context
 import com.prism.music.R
+import com.prism.music.custom.CustomSettings
+import com.prism.music.custom.VisualThemeStyle
 import com.prism.music.data.prefs.AppSettings
 import com.prism.music.data.prefs.GlassKind
 import com.prism.music.data.prefs.SettingsRepository
 import com.prism.music.tr
 
-/** Glass (1.8.0): Liquid glass, its style and Frosted glass as one choice (they interacted: liquid overrides frosted). */
+/** Glass (1.8.0): Liquid glass, its style, Frosted glass, and PRISM SYNTH as one choice. */
 enum class GlassChoice(val label: String) {
     OFF(tr(R.string.off)), FROSTED(tr(R.string.frosted_glass)),
     LIQUID_REGULAR(tr(R.string.liquid_glass) + " · " + tr(R.string.regular)), LIQUID_CLEAR(tr(R.string.liquid_glass) + " · " + tr(R.string.glass_clear)),
+    PRISM_SYNTH(VisualThemeStyle.PRISM_SYNTH.label),
 }
 
 /** Changing screens (1.8.0): "Fades between screens" and "Slide between screens" (#208) as one choice. */
@@ -20,7 +24,8 @@ enum class ScreenChange(val label: String) { FADE(tr(R.string.fade)), SLIDE(tr(R
  * screenFades + pageSlide), so nothing is migrated; LookChoices are read the same way glassPath reads them.
  */
 object LookChoices {
-    fun glass(s: AppSettings): GlassChoice = when {
+    fun glass(s: AppSettings, style: VisualThemeStyle = VisualThemeStyle.LIQUID_GLASS): GlassChoice = when {
+        style == VisualThemeStyle.PRISM_SYNTH -> GlassChoice.PRISM_SYNTH
         s.liquidGlass -> if (s.glassKind == GlassKind.CLEAR) GlassChoice.LIQUID_CLEAR else GlassChoice.LIQUID_REGULAR
         s.frostedGlass -> GlassChoice.FROSTED
         else -> GlassChoice.OFF
@@ -34,10 +39,21 @@ object LookChoices {
         GlassChoice.FROSTED -> GlassValues(false, null, true)
         GlassChoice.LIQUID_REGULAR -> GlassValues(true, GlassKind.REGULAR, null)
         GlassChoice.LIQUID_CLEAR -> GlassValues(true, GlassKind.CLEAR, null)
+        GlassChoice.PRISM_SYNTH -> GlassValues(true, GlassKind.REGULAR, null)
     }
 
-    fun setGlass(prefs: SettingsRepository, g: GlassChoice) {
+    fun setGlass(prefs: SettingsRepository, g: GlassChoice, context: Context? = null) {
         val v = glassValues(g)
+        if (g == GlassChoice.PRISM_SYNTH) {
+            context?.let {
+                CustomSettings.setVisualThemeStyle(it, VisualThemeStyle.PRISM_SYNTH)
+                CustomSettings.setExtendedLiquidGlassEnabled(it, true)
+            }
+        } else {
+            context?.let {
+                CustomSettings.setVisualThemeStyle(it, VisualThemeStyle.LIQUID_GLASS)
+            }
+        }
         prefs.setGlassChoice(v.liquid, v.kind, v.frosted)
     }
 

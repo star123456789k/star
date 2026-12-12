@@ -138,6 +138,9 @@ internal class MoodRenderCache {
     }
 
     private var configuredLightMode: Boolean = false
+    private var configuredPrismSynthScreen: Boolean = false
+    private val addXfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
+    private val screenXfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
     private val lightSurfaceColorFilter = AndroidColorMatrixColorFilter(
         AndroidColorMatrix(
             floatArrayOf(
@@ -149,11 +152,22 @@ internal class MoodRenderCache {
         ),
     )
 
-    /** 다크/라이트 배경 명도에 맞춰 파티클 블렌드 모드와 명도 보정 필터를 0-할당으로 전환합니다. */
-    fun setLightSurface(light: Boolean) {
-        if (configuredLightMode == light) return
+    /** 다크/라이트 배경 및 PRISM SYNTH(Screen 합성)에 맞춰 파티클 블렌드 모드를 0-할당으로 전환합니다. */
+    fun setSurfaceBlendMode(light: Boolean, prismSynthScreen: Boolean) {
+        if (configuredLightMode == light && configuredPrismSynthScreen == prismSynthScreen) return
         configuredLightMode = light
-        if (light) {
+        configuredPrismSynthScreen = prismSynthScreen
+        if (prismSynthScreen) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                addFillPaint.blendMode = AndroidBlendMode.SCREEN
+                addStrokePaint.blendMode = AndroidBlendMode.SCREEN
+            } else {
+                addFillPaint.xfermode = screenXfermode
+                addStrokePaint.xfermode = screenXfermode
+            }
+            addFillPaint.colorFilter = null
+            addStrokePaint.colorFilter = null
+        } else if (light) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 addFillPaint.blendMode = AndroidBlendMode.SRC_OVER
                 addStrokePaint.blendMode = AndroidBlendMode.SRC_OVER
@@ -168,13 +182,17 @@ internal class MoodRenderCache {
                 addFillPaint.blendMode = AndroidBlendMode.PLUS
                 addStrokePaint.blendMode = AndroidBlendMode.PLUS
             } else {
-                val add = PorterDuffXfermode(PorterDuff.Mode.ADD)
-                addFillPaint.xfermode = add
-                addStrokePaint.xfermode = add
+                addFillPaint.xfermode = addXfermode
+                addStrokePaint.xfermode = addXfermode
             }
             addFillPaint.colorFilter = null
             addStrokePaint.colorFilter = null
         }
+    }
+
+    /** 다크/라이트 배경 명도에 맞춰 파티클 블렌드 모드와 명도 보정 필터를 0-할당으로 전환합니다. */
+    fun setLightSurface(light: Boolean) {
+        setSurfaceBlendMode(light = light, prismSynthScreen = false)
     }
 
     var maxAmbientParticles: Int = MOOD_PARTICLE_COUNT

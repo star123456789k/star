@@ -8,6 +8,7 @@ import com.prism.music.data.db.mergeByArtistId
 import com.prism.music.data.db.mergeUploads
 import com.prism.music.ui.theme.lit
 import androidx.compose.foundation.border
+import com.prism.music.custom.chromaticPrismOverlay
 import com.prism.music.ui.components.PrismButton
 import com.prism.music.ui.components.PrismFilledTonalButton
 import com.prism.music.ui.theme.PrismIcons
@@ -655,14 +656,27 @@ private fun HeroCard(d: ReplayData, period: Period, notYet: Boolean, loading: Bo
     val top = d.songs.firstOrNull()
     val themed = LocalAppSettings.current.replayThemeColors
     val scheme = MaterialTheme.colorScheme
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val prismSynthOn = prismTokens.isPrismSynth
+    val heroShape = com.prism.music.ui.theme.LocalUi.current.shape(com.prism.music.ui.theme.AppCorners.ExtraLarge)
     Box(
-        Modifier.padding(16.dp).fillMaxWidth().clip(com.prism.music.ui.theme.LocalUi.current.shape(com.prism.music.ui.theme.AppCorners.ExtraLarge))
+        Modifier.padding(16.dp).fillMaxWidth().clip(heroShape)
             .background(
                 Brush.linearGradient(
                     if (themed) listOf(scheme.primaryContainer.copy(alpha = 1f).compositeDark(), scheme.primary.compositeDark(0.55f), scheme.tertiary.compositeDark(0.55f))
                     else listOf(Color(0xFF1B0F3B).lit(), Color(0xFF7C5CFF).lit(), Color(0xFFFF3B5C).lit())
                 )
             )
+            .let { m ->
+                if (prismSynthOn) {
+                    m.chromaticPrismOverlay(
+                        shape = heroShape,
+                        active = false,
+                        rimWidth = 1.4.dp,
+                        obsidianAlpha = 0f,
+                    )
+                } else m
+            }
             .clickable(enabled = !notYet, onClick = onOpen)
             .padding(24.dp),
     ) {
@@ -673,8 +687,16 @@ private fun HeroCard(d: ReplayData, period: Period, notYet: Boolean, loading: Bo
                 modifier = Modifier.testTag(ReplayTags.HERO_LABEL),
             )
             Spacer(Modifier.height(4.dp))
+            val displayBigStyle = if (prismSynthOn) {
+                prismTokens.numericStyle.replayDisplayTextStyle.copy(
+                    fontSize = MaterialTheme.typography.displayLarge.fontSize,
+                    lineHeight = MaterialTheme.typography.displayLarge.lineHeight,
+                )
+            } else {
+                MaterialTheme.typography.displayLarge
+            }
             Column(Modifier.toggleListenUnit()) {
-                Text(total.text(anim.value.toLong()), color = Color.White, style = MaterialTheme.typography.displayLarge, maxLines = 1)
+                Text(total.text(anim.value.toLong()), color = Color.White, style = displayBigStyle, maxLines = 1)
                 Text(tr(R.string.listened_2, total.unit).trim(),color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.titleMedium)
             }
             Spacer(Modifier.height(18.dp))
@@ -806,8 +828,17 @@ private fun GenreLabels(name: String, time: String, nameInk: Color, timeInk: Col
 
 @Composable
 private fun Stat(value: String, label: String) {
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val valueStyle = if (prismTokens.isPrismSynth) {
+        prismTokens.numericStyle.replayDisplayTextStyle.copy(
+            fontSize = MaterialTheme.typography.headlineSmall.fontSize,
+            lineHeight = MaterialTheme.typography.headlineSmall.lineHeight,
+        )
+    } else {
+        MaterialTheme.typography.headlineSmall
+    }
     Column {
-        Text(value, color = Color.White, style = MaterialTheme.typography.headlineSmall)
+        Text(value, color = Color.White, style = valueStyle)
         Text(label, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.labelMedium)
     }
 }
@@ -1504,6 +1535,9 @@ internal fun padMonthlyChartSlots(months: List<MonthTotal>, minSlots: Int = 6): 
 @Composable
 private fun MonthChart(months: List<MonthTotal>, modifier: Modifier) {
     val dark = com.prism.music.ui.theme.LocalIsDark.current
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val prismSynthOn = prismTokens.isPrismSynth
+    val prismDisp = prismTokens.prismDispersionScale
     val primary = com.prism.music.custom.CustomLiquidGlass.harmonizeAccentForGlass(MaterialTheme.colorScheme.primary, dark)
     val tertiary = com.prism.music.custom.CustomLiquidGlass.harmonizeAccentForGlass(MaterialTheme.colorScheme.tertiary, dark)
     val label = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1513,7 +1547,15 @@ private fun MonthChart(months: List<MonthTotal>, modifier: Modifier) {
     LaunchedEffect(slots) { anim.animateTo(1f, tween(900)) }
     val hours = LocalAppSettings.current.replayHours
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val valueStyle = MaterialTheme.typography.labelSmall.copy(color = label)
+    val valueStyle = if (prismSynthOn) {
+        prismTokens.numericStyle.telemetryTextStyle.copy(
+            fontSize = MaterialTheme.typography.labelSmall.fontSize,
+            lineHeight = MaterialTheme.typography.labelSmall.lineHeight,
+            color = Color.White.copy(alpha = 0.78f),
+        )
+    } else {
+        MaterialTheme.typography.labelSmall.copy(color = label)
+    }
     val values = remember(slots, hours, valueStyle) {
         slots.map { measurer.measure(monthBarLabel(it.ms, hours), valueStyle, maxLines = 1, softWrap = false) }
     }
@@ -1542,50 +1584,118 @@ private fun MonthChart(months: List<MonthTotal>, modifier: Modifier) {
                 } else {
                     val h = (full * (m.ms / max.toFloat()) * anim.value).coerceAtLeast(6.dp.toPx())
                     val barTop = size.height - h
-                    val topAlpha = if (dark) 0.44f else 0.36f
-                    val botAlpha = if (dark) 0.18f else 0.14f
-                    // 1. 반투명 멀티톤 리퀴드 글래스 막대 본체
-                    drawRoundRect(
-                        Brush.verticalGradient(
-                            colors = listOf(tertiary.copy(alpha = topAlpha), primary.copy(alpha = botAlpha)),
-                            startY = barTop,
-                            endY = size.height,
-                        ),
-                        topLeft = Offset(barLeft, barTop),
-                        size = Size(barW, h),
-                        cornerRadius = radius,
-                    )
-                    // 2. 상단 유리 메니스커스 하이라이트
-                    drawRoundRect(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color.White.copy(alpha = if (dark) 0.22f else 0.44f),
-                                0.42f to Color.Transparent,
-                                1.0f to Color.Transparent,
+                    if (prismSynthOn) {
+                        val disp = prismDisp.coerceIn(0.75f, 1.45f)
+                        val crystalCyan = Color(0xFF28F3FF)
+                        val crystalMagenta = Color(0xFFFF4FD8)
+                        // 1. 고광택 반투명 크리스탈 기둥 본체 (흑요석 베이스 + 프리즘 분광 코어)
+                        drawRoundRect(
+                            color = prismTokens.obsidianBaseColor.copy(alpha = 0.46f),
+                            topLeft = Offset(barLeft, barTop),
+                            size = Size(barW, h),
+                            cornerRadius = radius,
+                        )
+                        drawRoundRect(
+                            Brush.verticalGradient(
+                                0.00f to crystalCyan.copy(alpha = (0.44f * disp).coerceAtMost(0.62f)),
+                                0.42f to primary.copy(alpha = (0.32f * disp).coerceAtMost(0.48f)),
+                                1.00f to crystalMagenta.copy(alpha = (0.18f * disp).coerceAtMost(0.30f)),
+                                startY = barTop,
+                                endY = size.height,
                             ),
-                            startY = barTop,
-                            endY = size.height,
-                        ),
-                        topLeft = Offset(barLeft, barTop),
-                        size = Size(barW, h),
-                        cornerRadius = radius,
-                    )
-                    // 3. 방향성 상단 밝은 스펙큘러 림 테두리
-                    drawRoundRect(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color.White.copy(alpha = if (dark) 0.34f else 0.72f),
-                                0.48f to Color.White.copy(alpha = if (dark) 0.08f else 0.22f),
-                                1.0f to primary.copy(alpha = if (dark) 0.22f else 0.18f),
+                            topLeft = Offset(barLeft, barTop),
+                            size = Size(barW, h),
+                            cornerRadius = radius,
+                        )
+                        // 2. 좌측 크리스탈 면 수직 굴절 광택
+                        drawRoundRect(
+                            Brush.horizontalGradient(
+                                0.00f to Color.White.copy(alpha = (0.30f * disp).coerceAtMost(0.42f)),
+                                0.34f to Color.White.copy(alpha = 0.06f),
+                                1.00f to Color.Transparent,
+                                startX = barLeft,
+                                endX = barLeft + barW,
                             ),
-                            startY = barTop,
-                            endY = size.height,
-                        ),
-                        topLeft = Offset(barLeft, barTop),
-                        size = Size(barW, h),
-                        cornerRadius = radius,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()),
-                    )
+                            topLeft = Offset(barLeft, barTop),
+                            size = Size(barW, h),
+                            cornerRadius = radius,
+                            blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+                        )
+                        // 3. 상단 35% 곡면 유리 하이라이트 + 광섬유 캡 광채
+                        drawRoundRect(
+                            Brush.verticalGradient(
+                                0.00f to Color.White.copy(alpha = (0.52f * disp).coerceAtMost(0.68f)),
+                                0.35f to Color.White.copy(alpha = 0.06f),
+                                1.00f to Color.Transparent,
+                                startY = barTop,
+                                endY = size.height,
+                            ),
+                            topLeft = Offset(barLeft, barTop),
+                            size = Size(barW, h),
+                            cornerRadius = radius,
+                            blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+                        )
+                        // 4. 청록 ↔ 화이트 ↔ 마젠타 크리스탈 베벨 테두리
+                        drawRoundRect(
+                            Brush.linearGradient(
+                                0.00f to Color.White.copy(alpha = 0.72f),
+                                0.32f to crystalCyan.copy(alpha = (0.58f * disp).coerceAtMost(0.78f)),
+                                0.70f to primary.copy(alpha = 0.32f),
+                                1.00f to crystalMagenta.copy(alpha = (0.44f * disp).coerceAtMost(0.62f)),
+                                start = Offset(barLeft, barTop),
+                                end = Offset(barLeft + barW, size.height),
+                            ),
+                            topLeft = Offset(barLeft, barTop),
+                            size = Size(barW, h),
+                            cornerRadius = radius,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(1.0.dp.toPx()),
+                        )
+                    } else {
+                        val topAlpha = if (dark) 0.44f else 0.36f
+                        val botAlpha = if (dark) 0.18f else 0.14f
+                        // 1. 반투명 멀티톤 리퀴드 글래스 막대 본체
+                        drawRoundRect(
+                            Brush.verticalGradient(
+                                colors = listOf(tertiary.copy(alpha = topAlpha), primary.copy(alpha = botAlpha)),
+                                startY = barTop,
+                                endY = size.height,
+                            ),
+                            topLeft = Offset(barLeft, barTop),
+                            size = Size(barW, h),
+                            cornerRadius = radius,
+                        )
+                        // 2. 상단 유리 메니스커스 하이라이트
+                        drawRoundRect(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.White.copy(alpha = if (dark) 0.22f else 0.44f),
+                                    0.42f to Color.Transparent,
+                                    1.0f to Color.Transparent,
+                                ),
+                                startY = barTop,
+                                endY = size.height,
+                            ),
+                            topLeft = Offset(barLeft, barTop),
+                            size = Size(barW, h),
+                            cornerRadius = radius,
+                        )
+                        // 3. 방향성 상단 밝은 스펙큘러 림 테두리
+                        drawRoundRect(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.White.copy(alpha = if (dark) 0.34f else 0.72f),
+                                    0.48f to Color.White.copy(alpha = if (dark) 0.08f else 0.22f),
+                                    1.0f to primary.copy(alpha = if (dark) 0.22f else 0.18f),
+                                ),
+                                startY = barTop,
+                                endY = size.height,
+                            ),
+                            topLeft = Offset(barLeft, barTop),
+                            size = Size(barW, h),
+                            cornerRadius = radius,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()),
+                        )
+                    }
                     val text = values[i]
                     val x = (barLeft + (barW - text.size.width) / 2f).coerceIn(0f, (size.width - text.size.width).coerceAtLeast(0f))
                     drawText(text, topLeft = Offset(x, (barTop - text.size.height - 3.dp.toPx()).coerceAtLeast(0f)), alpha = anim.value)

@@ -245,9 +245,17 @@ fun MiniPlayer(
                 )
             },
         )
+        val prismSynthOn = com.prism.music.custom.LocalPrismDesignTokens.current.isPrismSynth
+        val miniInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        val miniIndication = if (prismSynthOn) com.prism.music.custom.rememberRefractiveRipple(bounded = true) else androidx.compose.foundation.LocalIndication.current
         Row(
             // Holding it brings up the song's actions (like, add to playlist, share…) without opening the player.
-            Modifier.fillMaxSize().combinedClickable(onClick = onOpen, onLongClick = { haptics.click(); menu = true })
+            Modifier.fillMaxSize().combinedClickable(
+                interactionSource = miniInteraction,
+                indication = miniIndication,
+                onClick = onOpen,
+                onLongClick = { haptics.click(); menu = true },
+            )
                 .padding(start = if (style == MiniPlayerStyle.PILL) 6.dp else if (bar) 12.dp else 10.dp, end = if (style == MiniPlayerStyle.PILL) 8.dp else if (bar) 8.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -260,7 +268,7 @@ fun MiniPlayer(
                     Modifier.size(artSize).miniCover()
                         .graphicsLayer { alpha = if (returning) 0f else 1f }
                         .let { m ->
-                            if (glassOn) with(CustomLiquidGlass) { m.extendedGlassRim(artShape, dark = dark, width = 0.75.dp) } else m
+                            if (glassOn && !prismSynthOn) with(CustomLiquidGlass) { m.extendedGlassRim(artShape, dark = dark, width = 0.75.dp) } else m
                         }
                 },
                 artShape,

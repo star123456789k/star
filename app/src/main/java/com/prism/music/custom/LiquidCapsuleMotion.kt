@@ -15,14 +15,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import kotlinx.coroutines.launch
@@ -78,6 +87,27 @@ object LiquidCapsuleMotion {
         val scaleX = (1f + (MAX_STRETCH_X - 1f) * factor).coerceIn(1f, MAX_STRETCH_X)
         val scaleY = (1f - (1f - MIN_SQUASH_Y) * factor).coerceIn(MIN_SQUASH_Y, 1f)
         return scaleX to scaleY
+    }
+
+    /**
+     * Computes momentary chromatic prism dispersion afterimage intensity (`0f..1f`)
+     * and signed travel direction (`-1f` moving left, `+1f` moving right, `0f` at rest)
+     * while the sliding glass capsule travels between tabs.
+     */
+    fun computeTravelDispersion(
+        currentX: Float,
+        targetX: Float,
+        capsuleWidthPx: Float,
+        reduceMotion: Boolean = false,
+    ): Pair<Float, Float> {
+        if (reduceMotion || capsuleWidthPx <= 1f) return 0f to 0f
+        val delta = targetX - currentX
+        val distance = abs(delta)
+        if (distance <= REST_EPSILON_PX) return 0f to 0f
+        val normalized = (distance / (capsuleWidthPx * 0.85f)).coerceIn(0f, 1f)
+        val intensity = sin(normalized * (PI / 2.0)).toFloat().coerceIn(0f, 1f)
+        val direction = if (delta >= 0f) 1f else -1f
+        return intensity to direction
     }
 
     /**
@@ -262,3 +292,51 @@ fun Modifier.liquidSlidingCapsule(
             scaleY = 1f
         }
     }
+
+/**
+ * Draw-phase-only momentary chromatic prism dispersion afterimage on the sliding glass
+ * capsule's leading/trailing lens edges while traveling between tabs in PRISM SYNTH.
+ * Completely vanishes at rest and incurs zero recompositions.
+ */
+fun Modifier.prismCapsuleTravelDispersion(
+    state: LiquidCapsuleState,
+    shape: Shape,
+    reduceMotion: Boolean = false,
+): Modifier = composed {
+    val tokens = LocalPrismDesignTokens.current
+    if (!tokens.isPrismSynth || reduceMotion) return@composed this
+    val dispScale = tokens.prismDispersionScale.coerceIn(0.75f, 1.45f)
+    this.drawWithContent {
+        drawContent()
+        if (!state.hasPlaced || size.width <= 2f || size.height <= 2f) return@drawWithContent
+        val (intensity, dir) = LiquidCapsuleMotion.computeTravelDispersion(
+            currentX = state.offsetX.value,
+            targetX = state.targetX,
+            capsuleWidthPx = state.widthPx.value,
+            reduceMotion = reduceMotion,
+        )
+        if (intensity <= 0.02f) return@drawWithContent
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val a = (intensity * 0.72f * dispScale).coerceIn(0f, 0.92f)
+        val leadingColor = Color(0xFF28F3FF)
+        val trailingColor = Color(0xFFFF4FD8)
+        val leftColor = if (dir >= 0f) trailingColor else leadingColor
+        val rightColor = if (dir >= 0f) leadingColor else trailingColor
+        val afterimageRim = Brush.horizontalGradient(
+            0.00f to leftColor.copy(alpha = a),
+            0.26f to leftColor.copy(alpha = a * 0.25f),
+            0.50f to Color.White.copy(alpha = a * 0.35f),
+            0.74f to rightColor.copy(alpha = a * 0.25f),
+            1.00f to rightColor.copy(alpha = a),
+            startX = 0f,
+            endX = size.width,
+        )
+        drawOutline(
+            outline = outline,
+            brush = afterimageRim,
+            style = Stroke(width = (1.8f + 1.2f * intensity).dp.toPx()),
+            blendMode = BlendMode.Screen,
+        )
+    }
+}
+

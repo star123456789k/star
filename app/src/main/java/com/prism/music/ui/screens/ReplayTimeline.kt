@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.prism.music.R
 import com.prism.music.data.ReplayBuckets
@@ -119,6 +120,9 @@ internal fun ReplayTimeline.heading(): String = when (unit) {
 internal fun TimelineChart(t: ReplayTimeline, modifier: Modifier) {
     val primary = MaterialTheme.colorScheme.primary
     val tertiary = MaterialTheme.colorScheme.tertiary
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val prismSynthOn = prismTokens.isPrismSynth
+    val prismDisp = prismTokens.prismDispersionScale
     val faint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     val ink = MaterialTheme.colorScheme.onSurfaceVariant
     val anim = remember(t) { Animatable(0f) }
@@ -142,7 +146,53 @@ internal fun TimelineChart(t: ReplayTimeline, modifier: Modifier) {
                 }
                 val h = size.height * (ms / max) * anim.value
                 if (h <= 0f) return@forEachIndexed
-                drawRoundRect(Brush.verticalGradient(listOf(tertiary, primary), startY = size.height - h, endY = size.height), Offset(x, size.height - h), Size(w, h), radius)
+                val barTop = size.height - h
+                if (prismSynthOn) {
+                    val disp = prismDisp.coerceIn(0.75f, 1.45f)
+                    val cyan = Color(0xFF28F3FF)
+                    val magenta = Color(0xFFFF4FD8)
+                    drawRoundRect(prismTokens.obsidianBaseColor.copy(alpha = 0.44f), Offset(x, barTop), Size(w, h), radius)
+                    drawRoundRect(
+                        Brush.verticalGradient(
+                            0.00f to cyan.copy(alpha = (0.44f * disp).coerceAtMost(0.62f)),
+                            0.46f to primary.copy(alpha = (0.34f * disp).coerceAtMost(0.48f)),
+                            1.00f to magenta.copy(alpha = (0.18f * disp).coerceAtMost(0.30f)),
+                            startY = barTop,
+                            endY = size.height,
+                        ),
+                        Offset(x, barTop),
+                        Size(w, h),
+                        radius,
+                    )
+                    drawRoundRect(
+                        Brush.verticalGradient(
+                            0.00f to Color.White.copy(alpha = (0.48f * disp).coerceAtMost(0.64f)),
+                            0.36f to Color.Transparent,
+                            1.00f to Color.Transparent,
+                            startY = barTop,
+                            endY = size.height,
+                        ),
+                        Offset(x, barTop),
+                        Size(w, h),
+                        radius,
+                        blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+                    )
+                    drawRoundRect(
+                        Brush.linearGradient(
+                            0.0f to Color.White.copy(alpha = 0.68f),
+                            0.4f to cyan.copy(alpha = (0.52f * disp).coerceAtMost(0.72f)),
+                            1.0f to magenta.copy(alpha = (0.40f * disp).coerceAtMost(0.58f)),
+                            start = Offset(x, barTop),
+                            end = Offset(x + w, size.height),
+                        ),
+                        Offset(x, barTop),
+                        Size(w, h),
+                        radius,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(0.85.dp.toPx()),
+                    )
+                } else {
+                    drawRoundRect(Brush.verticalGradient(listOf(tertiary, primary), startY = barTop, endY = size.height), Offset(x, barTop), Size(w, h), radius)
+                }
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {

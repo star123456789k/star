@@ -1698,6 +1698,7 @@ fun MoodEffectOverlayLayer(
     }
     val glassOptics = CustomLiquidGlass.visualizerOpticsStrength()
     val crystalBoost = CustomLiquidGlass.crystalVisualizerStrength()
+    val prismTokens = LocalPrismDesignTokens.current
 
     Canvas(modifier.fillMaxSize()) {
         @Suppress("UNUSED_VARIABLE")
@@ -1706,8 +1707,10 @@ fun MoodEffectOverlayLayer(
         val eDensity = emotionTracker?.densityMultiplier() ?: 1f
         val eAmp = emotionTracker?.auraAmplitudeMultiplier() ?: 1f
         val pEase = anim.presence * anim.presence * (3f - 2f * anim.presence)
-        val vis = (visibility().coerceIn(0f, 1f) * pEase * intensityMul * eGlow).coerceIn(0f, 1.50f)
+        val vis = (visibility().coerceIn(0f, 1f) * pEase * intensityMul * eGlow * prismTokens.moodParticleAlphaMultiplier).coerceIn(0f, 1.50f)
         if (vis <= 0.006f) return@Canvas
+
+        renderCache.setSurfaceBlendMode(light = false, prismSynthScreen = prismTokens.moodParticleScreenBlend)
 
         val t = anim.timeSec
         val pT = anim.transitionProgress.coerceIn(0f, 1f)
@@ -1997,6 +2000,7 @@ fun GlobalAppMoodBackdrop(
     val surfaceScale = if (darkSurface) 1.0f else 0.90f
     val glassOptics = CustomLiquidGlass.visualizerOpticsStrength()
     val crystalBoost = CustomLiquidGlass.crystalVisualizerStrength()
+    val prismTokens = LocalPrismDesignTokens.current
 
     val palette = rememberArtPalette(state.currentSongThumbnail)
     val scheme = MaterialTheme.colorScheme
@@ -2011,10 +2015,13 @@ fun GlobalAppMoodBackdrop(
         val tick = state.frameTick.longValue
         val p = state.anim.presence.coerceIn(0f, 1f)
         val pEase = p * p * (3f - 2f * p)
-        val vis = (pEase * intensityMul * surfaceScale).coerceIn(0f, 1.18f)
+        val vis = (pEase * intensityMul * surfaceScale * prismTokens.moodParticleAlphaMultiplier).coerceIn(0f, 1.18f)
         if (vis <= 0.006f) return@Canvas
 
-        renderCache.setLightSurface(!darkSurface)
+        renderCache.setSurfaceBlendMode(
+            light = !darkSurface && !prismTokens.isPrismSynth,
+            prismSynthScreen = prismTokens.moodParticleScreenBlend,
+        )
         renderCache.maxAmbientParticles = 38
 
         val t = state.anim.timeSec

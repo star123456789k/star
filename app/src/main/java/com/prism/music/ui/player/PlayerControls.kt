@@ -217,6 +217,9 @@ fun ThinSlider(
     val liquidGlassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale()
     val crystalGlassOn = com.prism.music.custom.CustomLiquidGlass.isCrystalTone()
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val prismSynthOn = prismTokens.isPrismSynth
+    val reduceMotion = LocalAppSettings.current.reduceMotion
     val scheme = MaterialTheme.colorScheme
     val harmonizedPrimary = remember(scheme.primary) {
         com.prism.music.custom.CustomLiquidGlass.harmonizeAccentForGlass(scheme.primary, isDark = true)
@@ -225,6 +228,12 @@ fun ThinSlider(
         com.prism.music.custom.CustomLiquidGlass.harmonizeAccentForGlass(scheme.secondary, isDark = true)
     }
     val useLiquidPlayed = liquidPlayed && liquidGlassOn && wave == null && shape == null
+    val synthPulseClock = if (prismSynthOn && useLiquidPlayed) {
+        val budget = com.prism.music.custom.rememberPrismShaderBudget(reduceMotion = reduceMotion)
+        com.prism.music.custom.rememberPrismShaderClock(targetFps = budget.targetFps)
+    } else {
+        null
+    }
     val targetIdleHeight = if (useLiquidPlayed) idleHeight.coerceAtLeast(7.dp) else idleHeight
     val targetActiveHeight = if (useLiquidPlayed) activeHeight.coerceAtLeast(13.dp) else activeHeight
     val height by animateDpAsState(
@@ -459,9 +468,108 @@ fun ThinSlider(
                                 cap = StrokeCap.Round,
                             )
                         }
+
+                        // PRISM SYNTH: 신스 펄스 바 — 유리 관 내부를 따라 흐르는 빛 에너지 펄스 (Draw-Phase 전용, 리컴포지션 0회)
+                        if (prismSynthOn && playedW > size.height * 0.8f) {
+                            val disp = prismTokens.prismDispersionScale
+                            val t = synthPulseClock?.timeSeconds ?: 0f
+                            val travel = ((t * 0.44f) % 1.38f) - 0.19f
+                            val pulseCenter = playedW * travel
+                            val pulseSpan = (size.width * 0.22f).coerceIn(36.dp.toPx(), 96.dp.toPx())
+                            val pulseAlpha = ((0.44f + 0.18f * beat + 0.14f * dragMorph) * disp).coerceIn(0.22f, 0.78f)
+                            drawRoundRect(
+                                brush = Brush.horizontalGradient(
+                                    0.00f to Color.Transparent,
+                                    0.24f to Color(0xFF28F3FF).copy(alpha = pulseAlpha * 0.78f),
+                                    0.50f to Color.White.copy(alpha = pulseAlpha),
+                                    0.76f to Color(0xFFFF4FD8).copy(alpha = pulseAlpha * 0.72f),
+                                    1.00f to Color.Transparent,
+                                    startX = pulseCenter - pulseSpan,
+                                    endX = pulseCenter + pulseSpan,
+                                ),
+                                size = Size(playedW, size.height),
+                                cornerRadius = r,
+                                blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+                            )
+                            // 진행 끝점(헤드) 광섬유 발광 코어
+                            val tipX = (playedW - r.x * 0.75f).coerceIn(r.x, size.width - r.x)
+                            val tipR = (size.height * 1.15f).coerceAtLeast(8.dp.toPx())
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    0.0f to Color.White.copy(alpha = (0.72f * disp).coerceIn(0.40f, 0.90f)),
+                                    0.45f to Color(0xFF28F3FF).copy(alpha = (0.34f * disp).coerceIn(0.16f, 0.50f)),
+                                    1.0f to Color.Transparent,
+                                    center = Offset(tipX, size.height * 0.5f),
+                                    radius = tipR,
+                                ),
+                                radius = tipR,
+                                center = Offset(tipX, size.height * 0.5f),
+                                blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+                            )
+                        }
                         ribbons?.let { drawRibbonStrands(strands, filled, it(), brush = null) }
                     }
                     drawForegroundMarkers(filled)
+
+                    // PRISM SYNTH: 드래그 시 프리즘 굴절 썸 (고광택 흑요석/크리스탈 캡슐 + 청록↔마젠타 분광 림)
+                    if (prismSynthOn && dragMorph > 0.02f) {
+                        val disp = prismTokens.prismDispersionScale
+                        val thumbW = (13.dp + 5.dp * dragMorph).toPx()
+                        val thumbH = (size.height + 6.dp.toPx() * dragMorph).coerceAtLeast(16.dp.toPx())
+                        val thumbCx = filled.coerceIn(thumbW * 0.5f, (size.width - thumbW * 0.5f).coerceAtLeast(thumbW * 0.5f))
+                        val thumbTop = (size.height - thumbH) * 0.5f
+                        val thumbCorner = CornerRadius(thumbH * 0.5f, thumbH * 0.5f)
+                        val thumbRect = Offset(thumbCx - thumbW * 0.5f, thumbTop)
+                        val thumbSize = Size(thumbW, thumbH)
+
+                        // 외곽 프리즘 굴절 광륜
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                0.0f to Color(0xFF28F3FF).copy(alpha = (0.38f * dragMorph * disp).coerceIn(0f, 0.52f)),
+                                0.55f to Color(0xFFFF4FD8).copy(alpha = (0.20f * dragMorph * disp).coerceIn(0f, 0.30f)),
+                                1.0f to Color.Transparent,
+                                center = Offset(thumbCx, size.height * 0.5f),
+                                radius = thumbH * 1.15f,
+                            ),
+                            radius = thumbH * 1.15f,
+                            center = Offset(thumbCx, size.height * 0.5f),
+                            blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+                        )
+                        // 흑요석 반투명 렌즈 본체
+                        drawRoundRect(
+                            color = prismTokens.obsidianBaseColor.copy(alpha = 0.62f * dragMorph),
+                            topLeft = thumbRect,
+                            size = thumbSize,
+                            cornerRadius = thumbCorner,
+                        )
+                        // 상단 곡면 글래스 하이라이트
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                0.0f to Color.White.copy(alpha = 0.68f * dragMorph),
+                                0.45f to Color.White.copy(alpha = 0.14f * dragMorph),
+                                1.0f to Color.Transparent,
+                                startY = thumbTop,
+                                endY = thumbTop + thumbH,
+                            ),
+                            topLeft = thumbRect,
+                            size = thumbSize,
+                            cornerRadius = thumbCorner,
+                        )
+                        // 청록 ↔ 화이트 ↔ 마젠타 프리즘 분광 림
+                        drawRoundRect(
+                            brush = Brush.linearGradient(
+                                0.0f to Color(0xFF28F3FF).copy(alpha = (0.90f * dragMorph * disp).coerceIn(0f, 0.96f)),
+                                0.48f to Color.White.copy(alpha = 0.92f * dragMorph),
+                                1.0f to Color(0xFFFF4FD8).copy(alpha = (0.88f * dragMorph * disp).coerceIn(0f, 0.94f)),
+                                start = thumbRect,
+                                end = Offset(thumbRect.x + thumbW, thumbRect.y + thumbH),
+                            ),
+                            topLeft = thumbRect,
+                            size = thumbSize,
+                            cornerRadius = thumbCorner,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(1.25.dp.toPx()),
+                        )
+                    }
                 }
             }
         } else {
@@ -694,7 +802,17 @@ fun PlayerScrubber(positionMs: Long, durationMs: Long, centerLabel: @Composable 
     val blendShape = if (shaped) rememberBlendShape(current?.id, durationMs, blend) else null
     val blendMark = blend?.takeIf { settings.view.crossfadeMark && it.songId == current?.id && blendShape?.fadesOut != true }
         ?.let { (it.startMs.toFloat() / duration).takeIf { f -> f in 0.01f..0.99f } }
-    val times = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val baseTimeStyle = MaterialTheme.typography.labelMedium
+    val times = if (prismTokens.isPrismSynth) {
+        prismTokens.numericStyle.telemetryTextStyle.copy(
+            fontSize = baseTimeStyle.fontSize,
+            lineHeight = baseTimeStyle.lineHeight,
+        )
+    } else {
+        baseTimeStyle.copy(fontFeatureSettings = "tnum")
+    }
+    val timeTextAlpha = if (prismTokens.isPrismSynth) 0.74f else 0.55f
     val fill = scrubberFill(settings.scrubberColor, current?.let { com.prism.music.data.PlaylistCovers.artOf(it) })
     // Waveform: the song's outline from its scan (a plain bar until there is one).
     val waveStamp by c.waves.stamp.collectAsState()
@@ -801,10 +919,10 @@ fun PlayerScrubber(positionMs: Long, durationMs: Long, centerLabel: @Composable 
             val elapsed = settings.player.times == com.prism.music.data.prefs.PlayerTimes.BOTH || settings.player.times == com.prism.music.data.prefs.PlayerTimes.ELAPSED
             val left = settings.player.times == com.prism.music.data.prefs.PlayerTimes.BOTH || settings.player.times == com.prism.music.data.prefs.PlayerTimes.LEFT
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                if (elapsed) Text(formatTime((shown * duration).toLong()), style = times, color = Color.White.copy(alpha = 0.55f)) else Spacer(Modifier.width(1.dp))
+                if (elapsed) Text(formatTime((shown * duration).toLong()), style = times, color = Color.White.copy(alpha = timeTextAlpha)) else Spacer(Modifier.width(1.dp))
                 if (left) Text(
                     if (showLength) formatTime(duration) else "−" + formatTime(duration - (shown * duration).toLong()),
-                    style = times, color = Color.White.copy(alpha = 0.55f),
+                    style = times, color = Color.White.copy(alpha = timeTextAlpha),
                     modifier = Modifier
                         .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
                         .clickable(onClickLabel = if (showLength) tr(R.string.show_time_left) else tr(R.string.show_song_length)) { c.settings.setShowTrackLength(!showLength) },
@@ -1040,10 +1158,13 @@ private fun PlayDisc(isPlaying: Boolean, isLoading: Boolean, filled: Boolean, si
     val isPressed by pressed.collectIsPressedAsState()
     val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     val playRing = com.prism.music.ui.theme.LocalAppSettings.current.view.playRing
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val synthRipple = if (prismTokens.isPrismSynth) com.prism.music.custom.rememberRefractiveRipple(bounded = true) else null
     Box(
         Modifier.size(size + 14.dp).testTag("playDisc")
-            .liquidGlassPress(pressed, scaleDown = 0.93f)
-            .clickable(pressed, indication = null) { haptics.click(); onClick() },
+            .then(if (prismTokens.isPrismSynth) Modifier else Modifier.liquidGlassPress(pressed, scaleDown = 0.93f))
+            .clip(CircleShape)
+            .clickable(pressed, indication = synthRipple) { haptics.click(); onClick() },
         contentAlignment = Alignment.Center,
     ) {
         val discContent: @Composable () -> Unit = {
@@ -1588,13 +1709,15 @@ private fun PillSegment(
     val liquidStrength = maxOf(pressProgress, activeProgress)
     val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale().let { if (it <= 0f) 1f else it }
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val synthRipple = if (prismTokens.isPrismSynth) com.prism.music.custom.rememberRefractiveRipple(bounded = true) else null
 
     Box(
         Modifier.width(width).height(BOTTOM_ACTION_SIZE)
-            .liquidGlassPress(interaction, enabled = enabled, scaleDown = 0.90f)
+            .then(if (prismTokens.isPrismSynth) Modifier else Modifier.liquidGlassPress(interaction, enabled = enabled, scaleDown = 0.90f))
             .clip(CircleShape)
             .semantics { selected = highlighted; if (state != null) stateDescription = state }
-            .clickable(interaction, indication = null, enabled = enabled) { haptics.tick(); onClick() },
+            .clickable(interaction, indication = synthRipple, enabled = enabled) { haptics.tick(); onClick() },
         contentAlignment = Alignment.Center,
     ) {
         if (liquidStrength > 0.01f) {
@@ -1669,13 +1792,15 @@ private fun BottomGlyph(icon: ImageVector, description: String, highlighted: Boo
     val liquidStrength = maxOf(pressProgress, activeProgress)
     val glassOn = com.prism.music.custom.CustomLiquidGlass.isEnabled()
     val glassScale = com.prism.music.custom.CustomLiquidGlass.intensityScale().let { if (it <= 0f) 1f else it }
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val synthRipple = if (prismTokens.isPrismSynth) com.prism.music.custom.rememberRefractiveRipple(bounded = true) else null
 
     Box(
         modifier.size(width = width, height = BOTTOM_ACTION_SIZE)
-            .liquidGlassPress(interaction, enabled = enabled, scaleDown = 0.90f)
+            .then(if (prismTokens.isPrismSynth) Modifier else Modifier.liquidGlassPress(interaction, enabled = enabled, scaleDown = 0.90f))
             .clip(CircleShape)
             .semantics { selected = highlighted }
-            .clickable(interaction, indication = null, enabled = enabled) { haptics.tick(); onClick() },
+            .clickable(interaction, indication = synthRipple, enabled = enabled) { haptics.tick(); onClick() },
         contentAlignment = Alignment.Center,
     ) {
         if (liquidStrength > 0.01f) {
@@ -1734,10 +1859,13 @@ fun CircleGlyph(icon: ImageVector, description: String, active: Boolean = false,
     val haptics = rememberHaptics()
     val interaction = remember { MutableInteractionSource() }
     val isPressed by interaction.collectIsPressedAsState()
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val synthRipple = if (prismTokens.isPrismSynth) com.prism.music.custom.rememberRefractiveRipple(bounded = true) else null
     com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
         modifier = modifier.size(40.dp)
-            .liquidGlassPress(interaction, scaleDown = 0.92f)
-            .clickable(interaction, indication = null, onClickLabel = description) { haptics.click(); onClick() },
+            .then(if (prismTokens.isPrismSynth) Modifier else Modifier.liquidGlassPress(interaction, scaleDown = 0.92f))
+            .clip(CircleShape)
+            .clickable(interaction, indication = synthRipple, onClickLabel = description) { haptics.click(); onClick() },
         shape = CircleShape,
         active = active,
         pressed = isPressed,

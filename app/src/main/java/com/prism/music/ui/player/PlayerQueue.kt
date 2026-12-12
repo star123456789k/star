@@ -14,6 +14,11 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.rememberScrollState
 import com.prism.music.custom.CustomLiquidGlass
 import com.prism.music.custom.CustomLiquidGlass.liquidGlassPress
+import com.prism.music.custom.crystalTileBezel
+import com.prism.music.custom.opticalFiberBottomDivider
+import com.prism.music.custom.prismListRowPressCapsule
+import com.prism.music.custom.prismNowPlayingSpotlight
+import com.prism.music.custom.prismThumbnailUnderglow
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -22,6 +27,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -706,7 +712,12 @@ private fun djBadge(key: com.prism.music.playback.MusicKey?, bpmValue: Double?):
 
 @Composable
 private fun Heading(title: String, modifier: Modifier = Modifier) {
-    Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier.fillMaxWidth())
+    val prismSynthOn = com.prism.music.custom.LocalPrismDesignTokens.current.isPrismSynth
+    val headingMod = modifier
+        .fillMaxWidth()
+        .then(if (prismSynthOn) Modifier.opticalFiberBottomDivider() else Modifier)
+        .then(if (prismSynthOn) Modifier.padding(bottom = 4.dp) else Modifier)
+    Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = headingMod)
 }
 
 @Composable
@@ -776,17 +787,36 @@ internal fun QueueRow(
             scope.launch { slide.snapTo(after) }
         }
     }
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val prismSynthOn = prismTokens.isPrismSynth
+    val rowShape = RoundedCornerShape(if (prismSynthOn) 14.dp else 8.dp)
+    val rowInteraction = remember { MutableInteractionSource() }
+    val rowPressed by rowInteraction.collectIsPressedAsState()
+    val rowIndication = if (prismSynthOn) com.prism.music.custom.rememberRefractiveRipple(bounded = true) else androidx.compose.foundation.LocalIndication.current
     Row(
         modifier.fillMaxWidth().then(swipe)
             .graphicsLayer {
                 translationX = slide.value
                 alpha = 1f - (-slide.value / size.width.coerceAtLeast(1f)).coerceIn(0f, 0.7f)
             }
-            .clip(RoundedCornerShape(8.dp))
+            .clip(rowShape)
             // #488, #559: the line starts under the words (after the handle or tick, and the cover).
-            .listRowLook(listRows, position, Color.White, lineStart = (if (pick != null) 30.dp else if (dragHandle != null) 24.dp else 0.dp) + 56.dp)
+            .then(if (prismSynthOn && isCurrent) Modifier else Modifier.listRowLook(listRows, position, Color.White, lineStart = (if (pick != null) 30.dp else if (dragHandle != null) 24.dp else 0.dp) + 56.dp))
+            .then(
+                when {
+                    prismSynthOn && isCurrent -> Modifier.prismNowPlayingSpotlight(shape = rowShape)
+                    prismSynthOn -> Modifier.prismListRowPressCapsule(pressed = rowPressed, shape = rowShape)
+                    else -> Modifier
+                }
+            )
             .then(if (pick == true) Modifier.background(Color.White.copy(alpha = 0.1f)) else Modifier)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(vertical = 6.dp),
+            .combinedClickable(
+                interactionSource = rowInteraction,
+                indication = rowIndication,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .padding(vertical = 6.dp, horizontal = if (prismSynthOn && isCurrent) 8.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (pick != null) {
@@ -797,7 +827,22 @@ internal fun QueueRow(
             Icon(PrismIcons.DragHandle, tr(R.string.drag_to_reorder), tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(20.dp).offset(x = (-4).dp).then(dragHandle))
             Spacer(Modifier.width(4.dp))
         }
-        AsyncImage(hiRes(com.prism.music.data.PlaylistCovers.artOf(song), 226), null, modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.08f)))
+        val thumbShape = RoundedCornerShape(10.dp)
+        Box(
+            Modifier
+                .size(44.dp)
+                .then(if (prismSynthOn && isCurrent) Modifier.prismThumbnailUnderglow() else Modifier),
+        ) {
+            AsyncImage(
+                hiRes(com.prism.music.data.PlaylistCovers.artOf(song), 226),
+                null,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(thumbShape)
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .then(if (prismSynthOn) Modifier.crystalTileBezel(shape = thumbShape) else Modifier),
+            )
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             // #328: as the version picked to play in its place, if any.
@@ -838,9 +883,17 @@ internal fun QueueRow(
         }
         if (showLength && song.durationSec > 0) {
             Spacer(Modifier.width(8.dp))
+            val lenStyle = if (prismSynthOn) {
+                prismTokens.numericStyle.telemetryTextStyle.copy(
+                    fontSize = MaterialTheme.typography.labelMedium.fontSize,
+                    lineHeight = MaterialTheme.typography.labelMedium.lineHeight,
+                )
+            } else {
+                MaterialTheme.typography.labelMedium
+            }
             Text(
-                com.prism.music.data.model.formatDuration(song.durationSec), style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.55f), maxLines = 1,
+                com.prism.music.data.model.formatDuration(song.durationSec), style = lenStyle,
+                color = Color.White.copy(alpha = if (prismSynthOn) 0.68f else 0.55f), maxLines = 1,
             )
             Spacer(Modifier.width(8.dp))
         }

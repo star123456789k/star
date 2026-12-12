@@ -262,6 +262,9 @@ fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean =
         label = "themePreviewMarksAlpha",
     )
 
+    val pageContext = LocalContext.current
+    val visualThemeStyle = com.prism.music.custom.CustomSettings.rememberVisualThemeStyle()
+
     SettingsPageScaffold(
         page.title, bottomPadding, showBack = showBack, onSearch = onSearch, find = find,
         listState = listState,
@@ -272,6 +275,10 @@ fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean =
             if (player != null) prefs.setBackdrops(mapOf(PLAYER_BACKDROP to player))
             // How screens change isn't part of a Look: put back by its own setter.
             LookChoices.setScreenChange(prefs, LookChoices.screenChange(d))
+            com.prism.music.custom.CustomSettings.setVisualThemeStyle(
+                pageContext,
+                com.prism.music.custom.VisualThemeStyle.LIQUID_GLASS,
+            )
         },
         preview = { strip -> ThemePreview(strip, marksAlpha) }, previewHeight = 170.dp,
     ) {
@@ -451,15 +458,21 @@ fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean =
         }
 
         group(tr(R.string.glass)) {
-            val choice = LookChoices.glass(s)
+            val glassContext = LocalContext.current
+            val choice = LookChoices.glass(s, visualThemeStyle)
+            val isPrismSynth = visualThemeStyle == com.prism.music.custom.VisualThemeStyle.PRISM_SYNTH
             val look = s.view.glass
             // The sliders need Android 12's blur: below it the bars are solid, and the row's ⓘ says so.
             val blurs = Build.VERSION.SDK_INT >= 31
             PickCardsRow(
                 tr(R.string.glass), GlassChoice.entries, choice, { it.label },
-                info = listOfNotNull(tr(R.string.glass_kinds_what_differs), if (blurs) null else tr(R.string.glass_needs_android_12)).joinToString("\n\n"),
+                info = listOfNotNull(
+                    tr(R.string.glass_kinds_what_differs),
+                    "✦ 프리즘 신스(PRISM SYNTH): 옵시디언(#04060A) 기반의 유체 오로라, 프리즘 분광 림, 광섬유 발광 하이라이트 테마로 원탭 전환합니다.",
+                    if (blurs) null else tr(R.string.glass_needs_android_12),
+                ).joinToString("\n\n"),
                 changed = choice != LookChoices.glass(d), exampleScale = 1f,
-                onPick = { LookChoices.setGlass(prefs, it) },
+                onPick = { LookChoices.setGlass(prefs, it, glassContext) },
             ) { GlassSample(it) }
             if (choice != GlassChoice.OFF && blurs) {
                 // Not on Clear: it has next to no blur to set.
@@ -473,7 +486,6 @@ fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean =
                 ) { prefs.setGlassFrost(glassSnap(it)) }
             }
             val also = glassAlsoToMerged(look.more, s.frostedPages)
-            val glassContext = LocalContext.current
             val extendedLiquidGlass = com.prism.music.custom.CustomSettings.rememberExtendedLiquidGlass()
             val liquidGlassTone = com.prism.music.custom.CustomSettings.rememberLiquidGlassTone()
             val crystalTone = com.prism.music.custom.CustomSettings.rememberLiquidGlassCrystal()
@@ -498,17 +510,23 @@ fun ThemeColorsPage(bottomPadding: Dp, find: String? = null, showBack: Boolean =
                     "\n\n리퀴드 글래스 확장: 재생 화면 알약 버튼·하단 제어·가사 버튼, 표지 유리 광택, 비주얼라이저·아일랜드, 시트와 패널 등 앱 전반에 iOS 26 스타일 리퀴드 글래스 효과를 적용합니다.",
                 changed = look.more != d.view.glass.more || s.frostedPages != d.frostedPages || !extendedLiquidGlass,
             )
-            if (extendedLiquidGlass) {
+            if (extendedLiquidGlass || isPrismSynth) {
                 ChoiceRow(
-                    "리퀴드 글래스 강도",
+                    if (isPrismSynth) "강도 (프리즘 신스 연동)" else "리퀴드 글래스 강도",
                     listOf(0, 1, 2),
                     liquidGlassTone,
                     { com.prism.music.custom.CustomSettings.LIQUID_GLASS_TONE_LABELS[it] },
-                    info = "iOS 26 스타일 리퀴드 글래스의 반사광·테두리 베벨·광학 질감 강도를 조절합니다.",
+                    info = if (isPrismSynth) {
+                        "PRISM SYNTH의 프리즘 분광 강도, 유체 오로라 채도, 가사 발광 헤일로, 오라 광량 배율을 직접 조절합니다. '선명하게'를 선택하면 최대 범위가 풀 개방됩니다."
+                    } else {
+                        "iOS 26 스타일 리퀴드 글래스의 반사광·테두리 베벨·광학 질감 강도를 조절합니다."
+                    },
                     changed = liquidGlassTone != com.prism.music.custom.CustomSettings.DEFAULT_LIQUID_GLASS_TONE,
                 ) {
                     com.prism.music.custom.CustomSettings.setLiquidGlassTone(glassContext, it)
                 }
+            }
+            if (extendedLiquidGlass) {
                 SwitchRow(
                     "크리스탈 톤 확장",
                     crystalTone,
@@ -735,7 +753,7 @@ val themeColorsIndex: List<SettingEntry> by lazy {
             // On the Screen backgrounds screen, which the row above opens.
             SettingEntry(page, pages, tr(R.string.now_playing_background_fades), tr(R.string.now_playing_background_fades_keywords)),
             // The old titles stay as search words.
-            SettingEntry(page, glass, tr(R.string.glass), tr(R.string.blur_transparent) + " " + tr(R.string.liquid_glass) + " " + tr(R.string.frosted_glass) + " " + tr(R.string.glass_style)),
+            SettingEntry(page, glass, tr(R.string.glass), tr(R.string.blur_transparent) + " " + tr(R.string.liquid_glass) + " " + tr(R.string.frosted_glass) + " " + tr(R.string.glass_style) + " 프리즘 신스 PRISM SYNTH 옵시디언"),
             SettingEntry(page, glass, tr(R.string.glass_blur), tr(R.string.glass_blur_info), needs = turnOn(tr(R.string.frosted_glass)) { (it.frostedGlass || it.liquidGlass) && !(it.liquidGlass && it.glassKind == GlassKind.CLEAR) }),
             SettingEntry(page, glass, tr(R.string.glass_frost), tr(R.string.glass_frost_info), needs = turnOn(tr(R.string.frosted_glass)) { it.frostedGlass || it.liquidGlass }),
             SettingEntry(page, glass, tr(R.string.tl_glass_also_on), listOf(R.string.glass_on_more_of_the_screen, R.string.glass_on_more_of_the_screen_detail, R.string.frosted_pages, R.string.blur_artist_album_playlist).joinToString(" ") { tr(it) }),

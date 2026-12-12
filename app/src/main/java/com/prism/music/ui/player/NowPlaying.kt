@@ -5,6 +5,7 @@ import com.prism.music.custom.CustomLiquidGlass.coverGlassOverlay
 import com.prism.music.custom.CustomLiquidGlass.coverHolographicTilt
 import com.prism.music.custom.CustomLiquidGlass.extendedGlassRim
 import com.prism.music.custom.CustomLiquidGlass.liquidGlassPress
+import com.prism.music.custom.crystalTileBezel
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import com.prism.music.data.prefs.CanvasPrefs
@@ -947,8 +948,23 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         // ------------------------------------------------ Backdrop
         val playerHaze = remember { HazeState() }
         val playerGlassOn = com.prism.music.custom.CustomLiquidGlass.shouldSampleBackdrop()
+        val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
         Box(Modifier.fillMaxSize().then(if (playerGlassOn) Modifier.hazeSource(playerHaze) else Modifier)) {
-        when (settings.player.background) {
+        if (prismTokens.isPrismSynth && !inkLight) {
+            com.prism.music.custom.FluidAuroraBackground(
+                primary = reactiveAlbumColors.c0,
+                secondary = reactiveAlbumColors.c1,
+                tertiary = reactiveAlbumColors.c2,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (fullBlur > 0f) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(prismTokens.obsidianBaseColor.copy(alpha = 0.28f * fullBlur)),
+                )
+            }
+        } else when (settings.player.background) {
             com.prism.music.data.prefs.PlayerBackground.MESH -> {
                 if (fullBlur < 1f) ArtworkMeshBackdrop(
                     mesh, Modifier.graphicsLayer { alpha = 1f - fullBlur }, seam = if (heroMode) heroHeight else 0.dp,
@@ -1529,6 +1545,11 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                 Box(
                                     Modifier
                                         .matchParentSize()
+                                        .crystalTileBezel(
+                                            shape = artShape,
+                                            accentTint = reactiveAccent,
+                                            enabled = prismTokens.isPrismSynth,
+                                        )
                                         .coverGlassOverlay(
                                             shape = artShape,
                                             energyProvider = { reactiveState?.let { (it.melodyHaloRms * 0.6f + it.melodyShimmer * 0.4f).coerceIn(0f, 1f) } ?: 0f },
@@ -1873,7 +1894,20 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                 onMore = { showActions = true },
                             )
                             val hasStripNext = settings.lyrics.onPlayer && com.prism.music.data.prefs.DeckPart.STRIP in settings.player.deck
-                            Spacer(Modifier.height(if (hasStripNext) stripTopGapDp.coerceAtLeast(6.dp) else if (tightDeck) 8.dp else 12.dp))
+                            val pillGap = if (hasStripNext) stripTopGapDp.coerceAtLeast(6.dp) else if (tightDeck) 8.dp else 12.dp
+                            if (prismTokens.isPrismSynth) {
+                                Box(
+                                    Modifier.fillMaxWidth().height(pillGap),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    com.prism.music.custom.OpticalFiberDivider(
+                                        accentColor = reactiveAccent,
+                                        horizontalPadding = 16.dp,
+                                    )
+                                }
+                            } else {
+                                Spacer(Modifier.height(pillGap))
+                            }
                         }
                         // Minimal: play, and gestures for the rest (the lyrics and queue still have the whole deck).
                         if (layout == com.prism.music.data.prefs.PlayerLayout.MINIMAL && !lyricsOpen && !queueOpen && !statsOpen) {
@@ -2614,11 +2648,14 @@ internal fun PlayerQuickPill(
     val isPressed by interaction.collectIsPressedAsState()
     val bgAlpha by animateFloatAsState(if (active) 0.22f else 0.12f, label = "pillBg")
     val inkAlpha by animateFloatAsState(if (active) 1f else 0.90f, label = "pillInk")
+    val prismTokens = com.prism.music.custom.LocalPrismDesignTokens.current
+    val synthRipple = if (prismTokens.isPrismSynth) com.prism.music.custom.rememberRefractiveRipple(bounded = true) else null
     com.prism.music.custom.CustomLiquidGlass.MediaGlassBox(
         modifier = modifier
             .height(36.dp)
-            .liquidGlassPress(interaction, scaleDown = 0.95f)
-            .clickable(interaction, indication = null, onClickLabel = contentDescription) {
+            .then(if (prismTokens.isPrismSynth) Modifier else Modifier.liquidGlassPress(interaction, scaleDown = 0.95f))
+            .clip(CircleShape)
+            .clickable(interaction, indication = synthRipple, onClickLabel = contentDescription) {
                 haptics.click()
                 onClick()
             },

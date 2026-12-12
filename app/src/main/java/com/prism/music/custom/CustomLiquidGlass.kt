@@ -464,6 +464,46 @@ object CustomLiquidGlass {
         val crystal = isCrystalTone()
         val scale = intensityScale().let { if (it <= 0f) 1f else it }
         val effectiveActive = active || pressed
+        val prismTokens = LocalPrismDesignTokens.current
+
+        if (prismTokens.isPrismSynth) {
+            val rounded = shape as? RoundedCornerShape ?: RoundedCornerShape(20.dp)
+            val synthChrome = Modifier.chromaticPrismOverlay(
+                shape = rounded,
+                active = active,
+                pressed = pressed,
+                accentTint = accentTint,
+            )
+            if (shouldSampleBackdrop() && haze != null) {
+                CompositionLocalProvider(LocalHazeState provides haze) {
+                    GlassSurface(
+                        modifier = modifier,
+                        shape = rounded,
+                        tint = Color.Transparent,
+                        onMedia = true,
+                        elevation = elevation,
+                        enhancedOverlay = false,
+                        contentAlignment = contentAlignment,
+                        chromeOverlay = synthChrome,
+                        content = content,
+                    )
+                }
+            } else {
+                Box(
+                    modifier = modifier
+                        .clip(shape)
+                        .chromaticPrismOverlay(
+                            shape = shape,
+                            active = active,
+                            pressed = pressed,
+                            accentTint = accentTint,
+                        ),
+                    contentAlignment = contentAlignment,
+                    content = content,
+                )
+            }
+            return
+        }
 
         if (shouldSampleBackdrop() && haze != null) {
             val rounded = shape as? RoundedCornerShape ?: RoundedCornerShape(20.dp)
@@ -543,10 +583,17 @@ object CustomLiquidGlass {
         val dark = LocalIsDark.current
         val enabled = isEnabled()
         val crystal = isCrystalTone()
+        val prismSynth = LocalPrismDesignTokens.current.isPrismSynth
         val rounded = shape as? RoundedCornerShape ?: RoundedCornerShape(22.dp)
         val scale = intensityScale().let { if (it <= 0f) 1f else it }
-        val chromeMod = if (enabled) {
-            Modifier.liquidGlassChrome(
+        val chromeMod = when {
+            prismSynth -> Modifier.chromaticPrismOverlay(
+                shape = rounded,
+                accentColor = accentTint,
+                active = active,
+                pressed = pressed,
+            )
+            enabled -> Modifier.liquidGlassChrome(
                 shape = rounded,
                 dark = dark,
                 active = active,
@@ -555,7 +602,8 @@ object CustomLiquidGlass {
                 intensity = scale,
                 crystal = crystal,
             )
-        } else Modifier
+            else -> Modifier
+        }
         CompositionLocalProvider(LocalHazeState provides haze) {
             GlassSurface(
                 modifier = modifier,
@@ -1190,6 +1238,9 @@ object CustomLiquidGlass {
         val reduceMotion = s.reduceMotion
         val scheme = MaterialTheme.colorScheme
         val tiltState = LocalGlassTiltState.current
+        val prismTokens = LocalPrismDesignTokens.current
+        val prismSynthOn = prismTokens.isPrismSynth
+        val prismDisp = prismTokens.prismDispersionScale
         val foilThemeColor = remember(accentTint, scheme.primary) {
             val base = if (accentTint.isSpecified) accentTint else scheme.primary
             harmonizeAccentForGlass(base, isDark = true)
@@ -1302,13 +1353,13 @@ object CustomLiquidGlass {
                             val centerFrac = 0.5f - swipeFrac * 0.42f
                             val bandHalf = 0.24f
                             val cx = w * centerFrac
-                            val sheenAlpha = (min(1f, swipeMag * 1.45f) * (if (crystal) 0.16f else 0.125f) * scale * vis).coerceIn(0f, 0.21f)
-                            val ribbonBrush = if (crystal) {
+                            val sheenAlpha = (min(1f, swipeMag * 1.45f) * (if (crystal || prismSynthOn) 0.18f else 0.125f) * scale * vis).coerceIn(0f, 0.26f)
+                            val ribbonBrush = if (crystal || prismSynthOn) {
                                 Brush.linearGradient(
                                     0.0f to Color.Transparent,
-                                    0.30f to CrystalCyan.copy(alpha = sheenAlpha * 0.55f),
+                                    0.26f to CrystalCyan.copy(alpha = sheenAlpha * 0.68f),
                                     0.50f to Color.White.copy(alpha = sheenAlpha),
-                                    0.70f to CrystalViolet.copy(alpha = sheenAlpha * 0.55f),
+                                    0.74f to (if (prismSynthOn) foilMagenta else CrystalViolet).copy(alpha = sheenAlpha * 0.68f),
                                     1.0f to Color.Transparent,
                                     start = Offset(cx - w * bandHalf, 0f),
                                     end = Offset(cx + w * bandHalf, h),
@@ -1327,11 +1378,16 @@ object CustomLiquidGlass {
                             drawRect(brush = ribbonBrush, blendMode = BlendMode.Screen)
                         } else if (!staticTilt && tiltReflectionOn) {
                             // 레이어 1: 무지개 포일 (-40% ~ 140% 풀 스윕, BlendMode.ColorDodge, 0.28f~0.42f 강도 연동)
-                            val (centerFrac, foilAlpha) = GlassTiltReflection.computeCoverHolographicSweep(
+                            val (centerFrac, baseFoilAlpha) = GlassTiltReflection.computeCoverHolographicSweep(
                                 tilt = tilt,
                                 visibility = vis,
                                 intensityScale = scale,
                             )
+                            val foilAlpha = if (prismSynthOn) {
+                                (baseFoilAlpha * (1.16f + 0.18f * prismDisp)).coerceIn(0f, 0.52f)
+                            } else {
+                                baseFoilAlpha
+                            }
                             if (foilAlpha > 0.004f) {
                                 val cx = w * centerFrac
                                 val bandHalfX = w * 0.46f
@@ -1347,6 +1403,20 @@ object CustomLiquidGlass {
                                     end = Offset(cx + bandHalfX, h * 1.14f),
                                 )
                                 drawRect(brush = foilBrush, blendMode = BlendMode.ColorDodge)
+                                if (prismSynthOn) {
+                                    // PRISM SYNTH 전용 대각선 프리즘 스페큘러 슬래시 광택
+                                    val slashAlpha = (0.14f * prismDisp * vis).coerceIn(0.05f, 0.24f)
+                                    val slashBrush = Brush.linearGradient(
+                                        0.00f to Color.Transparent,
+                                        0.38f to foilCyan.copy(alpha = slashAlpha * 0.65f),
+                                        0.50f to Color.White.copy(alpha = slashAlpha),
+                                        0.62f to foilMagenta.copy(alpha = slashAlpha * 0.65f),
+                                        1.00f to Color.Transparent,
+                                        start = Offset(cx - w * 0.24f, 0f),
+                                        end = Offset(cx + w * 0.24f, h),
+                                    )
+                                    drawRect(brush = slashBrush, blendMode = BlendMode.Screen)
+                                }
                             }
 
                             // 레이어 2: 기울기를 따라 움직이는 원형 흰 스포트라이트 글레어 (중심 White 45% -> 외곽 0%)
@@ -1368,6 +1438,19 @@ object CustomLiquidGlass {
                                 )
                                 drawRect(brush = spotBrush, blendMode = BlendMode.Screen)
                             }
+                        } else if (prismSynthOn) {
+                            // PRISM SYNTH 정적/휴식 상태에서도 은은하게 유지되는 대각선 프리즘 유리 광택 스윕
+                            val restAlpha = (0.11f * prismDisp * vis).coerceIn(0.04f, 0.18f)
+                            val restSweep = Brush.linearGradient(
+                                0.00f to Color.Transparent,
+                                0.30f to foilCyan.copy(alpha = restAlpha * 0.45f),
+                                0.46f to Color.White.copy(alpha = restAlpha),
+                                0.60f to foilMagenta.copy(alpha = restAlpha * 0.45f),
+                                1.00f to Color.Transparent,
+                                start = Offset(w * 0.06f, 0f),
+                                end = Offset(w * 0.62f, h * 0.85f),
+                            )
+                            drawRect(brush = restSweep, blendMode = BlendMode.Screen)
                         }
                     }
                 }
@@ -1421,6 +1504,11 @@ object CustomLiquidGlass {
     /** 바텀 시트용 iOS 26 반투명 유리 배경색 (Android 12+ 34dp 배경 블러와 결합해 맑은 유리감 유지) */
     @Composable
     fun glassSheetContainerColor(fallback: Color = MaterialTheme.colorScheme.surfaceContainerLow): Color {
+        val prismTokens = LocalPrismDesignTokens.current
+        if (prismTokens.isPrismSynth) {
+            val hasHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            return prismTokens.obsidianBaseColor.copy(alpha = if (hasHardwareBlur) 0.78f else 0.94f)
+        }
         if (!isEnabled()) return fallback
         val dark = LocalIsDark.current
         val crystal = isCrystalTone()
@@ -1458,6 +1546,11 @@ object CustomLiquidGlass {
      */
     @Composable
     fun glassReadingSheetContainerColor(fallback: Color = MaterialTheme.colorScheme.surfaceContainerLow): Color {
+        val prismTokens = LocalPrismDesignTokens.current
+        if (prismTokens.isPrismSynth) {
+            val hasHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            return prismTokens.obsidianBaseColor.copy(alpha = if (hasHardwareBlur) 0.76f else 0.94f)
+        }
         val dark = LocalIsDark.current
         if (!isEnabled()) return fallback
         val crystal = isCrystalTone()
