@@ -198,6 +198,8 @@ private data class ReplayData(
     val top250: List<SongPlays> = songs,
     /** #286/#287: the graph by hours, days or weeks for a shorter stretch (null: by month, [months]). */
     val timeline: ReplayTimeline? = null,
+    val from: Long = 0L,
+    val to: Long = 0L,
 )
 
 internal fun SongPlays.toSong() = Song(
@@ -367,6 +369,7 @@ internal fun ReplayContent(
             totalMs = dao.totalMs(from, to), plays = dao.count(from, to), activeDays = dao.activeDays(from, to),
             songCount = dao.songCount(from, to), songs = songs, artists = artists, months = dao.monthly(from, to), genres = genres,
             top250 = top, timeline = runCatching { loadTimeline(dao, period, from, to) }.getOrNull(),
+            from = from, to = to,
         )
         // Fill in genres for the top tracks in the background so the next visit is richer.
         songs.take(40).filter { it.songId !in genreMap }.forEach { runCatching { c.meta.genreFor(it.toSong()) } }
@@ -506,6 +509,37 @@ internal fun ReplayContent(
                     modifier = Modifier.size(48.dp),
                 ) { Icon(PrismIcons.PlaylistAdd, tr(R.string.save_as_a_playlist)) }
             }
+        }
+        // AI 개인화 음악 리포트 (기존 DB·로컬 캐시 통계 집계 + 기간/데이터 지문별 로컬 캐시)
+        item(key = "ai_replay_report") {
+            val countedScopeKey = remember(counted) {
+                if (counted.isEmpty()) "prism"
+                else "prism+" + counted.sortedBy { it.ordinal }.joinToString(",") { it.key }
+            }
+            val prevRange = remember(period, d.from) { rangeBefore(period, d.from) }
+            com.prism.music.custom.AiReplayReportCard(
+                periodKey = period.key,
+                periodLabel = period.label,
+                countedScopeKey = countedScopeKey,
+                from = d.from,
+                to = d.to,
+                prevRange = prevRange,
+                totalMs = d.totalMs,
+                plays = d.plays,
+                songCount = d.songCount,
+                activeDays = d.activeDays,
+                songs = d.songs,
+                artists = d.artists,
+                genres = d.genres,
+                onOpenAiSettings = {
+                    nav.go(
+                        Routes.settings(
+                            com.prism.music.ui.screens.settings.SettingsPageId.LYRICS_SING.key,
+                            find = tr(R.string.ls_language_and_translations),
+                        )
+                    )
+                },
+            )
         }
         // A day by its hours, a week or a month by its days (#286, #287); longer stretches by month, as before.
         val timeline = d.timeline

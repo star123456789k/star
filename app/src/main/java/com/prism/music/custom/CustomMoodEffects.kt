@@ -814,6 +814,33 @@ object CustomMoodEffects {
         }
     }
 
+    /**
+     * 주어진 곡 ID 목록에 대해 로컬에 이미 캐시된 무드 테마(resolvedIndex 또는 AI 분석 캐시)를 읽기 전용으로 조회합니다.
+     * 네트워크 요청이나 AI API 호출을 절대 수행하지 않습니다.
+     */
+    fun getCachedMoodThemesForSongs(context: Context, songIds: Collection<String>): Map<String, MoodEffectTheme> {
+        if (songIds.isEmpty()) return emptyMap()
+        val appCtx = context.applicationContext
+        ensureIndexLoaded(appCtx)
+        val result = LinkedHashMap<String, MoodEffectTheme>(songIds.size)
+        val missing = ArrayList<String>()
+        synchronized(indexLock) {
+            for (id in songIds) {
+                if (id.isBlank()) continue
+                val entry = resolvedIndex[id]
+                if (entry != null) {
+                    result[id] = entry.theme
+                } else {
+                    missing.add(id)
+                }
+            }
+        }
+        for (id in missing) {
+            getCachedAiMatch(appCtx, id)?.let { result[id] = it.theme }
+        }
+        return result
+    }
+
     suspend fun syncExistingAiCaches(context: Context, knownSongs: Collection<Song>) = withContext(Dispatchers.IO) {
         val appCtx = context.applicationContext
         ensureIndexLoaded(appCtx)
