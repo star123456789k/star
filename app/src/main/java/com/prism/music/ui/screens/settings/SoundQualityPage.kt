@@ -39,8 +39,6 @@ import com.prism.music.ui.Routes
 import com.prism.music.ui.screens.Needs
 import com.prism.music.ui.screens.SettingEntry
 import com.prism.music.ui.screens.SettingNeeds
-import com.prism.music.ui.screens.SoundChoices
-import com.prism.music.ui.screens.TrimSilence
 import com.prism.music.ui.theme.LocalAppSettings
 import com.prism.music.ui.theme.LocalContainer
 import kotlinx.coroutines.launch
@@ -82,7 +80,6 @@ fun SoundQualityPage(bottomPadding: Dp, find: String? = null, showBack: Boolean 
     val height: (Int) -> String = { "${it}p" }
     val streaming = StreamingQuality.toMerged(s.audioQuality, s.cellularQuality)
     val loudness = Loudness.toMerged(s.normalize, s.sound.normalizeTarget)
-    val silence = SoundChoices.trimSilence(s)
     // With lossless, mobile data's quality is only asked for by Data saver, and is never High (#40).
     val saverQuality = s.cellularQuality.takeIf { it != AudioQuality.HIGH } ?: AudioQuality.NORMAL
 
@@ -111,7 +108,6 @@ fun SoundQualityPage(bottomPadding: Dp, find: String? = null, showBack: Boolean 
         CustomSettings.setDisableDrcEnabled(ctx, it)
         c.streams.clearCache()
     }
-    val silenceChanged = reset.add(tr(R.string.skip_silence), silence, SoundChoices.trimSilence(d), { it.label }) { SoundChoices.setTrimSilence(prefs, it) }
 
     SettingsPageScaffold(page.title, bottomPadding, showBack = showBack, onSearch = onSearch, find = find, reset = reset.pageReset()) {
         group(tr(R.string.quality)) {
@@ -186,11 +182,6 @@ fun SoundQualityPage(bottomPadding: Dp, find: String? = null, showBack: Boolean 
                 CustomSettings.setDisableDrcEnabled(ctx, on)
                 c.streams.clearCache()
             }
-            // #325: plainer names, and "Songs only".
-            ChoiceRow(
-                tr(R.string.skip_silence), TrimSilence.entries, silence, { it.label },
-                info = tr(R.string.skip_silence_choice_info), changed = silenceChanged,
-            ) { SoundChoices.setTrimSilence(prefs, it) }
             LinkRow(
                 title = "오디오 싱크 맞추기",
                 value = AudioSyncPresetStore.formatDeviceSummary(activeAudioDevice, activeAudioSyncOffsetMs),
@@ -330,7 +321,6 @@ val soundQualityIndex: List<SettingEntry> by lazy {
             SettingEntry(page, sound, tr(R.string.same_loudness_for_every_song), tr(R.string.loudness_lufs_level) + " " + tr(R.string.normalize_volume) + " " + tr(R.string.normalize_loudness_lufs_loud_quiet_broadcast)),
             SettingEntry(page, sound, tr(R.string.albums_as_they_are), tr(R.string.album_mode_normalize_album_gain), needs = turnOn(tr(R.string.normalize_volume)) { it.normalize }),
             SettingEntry(page, sound, "DRC 해제", "drc drc=1 다이내믹 레인지 압축 해제 원음 트랙 후순위 dynamic range compression"),
-            SettingEntry(page, sound, tr(R.string.skip_silence), tr(R.string.trim_silence_songs_gaps) + " " + tr(R.string.trim_silence) + " " + tr(R.string.skip_silence_in_podcasts) + " " + tr(R.string.trim_silence_episodes_pauses_talk)),
             SettingEntry(page, sound, "오디오 싱크 맞추기", "오디오 싱크 캘리브레이션 블루투스 지연 오프셋 프리셋 가사 햅틱 비주얼라이저 audio sync latency calibration"),
         )
     }

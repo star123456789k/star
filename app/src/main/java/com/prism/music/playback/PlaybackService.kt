@@ -1071,11 +1071,8 @@ open class PlaybackService : MediaLibraryService(), Player.Listener {
      * lose the silence at their start and end ([edges], #210); an episode's pauses are shortened too (Media3's skipper).
      */
     private fun applySkipSilence() {
-        val s = c.settings.current
-        edges.enabled = s.skipSilence
-        // #325: "Songs only" leaves episodes alone ([EdgeSilenceProcessor.trims] never touches them).
-        val on = EdgeSilenceProcessor.pausesSkipped(player.currentMediaItem?.toSong()?.isEpisode == true, s.sound.skipSilenceEpisodes)
-        if (player.skipSilenceEnabled != on) player.skipSilenceEnabled = on
+        edges.enabled = false
+        if (player.skipSilenceEnabled) player.skipSilenceEnabled = false
     }
 
     private var fadeJob: Job? = null

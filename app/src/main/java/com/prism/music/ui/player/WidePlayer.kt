@@ -344,7 +344,12 @@ private fun WideCover(
                     maxOutwardPx = melodyMaxOutwardPx,
                     bassMaxOutwardPx = bassMaxOutwardPx,
                     visibility = wideVis,
-                    modifier = Modifier.matchParentSize(),
+                    modifier = Modifier
+                        .matchParentSize()
+                        .coverHolographicTilt(
+                            enabled = !videoMode,
+                            weightProvider = { if (covered) 0f else 1f },
+                        ),
                 )
             }
             Box(

@@ -34,6 +34,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -400,7 +402,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
     // A sheet over the player (⋯, lyrics source, sleep timer): what moves underneath it every frame (the animated
     // cover, the word sweep, the title marquee) holds still, since both windows draw on the same thread and dragging
     // the sheet stuttered. The timing sheet isn't counted: the lyrics are what's being lined up there.
-    val covered = showActions || showProviders || showSleep || showSing || showOutputs || showPlaylists || showShare || showSpeed || showComments || showAnalysis
+    val covered = showActions || showProviders || showSleep || showSing || showOutputs || showPlaylists || showShare || showSpeed || showAnalysis
     // Where the lyrics are on show (the lyrics view, immersive mode, the source sheet): with "Lyrics on mobile data"
     // off, that's when they're looked up on mobile data (#95).
     // Settings → Player → Layout (1.7.4); a wide player (tablet, landscape) keeps its own.
@@ -563,6 +565,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
     BackHandler {
         when {
             fullscreenVideo || (videoMode && sidewaysFull) -> leaveFullscreenVideo()
+            showComments -> showComments = false
             // A wide player always shows its lyrics pane: "open" (left from portrait) isn't something Back undoes there.
             // #280: with "Reopen on the last page", Back leaves the player on that page: stepping back to the cover first
             // would make the cover the last page every time.
@@ -763,6 +766,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
     val bleedRoomy = settings.view.bleedRoomy && (heroMode || videoBehind)
     val heroFade = if (bleedRoomy) HERO_FADE_ROOMY else HERO_FADE
     var heroHeight by remember { mutableStateOf(0.dp) }
+    var commentsDockTopDp by remember { mutableStateOf(0.dp) }
     // #244 (1.7.9.3): once the full-bleed cover has shown it stays up while the next song's picture loads, over the last
     // one (it used to drop to the square cover for every new song, then grow back, a jump on each skip).
     var heroPicture by remember { mutableStateOf<coil3.request.ImageRequest?>(null) }
@@ -921,7 +925,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         if (showPlaylists) com.prism.music.ui.components.PlaylistPicker(song) { showPlaylists = false }
         if (showShare) com.prism.music.ui.components.ShareSheet(song.shareTarget()) { showShare = false }
         if (showSpeed) SpeedPitchSheet(song) { showSpeed = false }
-        if (showComments) com.prism.music.custom.YouTubeCommentsSheet(song.id, song.title) { showComments = false }
+        if (showComments && wide) com.prism.music.custom.YouTubeCommentsSheet(song.id, song.title) { showComments = false }
         if (showAnalysis) com.prism.music.custom.AiSongAnalysisSheet(song, lyricsState.lines) { showAnalysis = false }
         if (showLyricsSize) com.prism.music.custom.LyricsQuickSizeSheet { showLyricsSize = false }
     }
@@ -1081,7 +1085,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         }
         if (videoBehind && heroHeight > 0.dp && !collapsePastHalf) {
             MusicVideoSurface(
-                Modifier.fillMaxWidth().height(heroHeight), fill = true, bottomFade = heroFade,
+                Modifier.fillMaxWidth().height(heroHeight), fill = true, bottomFade = 0f,
                 alpha = { (1f - 2f * p()).coerceIn(0f, 1f) },
             )
         }
@@ -1348,6 +1352,20 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                         if (bleedRoomy) titleDrop + ART_TITLE_GAP / 2 else 0.dp
                     if (!lyricsOpen && !queueOpen && !statsOpen && bannerBottom != heroHeight) SideEffect { heroHeight = bannerBottom }
                     val sleeveMaxWidth = maxWidth
+                    val computedCommentsDockTop = when {
+                        lyricsOpen || queueOpen || statsOpen -> statusTop + DISMISS_STRIP + THUMB_SIZE + 22.dp
+                        videoBehind -> bannerBottom + 4.dp
+                        videoMode && !videoFill -> {
+                            val video169Height = (sleeveMaxWidth + PLAYER_GUTTER * 2 - 20.dp).coerceAtLeast(160.dp) * (9f / 16f)
+                            val videoSlotHeight = fullArt + ART_TITLE_GAP / 2
+                            val centeredBottom = (videoSlotHeight + video169Height) / 2f
+                            statusTop + DISMISS_STRIP + ART_BOX_TOP_PAD + groupTop + centeredBottom + 6.dp
+                        }
+                        videoMode -> statusTop + DISMISS_STRIP + ART_BOX_TOP_PAD + groupTop + fullArt + ART_TITLE_GAP / 2 + 6.dp
+                        heroMode -> bannerBottom + 4.dp
+                        else -> statusTop + DISMISS_STRIP + ART_BOX_TOP_PAD + groupTop + fullArt + 10.dp
+                    }
+                    if (computedCommentsDockTop != commentsDockTopDp) SideEffect { commentsDockTopDp = computedCommentsDockTop }
                     fun artSize(): Dp = lerp(fullArt, THUMB_SIZE, p())
                     fun artWidthNow(): Dp = lerp(artWidth, THUMB_SIZE, p())
                     fun artTop(): Dp = lerp(groupTop, 0.dp, p())
@@ -1391,7 +1409,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                         .clip(RoundedCornerShape(20.dp))
                                 },
                                 fill = videoFill,
-                                bottomFade = 0.14f,
+                                bottomFade = 0f,
                             )
                             val chipsShown = if (videoHidesDeck) coverDeck else videoChips
                             val chipsAlpha by animateFloatAsState(if (chipsShown) 1f else 0f, tween(200), label = "videoChips")
@@ -1478,7 +1496,15 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
                                 maxOutwardPx = melodyMaxOutwardPx,
                                 bassMaxOutwardPx = bassMaxOutwardPx,
                                 visibility = coverReactiveVis,
-                                modifier = Modifier.matchParentSize(),
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .coverHolographicTilt(
+                                        enabled = !vinyl && !cassette && !videoMode && !heroMode && !coverAway,
+                                        weightProvider = {
+                                            if (CoverFlight.flying) 0f
+                                            else (1f - 2f * p()).coerceIn(0f, 1f) * ctl()
+                                        },
+                                    ),
                             )
                         }
                         // The cover flying in from the mini player lands here (#199): where it is, and unseen until then.
@@ -1989,6 +2015,32 @@ fun NowPlayingScreen(onCollapse: () -> Unit) {
         )
         // #250 on Android 15 and later, where a window's navigation bar color isn't drawn: the band is the player's own.
         if (drawsNavBand(android.os.Build.VERSION.SDK_INT, navBand)) PlayerNavBand(inkLight, Modifier.align(Alignment.BottomCenter))
+        // 유튜브 스타일 도킹 댓글창: 영상/앨범 영역 아래 라인부터 자연스럽게 올라오며 상단 영상·표지·분위기 이펙트·비주얼라이저를 유지
+        val screenHeightDp = LocalConfiguration.current.screenHeightDp.dp
+        val maxDockTop = (screenHeightDp - 260.dp).coerceAtLeast(statusTop + 130.dp)
+        val effectiveDockTop = (if (commentsDockTopDp > 0.dp) commentsDockTopDp else (screenHeightDp * 0.44f))
+            .coerceIn(statusTop + 100.dp, maxDockTop)
+        AnimatedVisibility(
+            visible = showComments && !wide,
+            enter = slideInVertically(
+                initialOffsetY = { it },
+                animationSpec = tween(280, easing = FastOutSlowInEasing),
+            ) + fadeIn(tween(180)),
+            exit = slideOutVertically(
+                targetOffsetY = { it },
+                animationSpec = tween(240, easing = FastOutSlowInEasing),
+            ) + fadeOut(tween(160)),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = effectiveDockTop),
+        ) {
+            com.prism.music.custom.YouTubeCommentsDockedPanel(
+                videoId = song.id,
+                songTitle = song.title,
+                onDismiss = { showComments = false },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         }
     }
 

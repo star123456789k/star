@@ -279,11 +279,12 @@ fun AiSongAnalysisSheet(
         tonalElevation = 0.dp,
         scrimColor = CustomLiquidGlass.readingSheetScrimColor(),
         shape = sheetShape,
-        dragHandle = { CustomLiquidGlass.GlassDragHandle() },
+        dragHandle = null,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(sheetShape)
                 .then(
                     if (prismSynthOn) {
                         Modifier.chromaticPrismOverlay(
@@ -297,6 +298,12 @@ fun AiSongAnalysisSheet(
                 .heightIn(min = 340.dp)
                 .padding(bottom = 16.dp),
         ) {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                CustomLiquidGlass.GlassDragHandle()
+            }
             // 간결한 상단 헤더: 썸네일 · 제목 + Follow 토글 + ⋯ 메뉴(복사·다시 분석) + 닫기
             Row(
                 modifier = Modifier
@@ -1356,17 +1363,36 @@ private fun EmotionArcCard(
                     ys[i] = padTop + (1f - norm) * usableH
                 }
 
-                val segments = LyricSectionTimelineMatcher.computeMonotoneCubicSegments(xs, ys, minY, maxY)
+                // 전주(0:00)부터 아웃트로(곡 끝)까지 곡선이 중간에 끊기지 않고 전체 타임라인을 자연스럽게 이어주도록 경계 앵커 보강
+                val endX = size.width - padX
+                val curveXList = ArrayList<Float>(n + 2)
+                val curveYList = ArrayList<Float>(n + 2)
+                if (xs[0] > padX + 4f) {
+                    curveXList.add(padX)
+                    curveYList.add((maxY + (ys[0] - maxY) * 0.72f).coerceIn(minY, maxY))
+                }
+                for (i in 0 until n) {
+                    curveXList.add(xs[i])
+                    curveYList.add(ys[i])
+                }
+                if (xs[n - 1] < endX - 4f) {
+                    curveXList.add(endX)
+                    curveYList.add((maxY + (ys[n - 1] - maxY) * 0.74f).coerceIn(minY, maxY))
+                }
+                val curveXs = FloatArray(curveXList.size) { curveXList[it] }
+                val curveYs = FloatArray(curveYList.size) { curveYList[it] }
+
+                val segments = LyricSectionTimelineMatcher.computeMonotoneCubicSegments(curveXs, curveYs, minY, maxY)
                 val curvePath = Path().apply {
-                    moveTo(xs[0], ys[0])
+                    moveTo(curveXs[0], curveYs[0])
                     segments.forEach { seg ->
                         cubicTo(seg.c1x, seg.c1y, seg.c2x, seg.c2y, seg.x1, seg.y1)
                     }
                 }
                 val fillPath = Path().apply {
                     addPath(curvePath)
-                    lineTo(xs[n - 1], maxY + 6.dp.toPx())
-                    lineTo(xs[0], maxY + 6.dp.toPx())
+                    lineTo(curveXs[curveXs.lastIndex], maxY + 6.dp.toPx())
+                    lineTo(curveXs[0], maxY + 6.dp.toPx())
                     close()
                 }
 

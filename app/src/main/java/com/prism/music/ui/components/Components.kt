@@ -965,12 +965,14 @@ fun PrismSheet(
         shape = sheetShape,
         containerColor = resolvedContainer,
         contentColor = contentColor,
+        tonalElevation = 0.dp,
         scrimColor = Color.Black.copy(alpha = if (prismSynthOn) 0.64f else 0.56f),
-        dragHandle = dragHandle,
+        dragHandle = null,
     ) {
         val keep = remember { KeepFlingsOffSheet() }
         val sheetMod = Modifier
             .fillMaxWidth()
+            .clip(sheetShape)
             .then(
                 if (prismSynthOn) {
                     Modifier.chromaticPrismOverlay(
@@ -982,7 +984,17 @@ fun PrismSheet(
                 } else Modifier
             )
             .nestedScroll(keep)
-        Column(sheetMod) { content(close) }
+        Column(sheetMod) {
+            if (dragHandle != null) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    dragHandle()
+                }
+            }
+            content(close)
+        }
     }
 }
 

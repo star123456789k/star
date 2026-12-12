@@ -10,13 +10,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -73,12 +77,182 @@ fun YouTubeCommentsSheet(
     songTitle: String = "",
     onDismiss: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    val prismTokens = LocalPrismDesignTokens.current
+    val prismSynthOn = prismTokens.isPrismSynth
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = CustomLiquidGlass.glassReadingSheetContainerColor(MaterialTheme.colorScheme.surface),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 0.dp,
+        scrimColor = CustomLiquidGlass.readingSheetScrimColor(),
+        shape = sheetShape,
+        dragHandle = null,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(sheetShape)
+                .then(
+                    if (prismSynthOn) {
+                        Modifier.chromaticPrismOverlay(
+                            shape = sheetShape,
+                            active = false,
+                            rimWidth = 1.5.dp,
+                            obsidianAlpha = 0f,
+                        )
+                    } else Modifier
+                )
+                .navigationBarsPadding()
+                .padding(bottom = 12.dp)
+        ) {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                CustomLiquidGlass.GlassDragHandle()
+            }
+            YouTubeCommentsBody(
+                videoId = videoId,
+                songTitle = songTitle,
+                fillHeight = false,
+                onClose = {
+                    scope.launch {
+                        sheetState.hide()
+                        onDismiss()
+                    }
+                },
+            )
+        }
+    }
+}
+
+/**
+ * 유튜브 스타일 도킹 댓글 패널:
+ * - 상단 영상/앨범 커버 영역 아래 라인에 맞춰 도킹되어 영상·표지·분위기 이펙트·비주얼라이저를 가리지 않고 유지합니다.
+ * - 상단 드래그 핸들 및 헤더를 아래로 스와이프하거나 닫기 버튼/뒤로가기로 자연스럽게 닫을 수 있습니다.
+ */
+@Composable
+fun YouTubeCommentsDockedPanel(
+    videoId: String,
+    songTitle: String = "",
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val prismTokens = LocalPrismDesignTokens.current
+    val prismSynthOn = prismTokens.isPrismSynth
+    val dark = com.prism.music.ui.theme.LocalIsDark.current
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val containerColor = CustomLiquidGlass.glassReadingSheetContainerColor(MaterialTheme.colorScheme.surface)
+    val dragOffset = remember { androidx.compose.animation.core.Animatable(0f) }
+    val dismissThresholdPx = with(androidx.compose.ui.platform.LocalDensity.current) { 110.dp.toPx() }
+    val dragToDismissModifier = Modifier.pointerInput(onDismiss) {
+        detectVerticalDragGestures(
+            onDragEnd = {
+                if (dragOffset.value >= dismissThresholdPx) {
+                    onDismiss()
+                } else {
+                    scope.launch {
+                        dragOffset.animateTo(
+                            0f,
+                            androidx.compose.animation.core.spring(
+                                dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+                                stiffness = androidx.compose.animation.core.Spring.StiffnessMedium,
+                            ),
+                        )
+                    }
+                }
+            },
+            onDragCancel = {
+                scope.launch { dragOffset.animateTo(0f) }
+            },
+            onVerticalDrag = { change, dragAmount ->
+                change.consume()
+                val next = (dragOffset.value + dragAmount).coerceAtLeast(0f)
+                scope.launch { dragOffset.snapTo(next) }
+            },
+        )
+    }
+
+    androidx.compose.material3.Surface(
+        modifier = modifier
+            .offset { androidx.compose.ui.unit.IntOffset(0, dragOffset.value.toInt()) }
+            .pointerInput(Unit) {
+                // 패널 내부 터치가 하단 플레이어 제스처로 새지 않도록 소비
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent()
+                    }
+                }
+            },
+        shape = sheetShape,
+        color = containerColor,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 0.dp,
+        shadowElevation = 16.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(sheetShape)
+                .then(
+                    if (prismSynthOn) {
+                        Modifier.chromaticPrismOverlay(
+                            shape = sheetShape,
+                            active = false,
+                            rimWidth = 1.5.dp,
+                            obsidianAlpha = 0f,
+                        )
+                    } else {
+                        with(CustomLiquidGlass) {
+                            Modifier.specularGlassBorder(
+                                shape = sheetShape,
+                                dark = dark,
+                                width = 1.dp,
+                            )
+                        }
+                    }
+                )
+                .navigationBarsPadding()
+                .padding(bottom = 8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(dragToDismissModifier),
+                contentAlignment = Alignment.Center,
+            ) {
+                CustomLiquidGlass.GlassDragHandle()
+            }
+            YouTubeCommentsBody(
+                videoId = videoId,
+                songTitle = songTitle,
+                fillHeight = true,
+                headerModifier = dragToDismissModifier,
+                onClose = onDismiss,
+            )
+        }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.YouTubeCommentsBody(
+    videoId: String,
+    songTitle: String,
+    fillHeight: Boolean,
+    onClose: () -> Unit,
+    headerModifier: Modifier = Modifier,
+) {
     val container = LocalContainer.current
     val innerTube = container.innerTube
     val http = container.http
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val configKey = CustomTranslationManager.rememberConfigKey()
 
     var state by remember(videoId) { mutableStateOf<CommentsState>(CommentsState.Loading) }
@@ -245,352 +419,328 @@ fun YouTubeCommentsSheet(
         }
     }
 
-    PauseBackgroundEffectsWhileOpen()
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = CustomLiquidGlass.glassReadingSheetContainerColor(MaterialTheme.colorScheme.surface),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        tonalElevation = 0.dp,
-        scrimColor = CustomLiquidGlass.readingSheetScrimColor(),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = { CustomLiquidGlass.GlassDragHandle() },
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(bottom = 12.dp)
-        ) {
-            // 헤더 바
-            CommentsHeader(
-                totalCount = totalCountText,
-                sortOptions = sortOptions,
-                localSortByLikes = localSortByLikes,
-                onSelectLocalSort = { byLikes -> localSortByLikes = byLikes },
-                canSummarize = state is CommentsState.Success && comments.isNotEmpty(),
-                summaryExpanded = summaryExpanded,
-                isSummarizing = isSummarizing,
-                onToggleSummary = {
-                    if (summaryExpanded) {
-                        summaryExpanded = false
-                    } else {
-                        runSummary(false)
-                    }
-                },
-                onSelectSort = { sortOption ->
-                    scope.launch {
-                        val ver = ++sessionVersion
-                        state = CommentsState.Loading
-                        comments.clear()
-                        nextToken = null
-                        isLoadingMore = false
-                        loadMoreError = null
-                        summaryExpanded = false
-                        isSummarizing = false
-                        summaryText = null
-                        summaryError = null
-                        summarizedCount = 0
-                        val result = YouTubeCommentsRepository.loadCommentsByToken(innerTube, sortOption.token)
-                        if (sessionVersion != ver) return@launch
-                        state = result
-                        if (result is CommentsState.Success) {
-                            comments.addAll(result.comments)
-                            nextToken = result.nextContinuationToken
-                            totalCountText = result.totalCountText
-                            sortOptions = result.sortOptions.ifEmpty {
-                                sortOptions.map { it.copy(isSelected = it.token == sortOption.token) }
-                            }
+    // 헤더 바
+    Box(modifier = Modifier.fillMaxWidth().then(headerModifier)) {
+        CommentsHeader(
+            totalCount = totalCountText,
+            sortOptions = sortOptions,
+            localSortByLikes = localSortByLikes,
+            onSelectLocalSort = { byLikes -> localSortByLikes = byLikes },
+            canSummarize = state is CommentsState.Success && comments.isNotEmpty(),
+            summaryExpanded = summaryExpanded,
+            isSummarizing = isSummarizing,
+            onToggleSummary = {
+                if (summaryExpanded) {
+                    summaryExpanded = false
+                } else {
+                    runSummary(false)
+                }
+            },
+            onSelectSort = { sortOption ->
+                scope.launch {
+                    val ver = ++sessionVersion
+                    state = CommentsState.Loading
+                    comments.clear()
+                    nextToken = null
+                    isLoadingMore = false
+                    loadMoreError = null
+                    summaryExpanded = false
+                    isSummarizing = false
+                    summaryText = null
+                    summaryError = null
+                    summarizedCount = 0
+                    val result = YouTubeCommentsRepository.loadCommentsByToken(innerTube, sortOption.token)
+                    if (sessionVersion != ver) return@launch
+                    state = result
+                    if (result is CommentsState.Success) {
+                        comments.addAll(result.comments)
+                        nextToken = result.nextContinuationToken
+                        totalCountText = result.totalCountText
+                        sortOptions = result.sortOptions.ifEmpty {
+                            sortOptions.map { it.copy(isSelected = it.token == sortOption.token) }
                         }
                     }
+                }
+            },
+            onClose = onClose,
+        )
+    }
+
+    // AI 댓글 요약 카드
+    AnimatedVisibility(visible = summaryExpanded) {
+        CommentsSummaryCard(
+            summaryText = summaryText,
+            summaryError = summaryError,
+            summaryStatus = summaryStatus,
+            isSummarizing = isSummarizing,
+            analyzedCount = summarizedCount,
+            onRefresh = { runSummary(true) },
+            onDismiss = { summaryExpanded = false }
+        )
+    }
+
+    // 본문
+    when (val s = state) {
+        is CommentsState.Loading -> {
+            Box(
+                modifier = if (fillHeight) {
+                    Modifier.fillMaxWidth().weight(1f)
+                } else {
+                    Modifier.fillMaxWidth().height(300.dp)
                 },
-                onClose = {
-                    scope.launch {
-                        sheetState.hide()
-                        onDismiss()
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(36.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        strokeWidth = 3.dp
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = "댓글을 불러오는 중...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        is CommentsState.Disabled -> {
+            Box(
+                modifier = (if (fillHeight) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth().height(260.dp))
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_custom_comment),
+                        contentDescription = null,
+                        modifier = Modifier.size(48.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = s.message,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        is CommentsState.Error -> {
+            Box(
+                modifier = (if (fillHeight) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth().height(260.dp))
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = s.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                val ver = ++sessionVersion
+                                state = CommentsState.Loading
+                                comments.clear()
+                                nextToken = null
+                                isLoadingMore = false
+                                loadMoreError = null
+                                val result = YouTubeCommentsRepository.loadInitialComments(innerTube, videoId)
+                                if (sessionVersion != ver) return@launch
+                                state = result
+                                if (result is CommentsState.Success) {
+                                    comments.addAll(result.comments)
+                                    nextToken = result.nextContinuationToken
+                                    totalCountText = result.totalCountText
+                                    sortOptions = result.sortOptions
+                                }
+                            }
+                        }
+                    ) {
+                        Text("다시 시도")
                     }
                 }
-            )
+            }
+        }
 
-            // AI 댓글 요약 카드
-            AnimatedVisibility(visible = summaryExpanded) {
-                CommentsSummaryCard(
-                    summaryText = summaryText,
-                    summaryError = summaryError,
-                    summaryStatus = summaryStatus,
-                    isSummarizing = isSummarizing,
-                    analyzedCount = summarizedCount,
-                    onRefresh = { runSummary(true) },
-                    onDismiss = { summaryExpanded = false }
-                )
+        is CommentsState.Success -> {
+            val listState = rememberLazyListState()
+            val currentNextToken by rememberUpdatedState(nextToken)
+            val currentLoadingMore by rememberUpdatedState(isLoadingMore)
+            val currentSession by rememberUpdatedState(sessionVersion)
+
+            val loadNextPageAction: () -> Unit = {
+                val ver = currentSession
+                if (currentNextToken != null && !currentLoadingMore) {
+                    scope.launch {
+                        fetchNextPage(ver)
+                    }
+                }
             }
 
-            // 본문
-            when (val s = state) {
-                is CommentsState.Loading -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(300.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(36.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                                strokeWidth = 3.dp
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            Text(
-                                text = "댓글을 불러오는 중...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+            // 무한 스크롤 감지: isLoadingMore 전환 시 LaunchedEffect가 취소되지 않도록 sessionVersion/listState만 키로 사용
+            LaunchedEffect(sessionVersion, listState) {
+                snapshotFlow {
+                    val layout = listState.layoutInfo
+                    val total = layout.totalItemsCount
+                    val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+                    val nearEnd = total > 0 && lastVisible >= (total - 4).coerceAtLeast(0)
+                    nearEnd && nextToken != null && !isLoadingMore && loadMoreError == null
+                }.collect { shouldTrigger ->
+                    if (shouldTrigger) {
+                        loadNextPageAction()
                     }
                 }
+            }
 
-                is CommentsState.Disabled -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(260.dp)
-                            .padding(24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_custom_comment),
-                                contentDescription = null,
-                                modifier = Modifier.size(48.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                text = s.message,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+            val onTimestampClick: (Long, String) -> Unit = { ms, label ->
+                val playing = container.player.currentSong.value
+                val playingStreamId = playing?.let { container.versions.streamedOf(it.id) ?: it.id }
+                if (playing != null && (playing.id == videoId || playingStreamId == videoId)) {
+                    container.player.seekTo(ms)
+                    android.widget.Toast.makeText(context, "$label 으로 이동", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    android.widget.Toast.makeText(context, "현재 재생 중인 곡에서만 타임스탬프 이동이 가능합니다", android.widget.Toast.LENGTH_SHORT).show()
                 }
+            }
 
-                is CommentsState.Error -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(260.dp)
-                            .padding(24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = s.message,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            Button(
-                                onClick = {
-                                    scope.launch {
-                                        val ver = ++sessionVersion
-                                        state = CommentsState.Loading
-                                        comments.clear()
-                                        nextToken = null
-                                        isLoadingMore = false
-                                        loadMoreError = null
-                                        val result = YouTubeCommentsRepository.loadInitialComments(innerTube, videoId)
-                                        if (sessionVersion != ver) return@launch
-                                        state = result
-                                        if (result is CommentsState.Success) {
-                                            comments.addAll(result.comments)
-                                            nextToken = result.nextContinuationToken
-                                            totalCountText = result.totalCountText
-                                            sortOptions = result.sortOptions
-                                        }
+            val isNewestMode = remember(sortOptions, localSortByLikes) {
+                isNewestSortSelected(sortOptions, localSortByLikes)
+            }
+            val displayedComments = remember(comments.toList(), sortOptions, localSortByLikes, isNewestMode) {
+                reorderCommentsForSort(
+                    comments = comments.toList(),
+                    isNewestMode = isNewestMode,
+                    fromServerSort = sortOptions.isNotEmpty(),
+                )
+            }
+            LaunchedEffect(isNewestMode, sessionVersion) {
+                if (displayedComments.isNotEmpty()) {
+                    listState.scrollToItem(0)
+                }
+            }
+
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = fillHeight),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                itemsIndexed(
+                    items = displayedComments,
+                    key = { _, item -> item.id }
+                ) { _, comment ->
+                    CommentRow(
+                        comment = comment,
+                        onTimestampClick = onTimestampClick,
+                        onToggleReplies = {
+                            val idx = comments.indexOfFirst { it.id == comment.id }
+                            if (idx == -1) return@CommentRow
+                            val current = comments[idx]
+                            if (current.isRepliesExpanded) {
+                                comments[idx] = current.copy(isRepliesExpanded = false)
+                            } else if (current.replies.isNotEmpty()) {
+                                comments[idx] = current.copy(isRepliesExpanded = true)
+                            } else if (current.replyToken != null) {
+                                val ver = sessionVersion
+                                comments[idx] = current.copy(isLoadingReplies = true)
+                                scope.launch {
+                                    val repRes = YouTubeCommentsRepository.loadReplies(innerTube, current.replyToken)
+                                    if (sessionVersion != ver) return@launch
+                                    val targetIdx = comments.indexOfFirst { it.id == current.id }
+                                    if (targetIdx == -1) return@launch
+                                    val latest = comments[targetIdx]
+                                    repRes.onSuccess { (repList, nextRepToken) ->
+                                        comments[targetIdx] = latest.copy(
+                                            replies = repList,
+                                            nextReplyToken = nextRepToken,
+                                            isLoadingReplies = false,
+                                            isRepliesExpanded = true
+                                        )
+                                    }.onFailure {
+                                        comments[targetIdx] = latest.copy(isLoadingReplies = false)
                                     }
                                 }
-                            ) {
-                                Text("다시 시도")
                             }
-                        }
-                    }
-                }
-
-                is CommentsState.Success -> {
-                    val listState = rememberLazyListState()
-                    val currentNextToken by rememberUpdatedState(nextToken)
-                    val currentLoadingMore by rememberUpdatedState(isLoadingMore)
-                    val currentSession by rememberUpdatedState(sessionVersion)
-
-                    val loadNextPageAction: () -> Unit = {
-                        val ver = currentSession
-                        if (currentNextToken != null && !currentLoadingMore) {
+                        },
+                        onLoadMoreReplies = {
+                            val idx = comments.indexOfFirst { it.id == comment.id }
+                            if (idx == -1) return@CommentRow
+                            val current = comments[idx]
+                            val repToken = current.nextReplyToken ?: return@CommentRow
+                            val ver = sessionVersion
+                            comments[idx] = current.copy(isLoadingReplies = true)
                             scope.launch {
-                                fetchNextPage(ver)
+                                val repRes = YouTubeCommentsRepository.loadReplies(innerTube, repToken)
+                                if (sessionVersion != ver) return@launch
+                                val targetIdx = comments.indexOfFirst { it.id == current.id }
+                                if (targetIdx == -1) return@launch
+                                val latest = comments[targetIdx]
+                                repRes.onSuccess { (moreRep, nextRepToken) ->
+                                    val existingRepIds = latest.replies.mapTo(HashSet()) { it.id }
+                                    val freshRep = moreRep.filter { it.id !in existingRepIds }
+                                    comments[targetIdx] = latest.copy(
+                                        replies = latest.replies + freshRep,
+                                        nextReplyToken = if (nextRepToken == repToken || freshRep.isEmpty()) null else nextRepToken,
+                                        isLoadingReplies = false
+                                    )
+                                }.onFailure {
+                                    comments[targetIdx] = latest.copy(isLoadingReplies = false)
+                                }
                             }
                         }
-                    }
+                    )
+                }
 
-                    // 무한 스크롤 감지: isLoadingMore 전환 시 LaunchedEffect가 취소되지 않도록 sessionVersion/listState만 키로 사용
-                    LaunchedEffect(sessionVersion, listState) {
-                        snapshotFlow {
-                            val layout = listState.layoutInfo
-                            val total = layout.totalItemsCount
-                            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
-                            val nearEnd = total > 0 && lastVisible >= (total - 4).coerceAtLeast(0)
-                            nearEnd && nextToken != null && !isLoadingMore && loadMoreError == null
-                        }.collect { shouldTrigger ->
-                            if (shouldTrigger) {
-                                loadNextPageAction()
-                            }
-                        }
-                    }
-
-                    val onTimestampClick: (Long, String) -> Unit = { ms, label ->
-                        val playing = container.player.currentSong.value
-                        val playingStreamId = playing?.let { container.versions.streamedOf(it.id) ?: it.id }
-                        if (playing != null && (playing.id == videoId || playingStreamId == videoId)) {
-                            container.player.seekTo(ms)
-                            android.widget.Toast.makeText(context, "$label 으로 이동", android.widget.Toast.LENGTH_SHORT).show()
-                        } else {
-                            android.widget.Toast.makeText(context, "현재 재생 중인 곡에서만 타임스탬프 이동이 가능합니다", android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                    }
-
-                    val isNewestMode = remember(sortOptions, localSortByLikes) {
-                        isNewestSortSelected(sortOptions, localSortByLikes)
-                    }
-                    val displayedComments = remember(comments.toList(), sortOptions, localSortByLikes, isNewestMode) {
-                        reorderCommentsForSort(
-                            comments = comments.toList(),
-                            isNewestMode = isNewestMode,
-                            fromServerSort = sortOptions.isNotEmpty(),
-                        )
-                    }
-                    LaunchedEffect(isNewestMode, sessionVersion) {
-                        if (displayedComments.isNotEmpty()) {
-                            listState.scrollToItem(0)
-                        }
-                    }
-
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        itemsIndexed(
-                            items = displayedComments,
-                            key = { _, item -> item.id }
-                        ) { _, comment ->
-                            CommentRow(
-                                comment = comment,
-                                onTimestampClick = onTimestampClick,
-                                onToggleReplies = {
-                                    val idx = comments.indexOfFirst { it.id == comment.id }
-                                    if (idx == -1) return@CommentRow
-                                    val current = comments[idx]
-                                    if (current.isRepliesExpanded) {
-                                        comments[idx] = current.copy(isRepliesExpanded = false)
-                                    } else if (current.replies.isNotEmpty()) {
-                                        comments[idx] = current.copy(isRepliesExpanded = true)
-                                    } else if (current.replyToken != null) {
-                                        val ver = sessionVersion
-                                        comments[idx] = current.copy(isLoadingReplies = true)
-                                        scope.launch {
-                                            val repRes = YouTubeCommentsRepository.loadReplies(innerTube, current.replyToken)
-                                            if (sessionVersion != ver) return@launch
-                                            val targetIdx = comments.indexOfFirst { it.id == current.id }
-                                            if (targetIdx == -1) return@launch
-                                            val latest = comments[targetIdx]
-                                            repRes.onSuccess { (repList, nextRepToken) ->
-                                                comments[targetIdx] = latest.copy(
-                                                    replies = repList,
-                                                    nextReplyToken = nextRepToken,
-                                                    isLoadingReplies = false,
-                                                    isRepliesExpanded = true
-                                                )
-                                            }.onFailure {
-                                                comments[targetIdx] = latest.copy(isLoadingReplies = false)
-                                            }
-                                        }
+                // 하단 추가 로딩 / 수동 더보기 / 오류 재시도 푸터
+                if (isLoadingMore || nextToken != null || loadMoreError != null) {
+                    item(key = "__comments_footer__") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            when {
+                                isLoadingMore -> {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(20.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                        Text(
+                                            text = "댓글 더 불러오는 중...",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
-                                },
-                                onLoadMoreReplies = {
-                                    val idx = comments.indexOfFirst { it.id == comment.id }
-                                    if (idx == -1) return@CommentRow
-                                    val current = comments[idx]
-                                    val repToken = current.nextReplyToken ?: return@CommentRow
-                                    val ver = sessionVersion
-                                    comments[idx] = current.copy(isLoadingReplies = true)
-                                    scope.launch {
-                                        val repRes = YouTubeCommentsRepository.loadReplies(innerTube, repToken)
-                                        if (sessionVersion != ver) return@launch
-                                        val targetIdx = comments.indexOfFirst { it.id == current.id }
-                                        if (targetIdx == -1) return@launch
-                                        val latest = comments[targetIdx]
-                                        repRes.onSuccess { (moreRep, nextRepToken) ->
-                                            val existingRepIds = latest.replies.mapTo(HashSet()) { it.id }
-                                            val freshRep = moreRep.filter { it.id !in existingRepIds }
-                                            comments[targetIdx] = latest.copy(
-                                                replies = latest.replies + freshRep,
-                                                nextReplyToken = if (nextRepToken == repToken || freshRep.isEmpty()) null else nextRepToken,
-                                                isLoadingReplies = false
-                                            )
-                                        }.onFailure {
-                                            comments[targetIdx] = latest.copy(isLoadingReplies = false)
+                                }
+                                loadMoreError != null -> {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            text = loadMoreError ?: "추가 댓글을 불러오지 못했습니다.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                        TextButton(onClick = loadNextPageAction) {
+                                            Text("다시 불러오기")
                                         }
                                     }
                                 }
-                            )
-                        }
-
-                        // 하단 추가 로딩 / 수동 더보기 / 오류 재시도 푸터
-                        if (isLoadingMore || nextToken != null || loadMoreError != null) {
-                            item(key = "__comments_footer__") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 10.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    when {
-                                        isLoadingMore -> {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                CircularProgressIndicator(
-                                                    modifier = Modifier.size(20.dp),
-                                                    strokeWidth = 2.dp
-                                                )
-                                                Text(
-                                                    text = "댓글 더 불러오는 중...",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                        loadMoreError != null -> {
-                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                Text(
-                                                    text = loadMoreError ?: "추가 댓글을 불러오지 못했습니다.",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.error
-                                                )
-                                                TextButton(onClick = loadNextPageAction) {
-                                                    Text("다시 불러오기")
-                                                }
-                                            }
-                                        }
-                                        nextToken != null -> {
-                                            TextButton(onClick = loadNextPageAction) {
-                                                Text("댓글 더 보기 (${comments.size}개 로드됨)")
-                                            }
-                                        }
+                                nextToken != null -> {
+                                    TextButton(onClick = loadNextPageAction) {
+                                        Text("댓글 더 보기 (${comments.size}개 로드됨)")
                                     }
                                 }
                             }

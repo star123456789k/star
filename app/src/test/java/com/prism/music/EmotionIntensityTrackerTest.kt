@@ -175,4 +175,93 @@ class EmotionIntensityTrackerTest {
         assertTrue("Climax aura amp should surge (> 1.22x), got ${tracker.auraAmplitudeMultiplier()}", tracker.auraAmplitudeMultiplier() > 1.22f)
         assertTrue("Climax glow should surge (> 1.20x), got ${tracker.glowLuminanceMultiplier()}", tracker.glowLuminanceMultiplier() > 1.20f)
     }
+
+    @Test
+    fun instrumentalBreakDoesNotCutOffEmotionTimelineBeforeSongEnd() {
+        // 35초짜리 중간 간주(01:15 ~ 01:50)와 반복 후렴이 있는 곡
+        val lyricsWithRest = listOf(
+            LyricLine(timeMs = 8_000L, text = "First quiet verse begins here", endMs = 24_000L),
+            LyricLine(timeMs = 26_000L, text = "Soft winds move through the night", endMs = 42_000L),
+            LyricLine(timeMs = 45_000L, text = "Hold on to the shining sky", endMs = 60_000L),
+            LyricLine(timeMs = 62_000L, text = "We run into the light tonight", endMs = 75_000L),
+            // 35초 간주/휴식 구간 (75s -> 110s)
+            LyricLine(timeMs = 75_000L, text = "", isGap = true, endMs = 110_000L),
+            LyricLine(timeMs = 110_000L, text = "After silence we rise again", endMs = 132_000L),
+            LyricLine(timeMs = 135_000L, text = "Carrying the fire forward", endMs = 146_000L),
+            LyricLine(timeMs = 148_000L, text = "Hold on to the shining sky", endMs = 166_000L),
+            LyricLine(timeMs = 175_000L, text = "Soft echoes remain at dawn", endMs = 195_000L),
+        )
+
+        val breaks = com.prism.music.custom.AiSongAnalyzer.detectInstrumentalBreaks(lyricsWithRest)
+        assertEquals("Should detect exactly one >=12s instrumental break", 1, breaks.size)
+        assertEquals(75_000L to 110_000L, breaks.first())
+
+        val analysis = SongAnalysisResult(
+            oneLineSummary = "간주 이후에도 끝까지 이어지는 서사",
+            moodKeywords = listOf("여운", "고조"),
+            backgroundAndTheme = "긴 간주를 사이에 둔 구성",
+            sections = listOf(
+                LyricSectionAnalysis(
+                    sectionTitle = "1절",
+                    phase = "도입",
+                    intensity = 2,
+                    startTimeSec = 8,
+                    endTimeSec = 42,
+                    emotionTag = "고요함",
+                    lyricExcerpt = "First quiet verse begins here",
+                    interpretation = "도입부",
+                ),
+                LyricSectionAnalysis(
+                    sectionTitle = "1절 후렴",
+                    phase = "전개",
+                    intensity = 4,
+                    startTimeSec = 45,
+                    endTimeSec = 75,
+                    emotionTag = "고조",
+                    lyricExcerpt = "Hold on to the shining sky",
+                    interpretation = "첫 번째 후렴",
+                ),
+                LyricSectionAnalysis(
+                    sectionTitle = "2절 브릿지",
+                    phase = "전환",
+                    intensity = 3,
+                    startTimeSec = 110,
+                    endTimeSec = 145,
+                    emotionTag = "재도약",
+                    lyricExcerpt = "After silence we rise again",
+                    interpretation = "간주 이후 재전개",
+                ),
+                LyricSectionAnalysis(
+                    sectionTitle = "최종 후렴 & 아웃트로",
+                    phase = "절정",
+                    intensity = 5,
+                    startTimeSec = 148,
+                    endTimeSec = 175, // 의도적으로 곡 끝(215초)보다 일찍 종료된 AI 응답 시뮬레이션
+                    emotionTag = "벅참",
+                    lyricExcerpt = "Hold on to the shining sky",
+                    interpretation = "후반부 절정과 여운",
+                ),
+            ),
+        )
+
+        val durationMs = 215_000L
+        val timeline = com.prism.music.custom.LyricSectionTimelineMatcher.match(
+            analysis = analysis,
+            lyricsLines = lyricsWithRest,
+            songDurationMs = durationMs,
+        )
+        assertEquals(4, timeline.sections.size)
+        // 마지막 구간은 AI endTimeSec이 일찍 끝나더라도 곡 전체 길이(durationMs)까지 이어져야 함
+        assertEquals(durationMs, timeline.sections.last().endMs)
+        // 간주 뒤 섹션도 역전 없이 순방향 배치
+        assertTrue(timeline.sections[2].startMs >= 100_000L)
+        assertTrue(timeline.sections[3].startMs >= 140_000L)
+
+        val curve = EmotionIntensityCurve.fromAnalysis(analysis, lyricsWithRest, durationMs)
+        assertNotNull(curve)
+        curve!!
+        assertEquals(durationMs, curve.knots.last().timeMs)
+        val atEnd = curve.evaluate(durationMs)
+        assertTrue("End intensity should stay valid in [0, 1], got $atEnd", atEnd in 0f..1f)
+    }
 }

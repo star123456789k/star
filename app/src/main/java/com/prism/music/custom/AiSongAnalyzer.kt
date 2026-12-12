@@ -227,6 +227,30 @@ object AiSongAnalyzer {
     }
 
     /**
+     * 싱크 가사 타임라인에서 긴 간주·휴식 구간([minGapMs] 이상)을 탐지합니다.
+     * AI가 간주 앞에서 곡이 끝난 것으로 오해하고 감정선/구간 해석을 중단하지 않도록 힌트로 제공합니다.
+     */
+    internal fun detectInstrumentalBreaks(
+        lines: List<LyricLine>,
+        minGapMs: Long = 12_000L,
+    ): List<Pair<Long, Long>> {
+        val timed = lines
+            .filter { !it.isGap && it.text.isNotBlank() && it.timeMs >= 0L }
+            .sortedBy { it.timeMs }
+        if (timed.size < 2) return emptyList()
+        val breaks = mutableListOf<Pair<Long, Long>>()
+        for (i in 0 until timed.lastIndex) {
+            val cur = timed[i]
+            val next = timed[i + 1]
+            val curEnd = if (cur.endMs > cur.timeMs) cur.endMs else cur.timeMs
+            if (next.timeMs - curEnd >= minGapMs) {
+                breaks.add(curEnd to next.timeMs)
+            }
+        }
+        return breaks
+    }
+
+    /**
      * Builds the lyrics text for song analysis while guaranteeing that Intro, Mid/Chorus,
      * Bridge, and Outro are all represented even on very long tracks (>150 lines or >6500 chars),
      * instead of blindly truncating the second half of the song.
@@ -483,11 +507,33 @@ object AiSongAnalyzer {
 
             val promptLines = formatLyricsLinesWithOptionalTimestamps(lyricsLines)
             val lyricsBody = buildBalancedLyricsPrompt(promptLines, maxLines = 150, maxChars = 6500)
+            val timedLines = lyricsLines
+                .filter { !it.isGap && it.text.isNotBlank() && it.timeMs >= 0L }
+                .sortedBy { it.timeMs }
+            val instrumentalBreaks = detectInstrumentalBreaks(lyricsLines)
+            val songDurationMs = when {
+                song.durationSec > 0 -> song.durationSec * 1000L
+                timedLines.isNotEmpty() -> timedLines.last().let { maxOf(it.endMs, it.timeMs + 8_000L) }
+                else -> 0L
+            }
 
             val userPrompt = buildString {
                 appendLine("곡 제목: ${song.title}")
                 if (song.artistText.isNotBlank()) appendLine("아티스트: ${song.artistText}")
                 song.album?.title?.takeIf { it.isNotBlank() }?.let { appendLine("앨범: $it") }
+                if (songDurationMs > 0L) {
+                    appendLine("곡 전체 길이: ${LyricSectionTimelineMatcher.formatAnalysisTime(songDurationMs)} (총 ${songDurationMs / 1000L}초)")
+                }
+                if (timedLines.size >= 2) {
+                    val lastMs = timedLines.last().timeMs
+                    appendLine("마지막 가사 시점: ${LyricSectionTimelineMatcher.formatAnalysisTime(lastMs)} (${lastMs / 1000L}초)")
+                }
+                if (instrumentalBreaks.isNotEmpty()) {
+                    val summary = instrumentalBreaks.take(4).joinToString(", ") { (s, e) ->
+                        "${LyricSectionTimelineMatcher.formatAnalysisTime(s)}~${LyricSectionTimelineMatcher.formatAnalysisTime(e)}"
+                    }
+                    appendLine("중간 간주/휴식 구간: $summary (간주 이후에도 곡이 끝까지 이어지므로 절대 중간에 멈추지 말고 마지막 가사·아웃트로까지 모두 분석하세요)")
+                }
                 appendLine()
                 appendLine("[전체 가사]")
                 append(lyricsBody)
@@ -537,14 +583,14 @@ object AiSongAnalyzer {
 규칙:
 - 모든 설명은 자연스럽고 품격 있는 한국어로 작성하세요.
 - sections 배열이 상단 감정 곡선과 하단 구간 카드의 단일 원본입니다. 각 구간에 intensity(1=가장 잔잔함 ~ 5=감정·사비 폭발)와 phase(도입·전개·절정·여운 등)를 반드시 기입해 감정선 흐름이 한눈에 드러나게 하세요.
-- 전체 가사의 처음부터 끝까지 빠짐없이 흐름대로 4~6개 구간으로 나눠 해석하세요.
-- [전체 가사]에 [mm:ss] 타임스탬프가 포함된 경우, 각 구간의 실제 시작/종료 초를 정수 startTimeSec, endTimeSec에 정확히 기록하세요 (타임스탬프가 없으면 생략).
+- 전체 가사의 처음부터 끝까지 빠짐없이 흐름대로 4~6개 구간으로 나눠 해석하세요. 중간에 긴 간주·휴식 구간이 있더라도 절대 그 앞에서 멈추지 말고, 간주 이후의 2절·브릿지·최종 후렴·아웃트로까지 곡의 끝까지 완결되게 구성하세요.
+- [전체 가사]에 [mm:ss] 타임스탬프가 포함된 경우, 각 구간의 실제 시작/종료 초를 정수 startTimeSec, endTimeSec에 정확히 기록하고, 마지막 구간의 endTimeSec은 곡 끝 또는 마지막 가사 종료 시점까지 포함하세요 (타임스탬프가 없으면 생략).
 - 각 구간의 lyricExcerpt와 expressionCards의 expression은 [전체 가사]에 실제로 등장하는 원문 구절을 타임스탬프([mm:ss]) 없이 변형 없이 그대로 인용하세요.
 - 할루시네이션 방지(필수): 곡 제목·아티스트 메타데이터와 가사 원문에 명시되지 않은 인명(보컬 본명·작곡가·프로듀서 이름·별명 등)이나 확인되지 않은 제작 비화는 절대 추측하거나 지어내지 마세요.
 - 마크다운 기호(**, ## 등)는 사용하지 마세요."""
 
             try {
-                val tokenLimit = if (config.provider == AiProvider.GEMINI) 8192 else 4000
+                val tokenLimit = if (config.provider == AiProvider.GEMINI) 8192 else 6144
                 val raw = AiLyricsTranslator.generateText(
                     http = http,
                     config = config,
